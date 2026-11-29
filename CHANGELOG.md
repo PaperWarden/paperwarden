@@ -85,3 +85,7 @@ All notable changes will be documented here after the first release baseline.
   own crypto, its unbounded default limits are replaced, and it never prints.
   Every corpus PDF gives the same result on Windows, the Android emulator and
   in CI; qpdf adds about 2.8 MB to an arm64 binary.
+- Added the iOS privacy manifest (`PrivacyInfo.xcprivacy`): no tracking, no
+  collected data, and the file-timestamp reason PDFium and the core need. CI
+  checks that the built app carries it and that it declares every
+  required-reason API the app's binaries import.
