@@ -89,3 +89,9 @@ All notable changes will be documented here after the first release baseline.
   collected data, and the file-timestamp reason PDFium and the core need. CI
   checks that the built app carries it and that it declares every
   required-reason API the app's binaries import.
+- The PDF pre-check now measures encrypted PDFs that open without a password
+  (#67). It decrypts them in memory with the standard security handler (RC4,
+  AES-128 or AES-256, revisions 2 to 6), checking the password first, and
+  applies the same bounds and checks. PDFs that need a password are refused
+  with their own reason. Six encrypted corpus fixtures, made with pypdf,
+  cover each kind, an encrypted bomb and encrypted JavaScript.
