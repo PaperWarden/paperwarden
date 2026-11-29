@@ -44,6 +44,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           dynamic raw);
 
   @protected
+  FutureOr<EngineOutcome> Function(MergeRequest)
+      dco_decode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
+          dynamic raw);
+
+  @protected
   FutureOr<EngineOutcome> Function(TransformRequest)
       dco_decode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
           dynamic raw);
@@ -99,10 +104,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_isize(dynamic raw);
 
   @protected
+  List<String> dco_decode_list_String(dynamic raw);
+
+  @protected
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
+
+  @protected
+  MergeRequest dco_decode_merge_request(dynamic raw);
 
   @protected
   RefusalReason? dco_decode_opt_box_autoadd_refusal_reason(dynamic raw);
@@ -209,11 +220,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
 
   @protected
+  List<String> sse_decode_list_String(SseDeserializer deserializer);
+
+  @protected
   List<DocumentNotice> sse_decode_list_document_notice(
       SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
+
+  @protected
+  MergeRequest sse_decode_merge_request(SseDeserializer deserializer);
 
   @protected
   RefusalReason? sse_decode_opt_box_autoadd_refusal_reason(
@@ -277,6 +294,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+      sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
+          FutureOr<EngineOutcome> Function(MergeRequest) self,
+          SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
           FutureOr<EngineOutcome> Function(TransformRequest) self,
           SseSerializer serializer);
@@ -336,12 +359,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_String(List<String> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_document_notice(
       List<DocumentNotice> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
       Uint8List self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_merge_request(MergeRequest self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_refusal_reason(

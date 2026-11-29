@@ -113,3 +113,7 @@ All notable changes will be documented here after the first release baseline.
   copy whatever the outcome. qpdf merges them as a job (`merge_bytes`):
   every input is pre-checked, only pages are copied from the second and later
   documents, and the result's page count must be the sum of the inputs'.
+- On Android, merging runs in the isolated service too (PW-047, #84):
+  `merge_pdfs` stages and pre-checks every input in the app, then hands the
+  service one descriptor per input, in order, through the same in-memory
+  pipe as the transform; qpdf merges them there under the same confinement.

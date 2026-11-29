@@ -152,6 +152,38 @@ void main() {
       });
     });
 
+    test('a merge reaches the service with its inputs in order (#84)',
+        () async {
+      MethodCall? seen;
+      answerWith((call) {
+        seen = call;
+        return {'end': 'finished', 'status': 14};
+      });
+      final request = MergeRequest(
+        inputs: ['/jobs/merge-1/input/input', '/jobs/merge-1/input/input-2'],
+        output: '/jobs/merge-1/output/output',
+        transform: Uint8List.fromList([0x50, 0x57, 0x54, 0x31, 6]),
+        maxInputBytes: BigInt.from(256 << 20),
+        maxOutputBytes: BigInt.from(64 << 20),
+        timeLimitMs: BigInt.from(30000),
+        memoryBudgetBytes: BigInt.from(512 << 20),
+      );
+      expect(
+        await mergeInService(request),
+        const EngineOutcome(end: EngineEnd.finished, status: 14),
+      );
+      expect(seen?.method, 'merge');
+      expect(seen?.arguments, {
+        'inputs': ['/jobs/merge-1/input/input', '/jobs/merge-1/input/input-2'],
+        'output': '/jobs/merge-1/output/output',
+        'transform': [0x50, 0x57, 0x54, 0x31, 6],
+        'maxInputBytes': 256 << 20,
+        'maxOutputBytes': 64 << 20,
+        'timeLimitMs': 30000,
+        'memoryBudgetBytes': 512 << 20,
+      });
+    });
+
     test('a platform without the service is unavailable', () async {
       const unavailable = EngineOutcome(end: EngineEnd.unavailable, status: -1);
       expect(await transformInService(transform()), unavailable);

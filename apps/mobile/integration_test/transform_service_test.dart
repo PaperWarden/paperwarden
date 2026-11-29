@@ -214,6 +214,43 @@ void main() {
     expectNoWorkspace();
   });
 
+  test('a merge runs in the service, every input pre-checked (#84)', () async {
+    final one = '${root.path}/one-page.pdf';
+    await File(one).writeAsBytes(pdfWith(pages: 1));
+    final merged = destination();
+    final result = await mergePdfs(
+      paths: [three, one, three],
+      jobsDir: jobs(),
+      destination: merged,
+      cancel: CancelHandle(),
+      engine: mergeInService,
+    );
+    expect(result.bytes, BigInt.from(File(merged).lengthSync()));
+    expect(count(File(merged).readAsBytesSync(), '/Type /Page '), 7);
+    expectNoWorkspace();
+
+    // A second input that is not a PDF never reaches the service.
+    final notPdf = '${root.path}/not-a.pdf';
+    await File(notPdf).writeAsBytes(latin1.encode('MZ an executable'));
+    var reached = false;
+    await expectLater(
+      mergePdfs(
+        paths: [three, notPdf],
+        jobsDir: jobs(),
+        destination: destination(),
+        cancel: CancelHandle(),
+        engine: (request) {
+          reached = true;
+          return mergeInService(request);
+        },
+      ),
+      throwsA(isA<BridgeError>()
+          .having((e) => e.kind, 'kind', BridgeErrorKind.refused)),
+    );
+    expect(reached, isFalse);
+    expectNoWorkspace();
+  });
+
   test('a page range outside the document is a typed error', () async {
     await expectLater(
       run(three, transformOf(PdfTransformKind.extract, firstPage: 4)),

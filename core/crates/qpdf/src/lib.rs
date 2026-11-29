@@ -657,8 +657,9 @@ impl Transform {
     ///
     /// # Errors
     ///
-    /// [`QpdfError::InvalidArgument`] for [`Transform::Merge`], which the
-    /// service does not run, or a password too long to encode.
+    /// [`QpdfError::InvalidArgument`] for a [`Transform::Merge`] of paths
+    /// (only a merge of the job's staged inputs, with `others` empty, crosses
+    /// to the service), or a password too long to encode.
     pub fn encode(&self) -> Result<Vec<u8>, QpdfError> {
         let mut out = SPEC_MAGIC.to_vec();
         let range = |out: &mut Vec<u8>, pages: &PageRange| {
@@ -694,9 +695,12 @@ impl Transform {
                 out.push(5);
                 text(&mut out, password);
             }
+            // A merge of the job's staged inputs (#84); a merge of other
+            // paths never crosses to the service.
+            Self::Merge { others } if others.is_empty() => out.push(6),
             Self::Merge { .. } => {
                 return Err(QpdfError::InvalidArgument(
-                    "merging is not a single-input transform",
+                    "only a merge of staged inputs can be encoded",
                 ))
             }
         }
@@ -738,6 +742,7 @@ impl Transform {
             5 => Self::Decrypt {
                 password: reader.text()?,
             },
+            6 => Self::Merge { others: Vec::new() },
             _ => return None,
         };
         reader.0.is_empty().then_some(transform)
@@ -1118,6 +1123,7 @@ mod tests {
             Transform::Decrypt {
                 password: "p".into(),
             },
+            Transform::Merge { others: Vec::new() },
         ];
         for transform in transforms {
             let bytes = transform.encode().unwrap();
@@ -1134,7 +1140,10 @@ mod tests {
 
     #[test]
     fn what_cannot_be_encoded_or_decoded_is_refused() {
-        let merge = Transform::Merge { others: Vec::new() };
+        // A merge of paths outside the job never crosses to the service.
+        let merge = Transform::Merge {
+            others: vec![PathBuf::from("/elsewhere.pdf")],
+        };
         assert!(matches!(merge.encode(), Err(QpdfError::InvalidArgument(_))));
         let long = Transform::Decrypt {
             password: "x".repeat(MAX_SPEC_BYTES),

@@ -16,7 +16,8 @@
 //! The app runs PaperWarden's pre-check before the service starts and again
 //! on an unencrypted result; qpdf itself never runs there.
 
-use crate::{transform_bytes, Outcome, QpdfError, Transform, MAX_SPEC_BYTES};
+use crate::{merge_bytes, transform_bytes, Outcome, QpdfError, Transform, MAX_SPEC_BYTES};
+use paperwarden_core::runner::MAX_INPUTS;
 use paperwarden_service::{read_bounded, Capped};
 pub use paperwarden_service::{JobBounds, ServiceStatus};
 use std::fs::File;
@@ -37,9 +38,55 @@ pub fn serve(input: File, output: File, spec: File, bounds: &JobBounds) -> Servi
         Ok(Some(spec)) => Spec(spec),
         Ok(None) | Err(_) => return ServiceStatus::InvalidRequest,
     };
+    serve_many(vec![input], output, &spec.0, bounds)
+}
+
+/// [`serve`] for a job over several inputs, in order (#84): a merge of the
+/// job's staged inputs. `spec` is the encoded transform, already read from
+/// the handoff ([`split_handoff`]).
+///
+/// Call it only in the service process, as [`serve`].
+pub fn serve_many(
+    inputs: Vec<File>,
+    output: File,
+    spec: &[u8],
+    bounds: &JobBounds,
+) -> ServiceStatus {
+    if !bounds.is_valid() {
+        return ServiceStatus::InvalidRequest;
+    }
     paperwarden_service::run_confined(bounds, |deadline| {
-        transform_job(&input, &output, &spec.0, bounds, deadline)
+        transform_job_many(inputs.iter().collect(), &output, spec, bounds, deadline)
     })
+}
+
+/// The longest handoff [`split_handoff`] reads: the input count, one
+/// descriptor per input, and the encoded transform.
+pub const MAX_HANDOFF_BYTES: usize = 4 + 4 * MAX_INPUTS + MAX_SPEC_BYTES;
+
+/// Splits what `RenderService` writes into the job's pipe for a merge (#84):
+/// the number of inputs (`u32`, little-endian, 1 to [`MAX_INPUTS`]), each
+/// input's file descriptor in order (`i32`, never negative), then the encoded
+/// transform. `None` for anything else.
+///
+/// The descriptors are the service's own, detached for Rust to own; the
+/// handoff never leaves the service process.
+pub fn split_handoff(bytes: &[u8]) -> Option<(Vec<i32>, &[u8])> {
+    let (count, rest) = bytes.split_at_checked(4)?;
+    let count = usize::try_from(u32::from_le_bytes(count.try_into().ok()?)).ok()?;
+    if count == 0 || count > MAX_INPUTS {
+        return None;
+    }
+    let (descriptors, spec) = rest.split_at_checked(count.checked_mul(4)?)?;
+    let (chunks, _) = descriptors.as_chunks::<4>();
+    let descriptors: Vec<i32> = chunks
+        .iter()
+        .map(|chunk| i32::from_le_bytes(*chunk))
+        .collect();
+    if descriptors.len() != count || descriptors.iter().any(|&fd| fd < 0) {
+        return None;
+    }
+    Some((descriptors, spec))
 }
 
 /// The encoded transform, cleared on drop: it can hold passwords.
@@ -61,19 +108,50 @@ pub fn transform_job(
     bounds: &JobBounds,
     deadline: Instant,
 ) -> ServiceStatus {
+    transform_job_many(vec![input], output, spec, bounds, deadline)
+}
+
+/// [`transform_job`] over an ordered list of inputs (#84): a merge takes two
+/// or more, every other transform exactly one. The inputs share the input
+/// limit. Public for tests, which must never confine the test process.
+pub fn transform_job_many(
+    inputs: Vec<impl Read>,
+    output: impl Write,
+    spec: &[u8],
+    bounds: &JobBounds,
+    deadline: Instant,
+) -> ServiceStatus {
     let Some(transform) = Transform::decode(spec) else {
         return ServiceStatus::InvalidRequest;
     };
-    let bytes = match read_bounded(input, bounds.max_input_bytes) {
-        Ok(Some(bytes)) => bytes,
-        Ok(None) => return ServiceStatus::InputTooLarge,
-        Err(_) => return ServiceStatus::Unreadable,
+    let merging = matches!(transform, Transform::Merge { .. });
+    if (merging && inputs.len() < 2) || (!merging && inputs.len() != 1) {
+        return ServiceStatus::InvalidRequest;
+    }
+    let mut documents = Vec::with_capacity(inputs.len());
+    let mut left = bounds.max_input_bytes;
+    for input in inputs {
+        match read_bounded(input, left) {
+            Ok(Some(bytes)) => {
+                left = left.saturating_sub(bytes.len() as u64);
+                documents.push(bytes);
+            }
+            Ok(None) => return ServiceStatus::InputTooLarge,
+            Err(_) => return ServiceStatus::Unreadable,
+        }
+    }
+    let result = if merging {
+        let slices: Vec<&[u8]> = documents.iter().map(Vec::as_slice).collect();
+        merge_bytes(&slices, bounds.max_output_bytes)
+    } else {
+        let first = documents.first().map(Vec::as_slice).unwrap_or_default();
+        transform_bytes(first, &transform, bounds.max_output_bytes)
     };
-    let transformed = match transform_bytes(&bytes, &transform, bounds.max_output_bytes) {
+    let transformed = match result {
         Ok(transformed) => transformed,
         Err(error) => return status(error),
     };
-    drop(bytes);
+    drop(documents);
     // qpdf cannot be interrupted; a result that comes too late is dropped.
     if Instant::now() >= deadline {
         return ServiceStatus::TimedOut;
@@ -107,6 +185,7 @@ fn status(error: QpdfError) -> ServiceStatus {
 mod tests {
     use super::*;
     use std::time::Duration;
+    use std::time::Instant;
 
     fn bounds() -> JobBounds {
         JobBounds {
@@ -127,6 +206,50 @@ mod tests {
         }
         let status = transform_job(Unread, std::io::sink(), b"PWT1", &bounds(), Instant::now());
         assert_eq!(status, ServiceStatus::InvalidRequest);
+    }
+
+    #[test]
+    fn the_handoff_carries_descriptors_then_the_transform() {
+        let spec = Transform::Merge { others: Vec::new() }.encode().unwrap();
+        let mut handoff = 3_u32.to_le_bytes().to_vec();
+        for fd in [7_i32, 8, 9] {
+            handoff.extend_from_slice(&fd.to_le_bytes());
+        }
+        handoff.extend_from_slice(&spec);
+        assert_eq!(split_handoff(&handoff), Some((vec![7, 8, 9], &spec[..])));
+
+        // No descriptors, too many, a short list, or a negative one: refused.
+        let mut refused = vec![0_u32.to_le_bytes().to_vec()];
+        let too_many = u32::try_from(paperwarden_core::runner::MAX_INPUTS + 1).unwrap();
+        refused.push(too_many.to_le_bytes().to_vec());
+        let mut short = 2_u32.to_le_bytes().to_vec();
+        short.extend_from_slice(&5_i32.to_le_bytes());
+        refused.push(short);
+        let mut negative = 1_u32.to_le_bytes().to_vec();
+        negative.extend_from_slice(&(-1_i32).to_le_bytes());
+        negative.extend_from_slice(&spec);
+        refused.push(negative);
+        refused.push(Vec::new());
+        for bytes in refused {
+            assert_eq!(split_handoff(&bytes), None, "{bytes:?}");
+        }
+    }
+
+    #[test]
+    fn the_number_of_inputs_must_match_the_transform() {
+        let two = || vec![&b"%PDF-"[..], &b"%PDF-"[..]];
+        let rewrite = Transform::Rewrite.encode().unwrap();
+        let merge = Transform::Merge { others: Vec::new() }.encode().unwrap();
+        let later = Instant::now() + Duration::from_secs(10);
+        // Two inputs for a single-input transform, one for a merge, none.
+        for (inputs, spec) in [
+            (two(), &rewrite),
+            (vec![&b"%PDF-"[..]], &merge),
+            (Vec::new(), &merge),
+        ] {
+            let status = transform_job_many(inputs, std::io::sink(), spec, &bounds(), later);
+            assert_eq!(status, ServiceStatus::InvalidRequest);
+        }
     }
 
     #[test]

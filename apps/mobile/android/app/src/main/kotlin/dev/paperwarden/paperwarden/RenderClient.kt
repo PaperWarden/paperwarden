@@ -56,6 +56,24 @@ class RenderClient(private val context: Context) {
         val memoryBudgetBytes: Long,
     )
 
+    /** A qpdf merge of [inputs], in order (#84). */
+    class MergeRequest(
+        val inputs: List<String>,
+        val output: String,
+        val transform: ByteArray,
+        val maxInputBytes: Long,
+        val maxOutputBytes: Long,
+        val timeLimitMs: Long,
+        val memoryBudgetBytes: Long,
+    )
+
+    fun merge(request: MergeRequest): Map<String, Any> =
+        try {
+            call(request.timeLimitMs) { binder -> transactMerge(binder, request) }
+        } finally {
+            request.transform.fill(0)
+        }
+
     fun render(request: Request): Map<String, Any> =
         call(request.timeLimitMs) { binder -> transactRender(binder, request) }
 
@@ -169,6 +187,36 @@ class RenderClient(private val context: Context) {
             data.recycle()
             reply.recycle()
             input.close()
+            output.close()
+        }
+    }
+
+    private fun transactMerge(binder: IBinder, request: MergeRequest): Map<String, Any> {
+        val inputs = request.inputs.map {
+            ParcelFileDescriptor.open(File(it), ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+        val output = ParcelFileDescriptor.open(
+            File(request.output),
+            ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+        )
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(RenderProtocol.DESCRIPTOR)
+            data.writeInt(inputs.size)
+            inputs.forEach { data.writeFileDescriptor(it.fileDescriptor) }
+            data.writeFileDescriptor(output.fileDescriptor)
+            data.writeByteArray(request.transform)
+            data.writeLong(request.maxInputBytes)
+            data.writeLong(request.maxOutputBytes)
+            data.writeLong(request.timeLimitMs)
+            data.writeLong(request.memoryBudgetBytes)
+            binder.transact(RenderProtocol.MERGE, data, reply, 0)
+            return answer(reply)
+        } finally {
+            data.recycle()
+            reply.recycle()
+            inputs.forEach { it.close() }
             output.close()
         }
     }

@@ -140,6 +140,35 @@ Future<ServiceAnswer> callTransformService(TransformRequest request) async {
   }
 }
 
+/// Sends a qpdf merge of [request]'s inputs, in order, to the platform
+/// service (#84) and returns its answer. Never throws, like
+/// [callRenderService].
+Future<ServiceAnswer> callMergeService(MergeRequest request) async {
+  try {
+    final answer = await renderChannel.invokeMapMethod<String, Object?>(
+      'merge',
+      {
+        'inputs': request.inputs,
+        'output': request.output,
+        'transform': request.transform,
+        'maxInputBytes': request.maxInputBytes.toInt(),
+        'maxOutputBytes': request.maxOutputBytes.toInt(),
+        'timeLimitMs': request.timeLimitMs.toInt(),
+        'memoryBudgetBytes': request.memoryBudgetBytes.toInt(),
+      },
+    );
+    return ServiceAnswer.fromMap(answer);
+  } on MissingPluginException {
+    return ServiceAnswer.unavailable;
+  } on PlatformException {
+    return ServiceAnswer.unavailable;
+  }
+}
+
+/// The engine callback for `mergePdfs`.
+Future<EngineOutcome> mergeInService(MergeRequest request) async =>
+    (await callMergeService(request)).outcome;
+
 /// The engine callback for `transformPdf`.
 Future<EngineOutcome> transformInService(TransformRequest request) async =>
     (await callTransformService(request)).outcome;
