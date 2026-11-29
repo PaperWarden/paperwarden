@@ -2,22 +2,8 @@ name: Android
 
 on:
   pull_request:
-    paths:
-      - "apps/mobile/**"
-      - "core/**"
-      - "scripts/check_invariants.py"
-      - ".github/workflows/android.yml"
-      - "scripts/fetch_pdfium.py"
-      - "scripts/check_render_service.py"
   push:
     branches: [main]
-    paths:
-      - "apps/mobile/**"
-      - "core/**"
-      - "scripts/check_invariants.py"
-      - ".github/workflows/android.yml"
-      - "scripts/fetch_pdfium.py"
-      - "scripts/check_render_service.py"
 
 permissions:
   contents: read
