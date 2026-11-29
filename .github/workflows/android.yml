@@ -5,6 +5,7 @@ on:
     paths:
       - "apps/mobile/**"
       - "core/**"
+      - "scripts/check_invariants.py"
       - ".github/workflows/android.yml"
       - "scripts/fetch_pdfium.py"
       - "scripts/check_render_service.py"
@@ -13,6 +14,7 @@ on:
     paths:
       - "apps/mobile/**"
       - "core/**"
+      - "scripts/check_invariants.py"
       - ".github/workflows/android.yml"
       - "scripts/fetch_pdfium.py"
       - "scripts/check_render_service.py"
@@ -75,5 +77,14 @@ jobs:
             --manifest build/app/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml \
             --apk build/app/outputs/flutter-apk/app-debug.apk \
             --abi arm64-v8a --abi armeabi-v7a --abi x86_64
+      # Plugins from the pub cache can add permissions that no file in this
+      # repository shows. Check the manifest Gradle merges for release. Runs after
+      # the build, which generates the Gradle wrapper.
+      - name: Merged release manifest requests no forbidden permission
+        env:
+          MERGED: build/app/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml
+        run: |
+          ./android/gradlew -p android :app:processReleaseMainManifest
+          python3 ../../scripts/check_invariants.py --android-merged-manifest "$MERGED"
       - name: Android lint
         run: ./android/gradlew -p android lintDebug
