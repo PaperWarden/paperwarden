@@ -37,7 +37,7 @@ struct Inner {
 /// # Errors
 ///
 /// - [`BridgeErrorKind::InvalidInput`] for a relative path.
-/// - [`BridgeErrorKind::Unreadable`] if the database cannot be opened or was
+/// - [`BridgeErrorKind::Storage`] if the database cannot be opened or was
 ///   written by a newer app version (it is then left unchanged).
 pub fn open_settings(path: String) -> Result<SettingsStore, BridgeError> {
     let path = Path::new(&path);
@@ -45,8 +45,8 @@ pub fn open_settings(path: String) -> Result<SettingsStore, BridgeError> {
         return Err(BridgeError::invalid_input("the database path is relative"));
     }
     let store = Store::open(path).map_err(|error| BridgeError {
-        kind: BridgeErrorKind::Unreadable,
-        message: format!("settings database: {error}"),
+        kind: BridgeErrorKind::Storage,
+        message: error.safe_message(),
     })?;
     Ok(SettingsStore {
         inner: Mutex::new(Inner {
@@ -54,6 +54,15 @@ pub fn open_settings(path: String) -> Result<SettingsStore, BridgeError> {
             previewed: None,
         }),
     })
+}
+
+/// How job history behaves (#63).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HistoryPrefs {
+    /// Whether finished jobs are recorded at all.
+    pub enabled: bool,
+    /// Whether entries keep the file name shown to the user.
+    pub file_names: bool,
 }
 
 /// What kind of change an import would make.
@@ -109,8 +118,8 @@ pub struct BackupPreview {
 impl SettingsStore {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Inner>, BridgeError> {
         self.inner.lock().map_err(|_| BridgeError {
-            kind: BridgeErrorKind::Unreadable,
-            message: "settings database: an earlier call failed midway".to_owned(),
+            kind: BridgeErrorKind::Storage,
+            message: "the database is unavailable after an earlier failure".to_owned(),
         })
     }
 
@@ -119,7 +128,7 @@ impl SettingsStore {
     /// # Errors
     ///
     /// [`BridgeErrorKind::InvalidInput`] for a malformed key, or
-    /// [`BridgeErrorKind::Unreadable`] for a database error.
+    /// [`BridgeErrorKind::Storage`] for a database error.
     #[frb(sync)]
     pub fn value(&self, key: String) -> Result<Option<String>, BridgeError> {
         self.lock()?.store.setting(&key).map_err(store_error)
@@ -130,7 +139,7 @@ impl SettingsStore {
     /// # Errors
     ///
     /// [`BridgeErrorKind::InvalidInput`] for a malformed key or an oversized
-    /// value, or [`BridgeErrorKind::Unreadable`] for a database error.
+    /// value, or [`BridgeErrorKind::Storage`] for a database error.
     #[frb(sync)]
     pub fn set_value(&self, key: String, value: String) -> Result<(), BridgeError> {
         self.lock()?
@@ -149,12 +158,72 @@ impl SettingsStore {
         self.lock()?.store.remove_setting(&key).map_err(store_error)
     }
 
+    /// How job history behaves now (#63).
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn history_prefs(&self) -> Result<HistoryPrefs, BridgeError> {
+        let settings = self.lock()?.store.history_settings().map_err(store_error)?;
+        Ok(HistoryPrefs {
+            enabled: settings.enabled,
+            file_names: settings.file_names,
+        })
+    }
+
+    /// Turns job history on or off. Existing entries stay until cleared.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_history_enabled(&self, enabled: bool) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .set_history_enabled(enabled)
+            .map_err(store_error)
+    }
+
+    /// Keeps or hides file names. Hiding also removes names already saved.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_history_file_names(&self, keep: bool) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .set_history_file_names(keep)
+            .map_err(store_error)
+    }
+
+    /// Deletes the whole job history, leaving no trace in the database files.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn clear_history(&self) -> Result<(), BridgeError> {
+        self.lock()?.store.clear_job_history().map_err(store_error)
+    }
+
+    /// How many entries the job history holds.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn history_count(&self) -> Result<u32, BridgeError> {
+        let jobs = self
+            .lock()?
+            .store
+            .recent_jobs(u32::MAX)
+            .map_err(store_error)?;
+        Ok(u32::try_from(jobs.len()).unwrap_or(u32::MAX))
+    }
+
     /// The backup file of settings and saved workflows: never job history,
     /// the search index or document content.
     ///
     /// # Errors
     ///
-    /// [`BridgeErrorKind::Unreadable`] for a database error.
+    /// [`BridgeErrorKind::Storage`] for a database error.
     pub fn export_backup(&self) -> Result<Vec<u8>, BridgeError> {
         self.lock()?.store.export_backup().map_err(store_error)
     }
@@ -165,7 +234,7 @@ impl SettingsStore {
     ///
     /// # Errors
     ///
-    /// [`BridgeErrorKind::Unreadable`] for a database error. A file that is
+    /// [`BridgeErrorKind::Storage`] for a database error. A file that is
     /// not an acceptable backup is not an error: it comes back as a
     /// [`BackupPreview`] with a refusal.
     pub fn preview_backup(&self, bytes: Vec<u8>) -> Result<BackupPreview, BridgeError> {
@@ -201,7 +270,7 @@ impl SettingsStore {
     /// # Errors
     ///
     /// [`BridgeErrorKind::InvalidInput`] if nothing was previewed, or
-    /// [`BridgeErrorKind::Unreadable`] for a database error (nothing is then
+    /// [`BridgeErrorKind::Storage`] for a database error (nothing is then
     /// written).
     pub fn apply_backup(&self) -> Result<u32, BridgeError> {
         let mut inner = self.lock()?;
@@ -217,9 +286,11 @@ impl SettingsStore {
 fn store_error(error: StoreError) -> BridgeError {
     match error {
         StoreError::Invalid(reason) => BridgeError::invalid_input(reason),
+        // Only the category and SQLite's numeric code: SQLite's own text can
+        // quote stored values, and a bridge error never carries user data.
         other => BridgeError {
-            kind: BridgeErrorKind::Unreadable,
-            message: format!("settings database: {other}"),
+            kind: BridgeErrorKind::Storage,
+            message: other.safe_message(),
         },
     }
 }
@@ -299,6 +370,59 @@ mod tests {
         );
         settings.remove_value("theme".to_owned()).unwrap();
         assert_eq!(settings.value("theme".to_owned()).unwrap(), None);
+    }
+
+    #[test]
+    fn history_controls_persist_and_clear() {
+        use paperwarden_store::{HistoryOutcome, JobRecord};
+        let dir = Dir::new();
+        let settings = open_settings(dir.db()).unwrap();
+        assert_eq!(
+            settings.history_prefs().unwrap(),
+            HistoryPrefs {
+                enabled: true,
+                file_names: true
+            }
+        );
+        settings
+            .lock()
+            .unwrap()
+            .store
+            .record_job(&JobRecord {
+                job_id: "job-1".to_owned(),
+                operation: "pdf.view".to_owned(),
+                outcome: HistoryOutcome::Exported,
+                started_at: 1,
+                finished_at: 2,
+                display_name: Some("tax.pdf".to_owned()),
+            })
+            .unwrap();
+        assert_eq!(settings.history_count().unwrap(), 1);
+        settings.set_history_enabled(false).unwrap();
+        settings.set_history_file_names(false).unwrap();
+        drop(settings);
+
+        let settings = open_settings(dir.db()).unwrap();
+        assert_eq!(
+            settings.history_prefs().unwrap(),
+            HistoryPrefs {
+                enabled: false,
+                file_names: false
+            }
+        );
+        // The history controls never travel in a backup.
+        let text = String::from_utf8(settings.export_backup().unwrap()).unwrap();
+        assert!(!text.contains("history."), "{text}");
+        settings.clear_history().unwrap();
+        assert_eq!(settings.history_count().unwrap(), 0);
+    }
+
+    #[test]
+    fn database_errors_are_storage_errors_without_sqlite_text() {
+        let dir = Dir::new();
+        // A directory cannot be opened as a database.
+        let error = open_settings(dir.0.to_string_lossy().into_owned()).unwrap_err();
+        assert_eq!(error.kind, BridgeErrorKind::Storage);
     }
 
     #[test]

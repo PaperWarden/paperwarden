@@ -86,6 +86,8 @@ pub enum BridgeErrorKind {
     TimedOut,
     /// The engine failed, stopped, or produced output that did not verify.
     EngineFailed,
+    /// The local database failed.
+    Storage,
 }
 
 impl BridgeError {

@@ -9,7 +9,7 @@ import 'probe.dart';
 
 // These functions are ignored because they are not marked as `pub`: `backup_change`, `lock`, `refusal`, `store_error`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Opens, or creates, the database at `path`, an absolute path in
 /// app-private storage.
@@ -17,7 +17,7 @@ import 'probe.dart';
 /// # Errors
 ///
 /// - [`BridgeErrorKind::InvalidInput`] for a relative path.
-/// - [`BridgeErrorKind::Unreadable`] if the database cannot be opened or was
+/// - [`BridgeErrorKind::Storage`] if the database cannot be opened or was
 ///   written by a newer app version (it is then left unchanged).
 Future<SettingsStore> openSettings({required String path}) =>
     RustLib.instance.api.crateApiSettingsOpenSettings(path: path);
@@ -31,17 +31,38 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// # Errors
   ///
   /// [`BridgeErrorKind::InvalidInput`] if nothing was previewed, or
-  /// [`BridgeErrorKind::Unreadable`] for a database error (nothing is then
+  /// [`BridgeErrorKind::Storage`] for a database error (nothing is then
   /// written).
   Future<int> applyBackup();
+
+  /// Deletes the whole job history, leaving no trace in the database files.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> clearHistory();
 
   /// The backup file of settings and saved workflows: never job history,
   /// the search index or document content.
   ///
   /// # Errors
   ///
-  /// [`BridgeErrorKind::Unreadable`] for a database error.
+  /// [`BridgeErrorKind::Storage`] for a database error.
   Future<Uint8List> exportBackup();
+
+  /// How many entries the job history holds.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<int> historyCount();
+
+  /// How job history behaves now (#63).
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<HistoryPrefs> historyPrefs();
 
   /// Checks a backup file and lists what importing it would change.
   /// Nothing is written; a later [`apply_backup`](Self::apply_backup)
@@ -49,7 +70,7 @@ abstract class SettingsStore implements RustOpaqueInterface {
   ///
   /// # Errors
   ///
-  /// [`BridgeErrorKind::Unreadable`] for a database error. A file that is
+  /// [`BridgeErrorKind::Storage`] for a database error. A file that is
   /// not an acceptable backup is not an error: it comes back as a
   /// [`BackupPreview`] with a refusal.
   Future<BackupPreview> previewBackup({required List<int> bytes});
@@ -61,12 +82,26 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// As [`set_value`](Self::set_value).
   void removeValue({required String key});
 
+  /// Turns job history on or off. Existing entries stay until cleared.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> setHistoryEnabled({required bool enabled});
+
+  /// Keeps or hides file names. Hiding also removes names already saved.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> setHistoryFileNames({required bool keep});
+
   /// Stores a setting.
   ///
   /// # Errors
   ///
   /// [`BridgeErrorKind::InvalidInput`] for a malformed key or an oversized
-  /// value, or [`BridgeErrorKind::Unreadable`] for a database error.
+  /// value, or [`BridgeErrorKind::Storage`] for a database error.
   void setValue({required String key, required String value});
 
   /// A setting's value, or `None` if it was never set.
@@ -74,7 +109,7 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// # Errors
   ///
   /// [`BridgeErrorKind::InvalidInput`] for a malformed key, or
-  /// [`BridgeErrorKind::Unreadable`] for a database error.
+  /// [`BridgeErrorKind::Storage`] for a database error.
   String? value({required String key});
 }
 
@@ -171,4 +206,29 @@ enum BackupRefusal {
   /// The backup has too many entries, or one that breaks the rules.
   invalidEntry,
   ;
+}
+
+/// How job history behaves (#63).
+class HistoryPrefs {
+  /// Whether finished jobs are recorded at all.
+  final bool enabled;
+
+  /// Whether entries keep the file name shown to the user.
+  final bool fileNames;
+
+  const HistoryPrefs({
+    required this.enabled,
+    required this.fileNames,
+  });
+
+  @override
+  int get hashCode => enabled.hashCode ^ fileNames.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryPrefs &&
+          runtimeType == other.runtimeType &&
+          enabled == other.enabled &&
+          fileNames == other.fileNames;
 }

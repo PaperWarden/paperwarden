@@ -73,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 1047362262;
+  int get rustContentHash => -990186095;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -102,7 +102,16 @@ abstract class RustLibApi extends BaseApi {
   Future<int> crateApiSettingsSettingsStoreApplyBackup(
       {required SettingsStore that});
 
+  Future<void> crateApiSettingsSettingsStoreClearHistory(
+      {required SettingsStore that});
+
   Future<Uint8List> crateApiSettingsSettingsStoreExportBackup(
+      {required SettingsStore that});
+
+  Future<int> crateApiSettingsSettingsStoreHistoryCount(
+      {required SettingsStore that});
+
+  Future<HistoryPrefs> crateApiSettingsSettingsStoreHistoryPrefs(
       {required SettingsStore that});
 
   Future<BackupPreview> crateApiSettingsSettingsStorePreviewBackup(
@@ -110,6 +119,12 @@ abstract class RustLibApi extends BaseApi {
 
   void crateApiSettingsSettingsStoreRemoveValue(
       {required SettingsStore that, required String key});
+
+  Future<void> crateApiSettingsSettingsStoreSetHistoryEnabled(
+      {required SettingsStore that, required bool enabled});
+
+  Future<void> crateApiSettingsSettingsStoreSetHistoryFileNames(
+      {required SettingsStore that, required bool keep});
 
   void crateApiSettingsSettingsStoreSetValue(
       {required SettingsStore that,
@@ -402,7 +417,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
-  Future<Uint8List> crateApiSettingsSettingsStoreExportBackup(
+  Future<void> crateApiSettingsSettingsStoreClearHistory(
       {required SettingsStore that}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
@@ -411,6 +426,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 9, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreClearHistoryConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreClearHistoryConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_clear_history",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<Uint8List> crateApiSettingsSettingsStoreExportBackup(
+      {required SettingsStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 10, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_prim_u_8_strict,
@@ -429,6 +471,60 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<int> crateApiSettingsSettingsStoreHistoryCount(
+      {required SettingsStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 11, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_32,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreHistoryCountConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreHistoryCountConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_history_count",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<HistoryPrefs> crateApiSettingsSettingsStoreHistoryPrefs(
+      {required SettingsStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 12, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_history_prefs,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreHistoryPrefsConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreHistoryPrefsConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_history_prefs",
+        argNames: ["that"],
+      );
+
+  @override
   Future<BackupPreview> crateApiSettingsSettingsStorePreviewBackup(
       {required SettingsStore that, required List<int> bytes}) {
     return handler.executeNormal(NormalTask(
@@ -438,7 +534,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_list_prim_u_8_loose(bytes, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 10, port: port_);
+            funcId: 13, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_backup_preview,
@@ -465,7 +561,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
             that, serializer);
         sse_encode_String(key, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 14)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -484,6 +580,63 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<void> crateApiSettingsSettingsStoreSetHistoryEnabled(
+      {required SettingsStore that, required bool enabled}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        sse_encode_bool(enabled, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 15, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreSetHistoryEnabledConstMeta,
+      argValues: [that, enabled],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreSetHistoryEnabledConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_set_history_enabled",
+        argNames: ["that", "enabled"],
+      );
+
+  @override
+  Future<void> crateApiSettingsSettingsStoreSetHistoryFileNames(
+      {required SettingsStore that, required bool keep}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        sse_encode_bool(keep, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 16, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreSetHistoryFileNamesConstMeta,
+      argValues: [that, keep],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateApiSettingsSettingsStoreSetHistoryFileNamesConstMeta =>
+          const TaskConstMeta(
+            debugName: "SettingsStore_set_history_file_names",
+            argNames: ["that", "keep"],
+          );
+
+  @override
   void crateApiSettingsSettingsStoreSetValue(
       {required SettingsStore that,
       required String key,
@@ -495,7 +648,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
             that, serializer);
         sse_encode_String(key, serializer);
         sse_encode_String(value, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -522,7 +675,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
             that, serializer);
         sse_encode_String(key, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 18)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_String,
@@ -550,7 +703,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 14, port: port_);
+            funcId: 19, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_document_check,
@@ -572,7 +725,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 20)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -607,7 +760,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 16, port: port_);
+            funcId: 21, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -631,7 +784,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 17, port: port_);
+            funcId: 22, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -658,7 +811,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 18, port: port_);
+            funcId: 23, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -684,7 +837,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(jobsDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 19, port: port_);
+            funcId: 24, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -708,7 +861,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 20, port: port_);
+            funcId: 25, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -750,7 +903,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 21, port: port_);
+            funcId: 26, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_rendered_pdf,
@@ -798,7 +951,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 22, port: port_);
+            funcId: 27, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -835,7 +988,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 23, port: port_);
+            funcId: 28, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -866,7 +1019,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(id, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 29)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1266,6 +1419,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       maxOutputBytes: dco_decode_u_64(arr[6]),
       timeLimitMs: dco_decode_u_64(arr[7]),
       memoryBudgetBytes: dco_decode_u_64(arr[8]),
+    );
+  }
+
+  @protected
+  HistoryPrefs dco_decode_history_prefs(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return HistoryPrefs(
+      enabled: dco_decode_bool(arr[0]),
+      fileNames: dco_decode_bool(arr[1]),
     );
   }
 
@@ -1697,6 +1862,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         maxOutputBytes: var_maxOutputBytes,
         timeLimitMs: var_timeLimitMs,
         memoryBudgetBytes: var_memoryBudgetBytes);
+  }
+
+  @protected
+  HistoryPrefs sse_decode_history_prefs(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_enabled = sse_decode_bool(deserializer);
+    final var_fileNames = sse_decode_bool(deserializer);
+    return HistoryPrefs(enabled: var_enabled, fileNames: var_fileNames);
   }
 
   @protected
@@ -2204,6 +2377,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_history_prefs(HistoryPrefs self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.enabled, serializer);
+    sse_encode_bool(self.fileNames, serializer);
+  }
+
+  @protected
   void sse_encode_i_32(int self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putInt32(self);
@@ -2512,10 +2692,20 @@ class SettingsStoreImpl extends RustOpaque implements SettingsStore {
   /// # Errors
   ///
   /// [`BridgeErrorKind::InvalidInput`] if nothing was previewed, or
-  /// [`BridgeErrorKind::Unreadable`] for a database error (nothing is then
+  /// [`BridgeErrorKind::Storage`] for a database error (nothing is then
   /// written).
   Future<int> applyBackup() =>
       RustLib.instance.api.crateApiSettingsSettingsStoreApplyBackup(
+        that: this,
+      );
+
+  /// Deletes the whole job history, leaving no trace in the database files.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> clearHistory() =>
+      RustLib.instance.api.crateApiSettingsSettingsStoreClearHistory(
         that: this,
       );
 
@@ -2524,9 +2714,29 @@ class SettingsStoreImpl extends RustOpaque implements SettingsStore {
   ///
   /// # Errors
   ///
-  /// [`BridgeErrorKind::Unreadable`] for a database error.
+  /// [`BridgeErrorKind::Storage`] for a database error.
   Future<Uint8List> exportBackup() =>
       RustLib.instance.api.crateApiSettingsSettingsStoreExportBackup(
+        that: this,
+      );
+
+  /// How many entries the job history holds.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<int> historyCount() =>
+      RustLib.instance.api.crateApiSettingsSettingsStoreHistoryCount(
+        that: this,
+      );
+
+  /// How job history behaves now (#63).
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<HistoryPrefs> historyPrefs() =>
+      RustLib.instance.api.crateApiSettingsSettingsStoreHistoryPrefs(
         that: this,
       );
 
@@ -2536,7 +2746,7 @@ class SettingsStoreImpl extends RustOpaque implements SettingsStore {
   ///
   /// # Errors
   ///
-  /// [`BridgeErrorKind::Unreadable`] for a database error. A file that is
+  /// [`BridgeErrorKind::Storage`] for a database error. A file that is
   /// not an acceptable backup is not an error: it comes back as a
   /// [`BackupPreview`] with a refusal.
   Future<BackupPreview> previewBackup({required List<int> bytes}) =>
@@ -2551,12 +2761,29 @@ class SettingsStoreImpl extends RustOpaque implements SettingsStore {
   void removeValue({required String key}) => RustLib.instance.api
       .crateApiSettingsSettingsStoreRemoveValue(that: this, key: key);
 
+  /// Turns job history on or off. Existing entries stay until cleared.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> setHistoryEnabled({required bool enabled}) =>
+      RustLib.instance.api.crateApiSettingsSettingsStoreSetHistoryEnabled(
+          that: this, enabled: enabled);
+
+  /// Keeps or hides file names. Hiding also removes names already saved.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> setHistoryFileNames({required bool keep}) => RustLib.instance.api
+      .crateApiSettingsSettingsStoreSetHistoryFileNames(that: this, keep: keep);
+
   /// Stores a setting.
   ///
   /// # Errors
   ///
   /// [`BridgeErrorKind::InvalidInput`] for a malformed key or an oversized
-  /// value, or [`BridgeErrorKind::Unreadable`] for a database error.
+  /// value, or [`BridgeErrorKind::Storage`] for a database error.
   void setValue({required String key, required String value}) =>
       RustLib.instance.api.crateApiSettingsSettingsStoreSetValue(
           that: this, key: key, value: value);
@@ -2566,7 +2793,7 @@ class SettingsStoreImpl extends RustOpaque implements SettingsStore {
   /// # Errors
   ///
   /// [`BridgeErrorKind::InvalidInput`] for a malformed key, or
-  /// [`BridgeErrorKind::Unreadable`] for a database error.
+  /// [`BridgeErrorKind::Storage`] for a database error.
   String? value({required String key}) => RustLib.instance.api
       .crateApiSettingsSettingsStoreValue(that: this, key: key);
 }

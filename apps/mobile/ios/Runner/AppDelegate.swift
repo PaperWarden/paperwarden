@@ -166,8 +166,8 @@ final class PdfPicker: NSObject, UIDocumentPickerDelegate {
 
 /// The settings database's location and the settings backup file (#64).
 ///
-/// - `databaseDir`: Application Support/PaperWarden, excluded from backups
-///   (ADR-0006).
+/// - `databaseDir`: Application Support/PaperWarden, excluded from backups and
+///   encrypted while locked unless open (ADR-0006).
 /// - `save`: the bytes the core exported, written to a temporary file and
 ///   exported with the Files picker to where the user chooses.
 /// - `open`: a file the user picks, read in place, at most `maxBytes`, for
@@ -206,7 +206,12 @@ final class BackupFiles: NSObject, UIDocumentPickerDelegate {
         .first?.appendingPathComponent("PaperWarden", isDirectory: true)
     else { return nil }
     do {
-      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      // Encrypted while the device is locked unless already open, so SQLite
+      // can keep an open database working in the background (#63).
+      let protection: [FileAttributeKey: Any] = [.protectionKey: FileProtectionType.completeUnlessOpen]
+      try FileManager.default.createDirectory(
+        at: dir, withIntermediateDirectories: true, attributes: protection)
+      try FileManager.default.setAttributes(protection, ofItemAtPath: dir.path)
       var values = URLResourceValues()
       values.isExcludedFromBackup = true
       try dir.setResourceValues(values)

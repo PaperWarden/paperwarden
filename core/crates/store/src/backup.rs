@@ -13,9 +13,9 @@
 //! ```
 //!
 //! It holds settings and saved workflows only: never job history, the search
-//! index or any document content. The search-index switch is left out too,
-//! because indexing is a privacy opt-in that the user turns on again on the
-//! new device.
+//! index or any document content. The search-index switch and the
+//! job-history controls are left out too: they are privacy choices the user
+//! makes again on the new device.
 //!
 //! Importing treats the file as hostile. [`parse_backup`] refuses:
 //! - anything but this exact shape and version;
@@ -48,8 +48,15 @@ pub const MAX_BACKUP_SETTINGS: usize = 256;
 /// The most workflows a backup may hold.
 pub const MAX_BACKUP_WORKFLOWS: usize = 100;
 
-/// Settings that are never exported or imported.
-const PRIVATE_KEYS: &[&str] = &[crate::INDEX_ENABLED_KEY];
+/// Settings that are never exported or imported: the search-index switch and
+/// the job-history controls are privacy choices made on each device, and
+/// hiding history file names also removes names already saved, which a
+/// plain setting write would not.
+const PRIVATE_KEYS: &[&str] = &[
+    crate::INDEX_ENABLED_KEY,
+    crate::HISTORY_ENABLED,
+    crate::HISTORY_FILE_NAMES,
+];
 
 /// A backup's contents, checked.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
@@ -540,6 +547,12 @@ mod tests {
             setting("index.enabled", "1"),
             BackupError::InvalidEntry(_)
         ));
+        for private in ["history.enabled", "history.file-names"] {
+            assert!(matches!(
+                setting(private, "1"),
+                BackupError::InvalidEntry(_)
+            ));
+        }
         assert!(matches!(
             refused(&format!(
                 r#"{{{HEADER},"settings":{{"theme":1}},"workflows":[]}}"#

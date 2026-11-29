@@ -96,5 +96,8 @@ enum BridgeErrorKind {
 
   /// The engine failed, stopped, or produced output that did not verify.
   engineFailed,
+
+  /// The local database failed.
+  storage,
   ;
 }

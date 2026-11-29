@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'documents/document_picker.dart';
 import 'documents/viewer_backend.dart';
+import 'history/history.dart';
 import 'settings/settings_backend.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -19,7 +20,15 @@ Future<void> main() async {
     Future.wait([DocumentPicker().recover(), CoreViewerBackend().recover()]),
   ).wait;
   runApp(ProviderScope(
-    overrides: [settingsProvider.overrideWithValue(settings)],
+    overrides: [
+      settingsProvider.overrideWithValue(settings),
+      // The history controls use the same database. If it could not open,
+      // they show as unavailable.
+      if (settings is StoreSettings)
+        historyRepositoryProvider.overrideWithValue(
+          StoreHistoryRepository(settings.store),
+        ),
+    ],
     child: const PaperWardenApp(),
   ));
 }
