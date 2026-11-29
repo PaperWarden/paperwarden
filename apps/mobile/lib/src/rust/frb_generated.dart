@@ -105,6 +105,7 @@ abstract class RustLibApi extends BaseApi {
       {required String path,
       required String jobsDir,
       required String destination,
+      required int page,
       required int maxWidth,
       required int maxHeight,
       required CancelHandle cancel,
@@ -305,6 +306,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       {required String path,
       required String jobsDir,
       required String destination,
+      required int page,
       required int maxWidth,
       required int maxHeight,
       required CancelHandle cancel,
@@ -315,6 +317,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(path, serializer);
         sse_encode_String(jobsDir, serializer);
         sse_encode_String(destination, serializer);
+        sse_encode_u_32(page, serializer);
         sse_encode_u_32(maxWidth, serializer);
         sse_encode_u_32(maxHeight, serializer);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
@@ -333,6 +336,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         path,
         jobsDir,
         destination,
+        page,
         maxWidth,
         maxHeight,
         cancel,
@@ -348,6 +352,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           "path",
           "jobsDir",
           "destination",
+          "page",
           "maxWidth",
           "maxHeight",
           "cancel",
@@ -708,17 +713,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   EngineRequest dco_decode_engine_request(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return EngineRequest(
-      input: dco_decode_String(arr[0]),
-      output: dco_decode_String(arr[1]),
-      maxWidth: dco_decode_u_32(arr[2]),
-      maxHeight: dco_decode_u_32(arr[3]),
-      maxInputBytes: dco_decode_u_64(arr[4]),
-      maxOutputBytes: dco_decode_u_64(arr[5]),
-      timeLimitMs: dco_decode_u_64(arr[6]),
-      memoryBudgetBytes: dco_decode_u_64(arr[7]),
+      page: dco_decode_u_32(arr[0]),
+      input: dco_decode_String(arr[1]),
+      output: dco_decode_String(arr[2]),
+      maxWidth: dco_decode_u_32(arr[3]),
+      maxHeight: dco_decode_u_32(arr[4]),
+      maxInputBytes: dco_decode_u_64(arr[5]),
+      maxOutputBytes: dco_decode_u_64(arr[6]),
+      timeLimitMs: dco_decode_u_64(arr[7]),
+      memoryBudgetBytes: dco_decode_u_64(arr[8]),
     );
   }
 
@@ -813,11 +819,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   RenderedPdf dco_decode_rendered_pdf(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return RenderedPdf(
       bytes: dco_decode_u_64(arr[0]),
       notices: dco_decode_list_document_notice(arr[1]),
+      pageCount: dco_decode_u_32(arr[2]),
+      text: dco_decode_String(arr[3]),
     );
   }
 
@@ -1002,6 +1010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   EngineRequest sse_decode_engine_request(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_page = sse_decode_u_32(deserializer);
     final var_input = sse_decode_String(deserializer);
     final var_output = sse_decode_String(deserializer);
     final var_maxWidth = sse_decode_u_32(deserializer);
@@ -1011,6 +1020,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     final var_timeLimitMs = sse_decode_u_64(deserializer);
     final var_memoryBudgetBytes = sse_decode_u_64(deserializer);
     return EngineRequest(
+        page: var_page,
         input: var_input,
         output: var_output,
         maxWidth: var_maxWidth,
@@ -1145,7 +1155,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final var_bytes = sse_decode_u_64(deserializer);
     final var_notices = sse_decode_list_document_notice(deserializer);
-    return RenderedPdf(bytes: var_bytes, notices: var_notices);
+    final var_pageCount = sse_decode_u_32(deserializer);
+    final var_text = sse_decode_String(deserializer);
+    return RenderedPdf(
+        bytes: var_bytes,
+        notices: var_notices,
+        pageCount: var_pageCount,
+        text: var_text);
   }
 
   @protected
@@ -1363,6 +1379,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   @protected
   void sse_encode_engine_request(EngineRequest self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.page, serializer);
     sse_encode_String(self.input, serializer);
     sse_encode_String(self.output, serializer);
     sse_encode_u_32(self.maxWidth, serializer);
@@ -1474,6 +1491,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self.bytes, serializer);
     sse_encode_list_document_notice(self.notices, serializer);
+    sse_encode_u_32(self.pageCount, serializer);
+    sse_encode_String(self.text, serializer);
   }
 
   @protected

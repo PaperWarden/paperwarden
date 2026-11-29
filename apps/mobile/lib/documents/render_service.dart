@@ -93,6 +93,7 @@ Future<ServiceAnswer> callRenderService(EngineRequest request) async {
       {
         'input': request.input,
         'output': request.output,
+        'page': request.page,
         'maxWidth': request.maxWidth,
         'maxHeight': request.maxHeight,
         'maxInputBytes': request.maxInputBytes.toInt(),

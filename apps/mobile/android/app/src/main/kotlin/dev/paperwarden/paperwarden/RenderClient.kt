@@ -37,6 +37,7 @@ class RenderClient(private val context: Context) {
     data class Request(
         val input: String,
         val output: String,
+        val page: Int,
         val maxWidth: Int,
         val maxHeight: Int,
         val maxInputBytes: Long,
@@ -147,6 +148,7 @@ class RenderClient(private val context: Context) {
             data.writeInterfaceToken(RenderProtocol.DESCRIPTOR)
             data.writeFileDescriptor(input.fileDescriptor)
             data.writeFileDescriptor(output.fileDescriptor)
+            data.writeInt(request.page)
             data.writeInt(request.maxWidth)
             data.writeInt(request.maxHeight)
             data.writeLong(request.maxInputBytes)

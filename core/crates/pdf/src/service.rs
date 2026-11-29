@@ -23,8 +23,7 @@
 //! PaperWarden's pre-check runs in the app process before the service is
 //! started, so the service only sees documents that passed it.
 
-use crate::{render_pages, write_ppm, PdfEngine, PdfError, RenderFailure, MAX_RENDER_PIXELS};
-use paperwarden_core::engine::Interruption;
+use crate::{write_ppm, PageImage, PdfEngine, PdfError, MAX_RENDER_PIXELS};
 use paperwarden_service::{read_bounded, Capped};
 pub use paperwarden_service::{
     JobBounds, ServiceStatus, DEFAULT_MEMORY_BUDGET, MAX_MEMORY_BUDGET, MAX_TIME_LIMIT,
@@ -35,9 +34,88 @@ use std::io::{self, Read, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+/// The most bytes of a page's text the service returns (#88): enough for a
+/// dense page, bounded so a hostile one cannot fill the answer.
+pub const MAX_PAGE_TEXT_BYTES: usize = 64 << 10;
+
+/// The service's answer to a render starts with this, and its version.
+const RENDERED_MAGIC: &[u8; 4] = b"PWR1";
+
+/// A rendered page as the service answers it (#88): the document's page
+/// count and the page's text, then the page as a PPM image.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct RenderedPage<'a> {
+    /// Pages in the document.
+    pub page_count: u32,
+    /// The page's text, for screen readers, at most
+    /// [`MAX_PAGE_TEXT_BYTES`].
+    pub text: &'a str,
+    /// The page as a binary PPM (`P6`).
+    pub ppm: &'a [u8],
+}
+
+/// Writes the service's answer: a 4-byte tag, the page count and the text's
+/// length (`u32`, little-endian), the text, then the image as a PPM.
+///
+/// # Errors
+///
+/// Any error from `output`, or [`io::ErrorKind::InvalidInput`] for text over
+/// [`MAX_PAGE_TEXT_BYTES`].
+pub fn write_rendered(
+    output: &mut impl Write,
+    page_count: u32,
+    text: &str,
+    image: &PageImage,
+) -> io::Result<()> {
+    let text_len = u32::try_from(text.len())
+        .ok()
+        .filter(|&len| len as usize <= MAX_PAGE_TEXT_BYTES)
+        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidInput))?;
+    output.write_all(RENDERED_MAGIC)?;
+    output.write_all(&page_count.to_le_bytes())?;
+    output.write_all(&text_len.to_le_bytes())?;
+    output.write_all(text.as_bytes())?;
+    write_ppm(image, output)
+}
+
+/// Reads an answer written by [`write_rendered`]; `None` for anything else:
+/// another tag, no pages, too much text, or text that is not UTF-8. The PPM
+/// is checked by the job's verifier, not here.
+pub fn split_rendered(bytes: &[u8]) -> Option<RenderedPage<'_>> {
+    let rest = bytes.strip_prefix(RENDERED_MAGIC)?;
+    let (count, rest) = rest.split_at_checked(4)?;
+    let (len, rest) = rest.split_at_checked(4)?;
+    let page_count = u32::from_le_bytes(count.try_into().ok()?);
+    let len = usize::try_from(u32::from_le_bytes(len.try_into().ok()?)).ok()?;
+    if page_count == 0 || len > MAX_PAGE_TEXT_BYTES {
+        return None;
+    }
+    let (text, ppm) = rest.split_at_checked(len)?;
+    Some(RenderedPage {
+        page_count,
+        text: std::str::from_utf8(text).ok()?,
+        ppm,
+    })
+}
+
+/// The longest prefix of `text` within [`MAX_PAGE_TEXT_BYTES`] that ends on
+/// a character boundary.
+pub fn bounded_text(text: &str) -> &str {
+    if text.len() <= MAX_PAGE_TEXT_BYTES {
+        return text;
+    }
+    let mut end = MAX_PAGE_TEXT_BYTES;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    text.get(..end).unwrap_or_default()
+}
+
 /// What the app asks the service to do.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ServiceRequest {
+    /// The page to render, from 0 (#88).
+    pub page: u32,
     /// Render box width in pixels.
     pub max_width: u32,
     /// Render box height in pixels.
@@ -124,27 +202,26 @@ fn render(
         Err(PdfError::TooManyPages(_)) => return ServiceStatus::TooManyPages,
         Err(_) => return ServiceStatus::OpenFailed,
     };
-    let checkpoint = || {
-        if Instant::now() >= deadline {
-            Err(Interruption::TimedOut)
-        } else {
-            Ok(())
-        }
+    let page_count = document.page_count();
+    if page_count == 0 {
+        return ServiceStatus::NoPages;
+    }
+    if request.page >= page_count {
+        return ServiceStatus::OutsideDocument;
+    }
+    if Instant::now() >= deadline {
+        return ServiceStatus::TimedOut;
+    }
+    let Ok(image) = document.render(request.page, request.max_width, request.max_height) else {
+        return ServiceStatus::PageFailed;
     };
-    let image = match render_pages(
-        &document,
-        request.max_width,
-        request.max_height,
-        checkpoint,
-        |_| {},
-    ) {
-        Ok(image) => image,
-        Err(RenderFailure::Interrupted(_)) => return ServiceStatus::TimedOut,
-        Err(RenderFailure::NoPages) => return ServiceStatus::NoPages,
-        Err(RenderFailure::Pdf(_)) => return ServiceStatus::PageFailed,
-    };
+    // Text a page has no extractable text for is simply empty.
+    let text = document.text(request.page).unwrap_or_default();
+    if Instant::now() >= deadline {
+        return ServiceStatus::TimedOut;
+    }
     let mut output = Capped::new(output, request.max_output_bytes);
-    match write_ppm(&image, &mut output) {
+    match write_rendered(&mut output, page_count, bounded_text(&text), &image) {
         Ok(()) => ServiceStatus::Rendered,
         Err(error) if error.kind() == io::ErrorKind::FileTooLarge => ServiceStatus::OutputTooLarge,
         Err(_) => ServiceStatus::WriteFailed,
@@ -157,6 +234,7 @@ mod tests {
 
     fn request() -> ServiceRequest {
         ServiceRequest {
+            page: 0,
             max_width: 1080,
             max_height: 1920,
             max_input_bytes: 1 << 20,
@@ -211,6 +289,60 @@ mod tests {
         for request in invalid {
             assert!(!request.is_valid(), "{request:?}");
         }
+    }
+
+    fn image() -> PageImage {
+        PageImage {
+            width: 2,
+            height: 1,
+            rgba: vec![255, 0, 0, 255, 0, 0, 255, 255],
+        }
+    }
+
+    #[test]
+    fn the_answer_carries_the_page_count_text_and_image() {
+        let mut bytes = Vec::new();
+        write_rendered(&mut bytes, 12, "Hello, \u{e9}t\u{e9}", &image()).unwrap();
+        let page = split_rendered(&bytes).unwrap();
+        assert_eq!(page.page_count, 12);
+        assert_eq!(page.text, "Hello, \u{e9}t\u{e9}");
+        assert_eq!(page.ppm, b"P6\n2 1\n255\n\xff\x00\x00\x00\x00\xff");
+    }
+
+    #[test]
+    fn a_malformed_answer_is_refused() {
+        let mut good = Vec::new();
+        write_rendered(&mut good, 3, "abc", &image()).unwrap();
+        // Every cut through the header, another tag, no pages, too much
+        // text, and text that is not UTF-8.
+        for cut in 0..15 {
+            assert_eq!(split_rendered(&good[..cut]), None, "cut at {cut}");
+        }
+        let mut other = good.clone();
+        other[3] = b'0';
+        let mut no_pages = good.clone();
+        no_pages[4..8].copy_from_slice(&0_u32.to_le_bytes());
+        let mut too_long = good.clone();
+        let over = u32::try_from(MAX_PAGE_TEXT_BYTES + 1).unwrap();
+        too_long[8..12].copy_from_slice(&over.to_le_bytes());
+        let mut not_utf8 = good.clone();
+        not_utf8[12] = 0xff;
+        for bad in [other, no_pages, too_long, not_utf8] {
+            assert_eq!(split_rendered(&bad), None);
+        }
+        let long = "x".repeat(MAX_PAGE_TEXT_BYTES + 1);
+        assert!(write_rendered(&mut Vec::new(), 1, &long, &image()).is_err());
+    }
+
+    #[test]
+    fn page_text_is_cut_on_a_character_boundary() {
+        let short = "short";
+        assert_eq!(bounded_text(short), short);
+        // A two-byte character straddling the limit is left out whole.
+        let long = format!("{}\u{e9}", "x".repeat(MAX_PAGE_TEXT_BYTES - 1));
+        let cut = bounded_text(&long);
+        assert_eq!(cut.len(), MAX_PAGE_TEXT_BYTES - 1);
+        assert!(cut.chars().all(|c| c == 'x'));
     }
 
     #[test]
