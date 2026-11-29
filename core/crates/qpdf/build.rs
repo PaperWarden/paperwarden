@@ -211,6 +211,7 @@ typedef unsigned char boolean;
 fn main() {
     println!("cargo:rustc-check-cfg=cfg(paperwarden_qpdf)");
     println!("cargo:rerun-if-env-changed=PAPERWARDEN_QPDF_SRC");
+    println!("cargo:rerun-if-env-changed=PAPERWARDEN_QPDF_CFLAGS");
     println!("cargo:rerun-if-changed=build.rs");
     let manifest = PathBuf::from(env::var("CARGO_MANIFEST_DIR").unwrap_or_default());
     let src = env::var_os("PAPERWARDEN_QPDF_SRC")
@@ -275,6 +276,7 @@ fn main() {
     } else {
         build.flag("-std=c++20");
     }
+    extra_flags(&mut build);
     if target_os == "android" {
         // Link libc++ statically, so the app needs no libc++_shared.so.
         build.cpp_link_stdlib(None);
@@ -334,9 +336,22 @@ fn compile_c(name: &str, dir: &Path, files: &[&str], includes: &[&Path]) {
     if env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default() == "msvc" {
         build.define("_CRT_SECURE_NO_WARNINGS", None);
     }
+    extra_flags(&mut build);
     build
         .files(files.iter().map(|file| dir.join(file)))
         .compile(name);
+}
+
+/// Flags for qpdf, zlib and libjpeg only, from `PAPERWARDEN_QPDF_CFLAGS`:
+/// the fuzz workflow adds coverage instrumentation this way
+/// (`docs/ci/fuzzing.md`). Unlike `CFLAGS`, they never reach the other C and
+/// C++ in the build, such as libFuzzer itself.
+fn extra_flags(build: &mut cc::Build) {
+    if let Ok(flags) = env::var("PAPERWARDEN_QPDF_CFLAGS") {
+        for flag in flags.split_whitespace() {
+            build.flag(flag);
+        }
+    }
 }
 
 /// What qpdf's CMake would write to `qpdf/qpdf-config.h` for this target.

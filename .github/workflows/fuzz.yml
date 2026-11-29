@@ -13,6 +13,7 @@ on:
       - "core/Cargo.toml"
       - "core/Cargo.lock"
       - "fuzz/**"
+      - "scripts/fetch_qpdf.py"
       - ".github/workflows/fuzz.yml"
   schedule:
     - cron: "43 2 * * 4"
@@ -28,7 +29,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [job_id, archive_entry_path, magic_bytes, job_pipeline, store_search, pdf_scan]
+        target:
+          [job_id, archive_entry_path, magic_bytes, job_pipeline, store_search, pdf_scan, transform_spec, qpdf_transform]
     # cargo-fuzz needs a Cargo project in the working directory; the fuzz
     # crate lives outside the core workspace, so point at it explicitly.
     defaults:
@@ -42,6 +44,19 @@ jobs:
         with: {toolchain: "nightly-2026-08-26"}
       # Built from crates.io sources with its lockfile.
       - run: cargo install cargo-fuzz --version 0.13.2 --locked
+      # qpdf_transform fuzzes qpdf itself: its pinned sources, built with
+      # clang and libFuzzer's coverage instrumentation (qpdf, zlib and libjpeg
+      # only, through PAPERWARDEN_QPDF_CFLAGS), so the fuzzer is guided
+      # through qpdf's parser. The target refuses to run without qpdf.
+      - name: Fetch verified qpdf sources
+        if: matrix.target == 'qpdf_transform'
+        run: |
+          python3 ../scripts/fetch_qpdf.py
+          {
+            echo "CC=clang"
+            echo "CXX=clang++"
+            echo "PAPERWARDEN_QPDF_CFLAGS=-fsanitize=fuzzer-no-link"
+          } >> "$GITHUB_ENV"
       # rust-toolchain.toml pins stable for the repository; cargo-fuzz needs
       # the pinned nightly named explicitly.
       - name: Fuzz ${{ matrix.target }}
