@@ -246,10 +246,10 @@ fn encryption_round_trips_and_needs_the_password() {
     assert_eq!(page_count(&encrypted, Some(&user)), Ok(2));
     assert_eq!(page_count(&encrypted, Some(&owner)), Ok(2));
     // PaperWarden's pre-check cannot measure it without the password.
-    assert!(matches!(
-        scan(&bytes, &ScanLimits::default(), &mut || Ok(())),
-        Err(ScanError::Encrypted)
-    ));
+    assert_eq!(
+        scan(&bytes, &ScanLimits::default(), &mut || Ok(())).map(drop),
+        Err(ScanError::PasswordRequired)
+    );
 
     let mistaken = Transform::Decrypt {
         password: wrong.clone(),
