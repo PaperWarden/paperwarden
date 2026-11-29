@@ -13,14 +13,15 @@
 #![cfg(test)]
 
 use paperwarden_core::validation::MagicBytes;
+use paperwarden_core::Inert;
 use paperwarden_core::{
     CancellationToken, JobError, JobId, JobLimits, JobRunner, Notice, Operation, Outcome,
 };
 use paperwarden_pdf_scan::{scan, ScanError, ScanLimits};
 use paperwarden_qpdf::service::{transform_job, JobBounds, ServiceStatus};
 use paperwarden_qpdf::{
-    available, check, limit_in_effect, page_count, transform, transform_bytes, PageRange,
-    QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
+    available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes,
+    PageRange, QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
 };
 use std::fs;
 use std::io::Write;
@@ -63,6 +64,15 @@ fn run_job(
     jobs: &Path,
     destination: &Path,
 ) -> Result<Vec<Notice>, JobError> {
+    run_many_job(&[input], transform, jobs, destination)
+}
+
+fn run_many_job(
+    inputs: &[&Path],
+    transform: Transform,
+    jobs: &Path,
+    destination: &Path,
+) -> Result<Vec<Notice>, JobError> {
     let processor = QpdfProcessor::new(transform);
     let validator = MagicBytes::new(0, b"%PDF-");
     let operation = Operation {
@@ -73,7 +83,7 @@ fn run_job(
     let limits = JobLimits::new(64 << 20, 64 << 20, Duration::from_secs(60)).unwrap();
     let runner = JobRunner::new(jobs, limits);
     let id = JobId::new("qpdf-job").unwrap();
-    match runner.run(id, input, &operation, &CancellationToken::new()) {
+    match runner.run_many(id, inputs, &operation, &CancellationToken::new()) {
         Ok(mut ready) => {
             ready.export_to(destination)?;
             let report = ready.finish();
@@ -307,6 +317,109 @@ fn malformed_input_is_a_typed_error_and_never_writes_an_output() {
             Err(other) => panic!("{name}: {other:?}"),
         }
     }
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Merging the job's staged inputs (#82): `others` stays empty, since the
+/// job runner stages every document.
+fn merge() -> Transform {
+    Transform::Merge { others: Vec::new() }
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn merge_runs_as_a_job_over_every_staged_input() {
+    require_qpdf();
+    let dir = scratch("merge-job");
+    let jobs = dir.join("jobs");
+    let one = corpus("valid/pdf/one-page.pdf");
+    let two = corpus("valid/pdf/two-pages-flate.pdf");
+    let many = corpus("valid/pdf/many-pages-200.pdf");
+
+    let merged = dir.join("merged.pdf");
+    let notices = run_many_job(&[&one, &two, &many], merge(), &jobs, &merged).unwrap();
+    assert!(notices.is_empty(), "{notices:?}");
+    // The page count is the sum of the inputs'.
+    assert_eq!(page_count(&merged, None), Ok(1 + 2 + 200));
+    no_workspace(&jobs);
+
+    // Each input is pre-checked: notices from any of them travel with the
+    // result.
+    let scripted = corpus("security/pdf/javascript-openaction.pdf");
+    let flagged = dir.join("flagged.pdf");
+    let notices = run_many_job(&[&one, &scripted], merge(), &jobs, &flagged).unwrap();
+    assert!(
+        notices.contains(&Notice::NotRun(Inert::Scripts)),
+        "{notices:?}"
+    );
+    assert_eq!(
+        page_count(&flagged, None),
+        Ok(1 + page_count(&scripted, None).unwrap())
+    );
+    no_workspace(&jobs);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_bad_input_anywhere_stops_a_merge() {
+    require_qpdf();
+    let dir = scratch("merge-bad");
+    let jobs = dir.join("jobs");
+    let one = corpus("valid/pdf/one-page.pdf");
+    let not_pdf = dir.join("not-a.pdf");
+    fs::write(&not_pdf, b"MZ an executable named like a PDF").unwrap();
+    let bomb = corpus("security/pdf/flate-bomb.pdf");
+
+    // The second input is not a PDF: refused by content, before qpdf.
+    let error = run_many_job(&[&one, &not_pdf], merge(), &jobs, &dir.join("a.pdf")).unwrap_err();
+    assert!(matches!(error, JobError::InputRejected(_)), "{error:?}");
+    // The second input is a bomb: the pre-check refuses it.
+    let error = run_many_job(&[&one, &bomb], merge(), &jobs, &dir.join("b.pdf")).unwrap_err();
+    assert!(matches!(error, JobError::LimitExceeded(_)), "{error:?}");
+    // One document is not a merge.
+    let error = run_many_job(&[&one], merge(), &jobs, &dir.join("c.pdf")).unwrap_err();
+    assert!(matches!(error, JobError::EngineFailed(_)), "{error:?}");
+    // Paths in `others` are never read inside a job: only staged inputs.
+    let outside = Transform::Merge {
+        others: vec![one.clone()],
+    };
+    let error = run_many_job(&[&one, &one], outside, &jobs, &dir.join("d.pdf")).unwrap_err();
+    assert!(matches!(error, JobError::EngineFailed(_)), "{error:?}");
+    for name in ["a.pdf", "b.pdf", "c.pdf", "d.pdf"] {
+        assert!(!dir.join(name).exists(), "{name}");
+    }
+    no_workspace(&jobs);
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn merging_in_memory_appends_every_page_in_order() {
+    require_qpdf();
+    let one = fs::read(corpus("valid/pdf/one-page.pdf")).unwrap();
+    let two = fs::read(corpus("valid/pdf/two-pages-flate.pdf")).unwrap();
+    let merged = merge_bytes(&[two.as_slice(), &one, &two], u64::MAX).unwrap();
+    assert_eq!(merged.pages, 5);
+    // The one-page document's text sits between the two others.
+    let dir = scratch("merge-order");
+    let path = dir.join("merged.pdf");
+    fs::write(&path, &merged.bytes).unwrap();
+    assert_eq!(page_count(&path, None), Ok(5));
+    assert_eq!(
+        merge_bytes(&[one.as_slice()], u64::MAX).map(|t| t.pages),
+        Err(QpdfError::InvalidArgument(
+            "merging needs at least two PDFs"
+        ))
+    );
+    assert_eq!(
+        merge_bytes(&[one.as_slice(), b"not a pdf"], u64::MAX).map(|t| t.pages),
+        Err(QpdfError::Failed)
+    );
+    assert_eq!(
+        merge_bytes(&[one.as_slice(), &two], 64).map(|t| t.pages),
+        Err(QpdfError::OutputTooLarge)
+    );
     fs::remove_dir_all(&dir).unwrap();
 }
 

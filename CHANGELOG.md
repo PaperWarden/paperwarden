@@ -107,3 +107,9 @@ All notable changes will be documented here after the first release baseline.
   the document in memory and checks the result before writing it. A job past
   its time limit is killed with its process. Extracting pages now copies only
   those pages into a new document, so nothing of the others reaches it.
+- A job can now take an ordered list of inputs (PW-045, #82):
+  `JobRunner::run_many` stages up to 32, validating each by content before the
+  next is read, within the job's one input limit, and removes every staged
+  copy whatever the outcome. qpdf merges them as a job (`merge_bytes`):
+  every input is pre-checked, only pages are copied from the second and later
+  documents, and the result's page count must be the sum of the inputs'.

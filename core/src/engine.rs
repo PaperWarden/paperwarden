@@ -17,7 +17,7 @@ use crate::Notice;
 use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 /// Transforms a staged input into an output inside the job's workspace.
@@ -126,11 +126,40 @@ impl<'a> Guard<'a> {
     }
 }
 
+/// One input, staged into the job's workspace.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct StagedFile {
+    path: PathBuf,
+    len: u64,
+}
+
+impl StagedFile {
+    pub(crate) fn new(path: PathBuf, len: u64) -> Self {
+        Self { path, len }
+    }
+
+    /// The staged copy inside the workspace. It is never the user's
+    /// original, and its name carries nothing from the original.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// Its length in bytes.
+    pub fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// Whether it is empty.
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+}
+
 /// What a [`Processor`] may use while it runs.
 #[derive(Debug)]
 pub struct ProcessContext<'a> {
-    input: &'a Path,
-    input_len: u64,
+    input: &'a StagedFile,
+    inputs: &'a [StagedFile],
     output: &'a Path,
     max_output_bytes: u64,
     guard: Guard<'a>,
@@ -138,16 +167,17 @@ pub struct ProcessContext<'a> {
 }
 
 impl<'a> ProcessContext<'a> {
+    /// `input` is the first of `inputs`.
     pub(crate) fn new(
-        input: &'a Path,
-        input_len: u64,
+        input: &'a StagedFile,
+        inputs: &'a [StagedFile],
         output: &'a Path,
         max_output_bytes: u64,
         guard: Guard<'a>,
     ) -> Self {
         Self {
             input,
-            input_len,
+            inputs,
             output,
             max_output_bytes,
             guard,
@@ -155,15 +185,23 @@ impl<'a> ProcessContext<'a> {
         }
     }
 
-    /// The staged copy of the input inside the workspace. It is never the
-    /// user's original, and its name carries nothing from the original.
+    /// The staged copy of the (first) input inside the workspace. It is
+    /// never the user's original, and its name carries nothing from the
+    /// original.
     pub fn input_path(&self) -> &Path {
-        self.input
+        self.input.path()
     }
 
-    /// The staged input's length in bytes.
+    /// The staged (first) input's length in bytes.
     pub fn input_len(&self) -> u64 {
-        self.input_len
+        self.input.len()
+    }
+
+    /// Every staged input, in the order the job was given them (#82). A
+    /// single-input job has one. Their lengths together are within the job's
+    /// input limit.
+    pub fn inputs(&self) -> &[StagedFile] {
+        self.inputs
     }
 
     /// Stops the work if the job was cancelled or ran out of time.

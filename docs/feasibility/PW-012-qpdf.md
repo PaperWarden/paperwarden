@@ -135,6 +135,10 @@ The `qpdf-ios` CI job (iOS 17 deployment target, macOS runner):
 5. **Merging needs more than one staged input.** The job runner stages one
    input, so merge works through `transform` but is refused by
    `QpdfProcessor`. Merging in a job needs the runner to stage several inputs.
+   - **Done in #82:** `JobRunner::run_many` stages an ordered list of inputs,
+     and `QpdfProcessor` merges them in memory (`merge_bytes`), pre-checking
+     each and checking the page count is their sum. In the Android service:
+     #84.
 6. **No cancellation inside qpdf.** QPDFJob runs to completion; cancellation
    and the time limit take effect before and after it. Isolation (finding 1)
    would allow stopping it.
@@ -144,8 +148,8 @@ The `qpdf-ios` CI job (iOS 17 deployment target, macOS runner):
 - ~~An ADR to adopt qpdf~~: ADR-0008, with qpdf in the Android isolated process (finding 1).
 - ~~Run qpdf in the Android isolated process~~: #80 (PW-044). Package it
   with the app's notices (`THIRD_PARTY_LICENSES.md`).
-- Multi-input jobs for merge (finding 5), and a pre-check that takes a
-  password (finding 4).
+- ~~Multi-input jobs for merge (finding 5)~~: #82; in the Android service, #84.
+  A pre-check that takes a password (finding 4).
 - A qpdf fuzz target through `transform`, and measuring on an arm64 phone.
 
 ## Reproducing

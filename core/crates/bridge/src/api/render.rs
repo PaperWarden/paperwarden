@@ -288,7 +288,10 @@ pub(crate) fn job_error(error: JobError) -> BridgeError {
         JobError::InputTooLarge { .. }
         | JobError::InputRejected(_)
         | JobError::LimitExceeded(_) => BridgeErrorKind::Refused,
-        JobError::DestinationExists | JobError::AlreadyExported => BridgeErrorKind::InvalidInput,
+        JobError::DestinationExists
+        | JobError::AlreadyExported
+        | JobError::NoInputs
+        | JobError::TooManyInputs { .. } => BridgeErrorKind::InvalidInput,
         JobError::EngineFailed(_)
         | JobError::EnginePanicked
         | JobError::OutputTooLarge { .. }

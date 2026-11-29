@@ -481,6 +481,68 @@ pub fn transform_bytes(
     )
 }
 
+/// Merges the PDFs in `inputs`, in order, without touching the file system
+/// (#82): every page of the second and later documents is appended to the
+/// first. The result is opened again by qpdf before it is returned, and its
+/// page count must be the sum of the inputs'.
+///
+/// # Errors
+///
+/// - [`QpdfError::InvalidArgument`] for fewer than two inputs;
+/// - [`QpdfError::OutputTooLarge`] if the result is over `max_output_bytes`;
+/// - [`QpdfError::NotVerified`] if the result does not reopen as expected;
+/// - [`QpdfError::Failed`] if qpdf cannot read one of the inputs, or one
+///   needs a password;
+/// - [`QpdfError::Unavailable`] without qpdf.
+pub fn merge_bytes(inputs: &[&[u8]], max_output_bytes: u64) -> Result<Transformed, QpdfError> {
+    if inputs.len() < 2 {
+        return Err(QpdfError::InvalidArgument(
+            "merging needs at least two PDFs",
+        ));
+    }
+    merged(inputs, max_output_bytes)
+}
+
+#[cfg(paperwarden_qpdf)]
+fn merged(inputs: &[&[u8]], limit: u64) -> Result<Transformed, QpdfError> {
+    if !limited() {
+        return Err(QpdfError::Unavailable);
+    }
+    ffi::merge_memory(inputs, limit)
+        .map(transformed)
+        .map_err(memory_error)
+}
+
+#[cfg(not(paperwarden_qpdf))]
+fn merged(_: &[&[u8]], _: u64) -> Result<Transformed, QpdfError> {
+    Err(QpdfError::Unavailable)
+}
+
+#[cfg(paperwarden_qpdf)]
+fn transformed(memory: ffi::Memory) -> Transformed {
+    Transformed {
+        bytes: memory.bytes,
+        pages: memory.pages,
+        outcome: if memory.warned {
+            Outcome::Repaired
+        } else {
+            Outcome::Clean
+        },
+    }
+}
+
+#[cfg(paperwarden_qpdf)]
+fn memory_error(error: ffi::MemoryError) -> QpdfError {
+    use ffi::MemoryError;
+    match error {
+        MemoryError::Unavailable => QpdfError::Unavailable,
+        MemoryError::Failed => QpdfError::Failed,
+        MemoryError::Outside => QpdfError::OutsideDocument,
+        MemoryError::TooLarge => QpdfError::OutputTooLarge,
+        MemoryError::NotVerified => QpdfError::NotVerified,
+    }
+}
+
 /// [`transform_bytes`]'s operation, before the passwords are attached.
 #[cfg_attr(
     not(paperwarden_qpdf),
@@ -509,7 +571,7 @@ fn memory(
     op: &MemoryOp,
     limit: u64,
 ) -> Result<Transformed, QpdfError> {
-    use ffi::{MemoryError, MemoryOp as Op};
+    use ffi::MemoryOp as Op;
     if !limited() {
         return Err(QpdfError::Unavailable);
     }
@@ -537,22 +599,9 @@ fn memory(
         }
         (MemoryOp::Decrypt, _) => Op::Decrypt,
     };
-    match ffi::transform_memory(input, password.map(Secret::get), &op, limit) {
-        Ok(memory) => Ok(Transformed {
-            bytes: memory.bytes,
-            pages: memory.pages,
-            outcome: if memory.warned {
-                Outcome::Repaired
-            } else {
-                Outcome::Clean
-            },
-        }),
-        Err(MemoryError::Unavailable) => Err(QpdfError::Unavailable),
-        Err(MemoryError::Failed) => Err(QpdfError::Failed),
-        Err(MemoryError::Outside) => Err(QpdfError::OutsideDocument),
-        Err(MemoryError::TooLarge) => Err(QpdfError::OutputTooLarge),
-        Err(MemoryError::NotVerified) => Err(QpdfError::NotVerified),
-    }
+    ffi::transform_memory(input, password.map(Secret::get), &op, limit)
+        .map(transformed)
+        .map_err(memory_error)
 }
 
 #[cfg(not(paperwarden_qpdf))]
@@ -799,8 +848,10 @@ fn engine_error(error: QpdfError) -> EngineError {
 /// unencrypted result). Use the same value as the job's processor and
 /// verifier.
 ///
-/// [`Transform::Merge`] needs further staged inputs, which the job runner
-/// does not stage yet; it is refused here.
+/// [`Transform::Merge`] merges the job's staged inputs, in order
+/// ([`JobRunner::run_many`](paperwarden_core::JobRunner::run_many)); its
+/// `others` must be empty, since a job reads only what it staged. Every
+/// input is pre-checked, and the result's page count must be their sum.
 #[derive(Debug)]
 pub struct QpdfProcessor {
     transform: Transform,
@@ -827,11 +878,61 @@ impl QpdfProcessor {
     }
 }
 
+impl QpdfProcessor {
+    /// Merges the job's staged inputs, in order (#82), after pre-checking
+    /// each.
+    fn merge(
+        &self,
+        context: &mut ProcessContext<'_>,
+        others: &[PathBuf],
+    ) -> Result<(), EngineError> {
+        // Inside a job only staged copies are read, never other paths.
+        if !others.is_empty() {
+            return Err(EngineError::Failed(
+                "a merge job merges its staged inputs only",
+            ));
+        }
+        if context.inputs().len() < 2 {
+            return Err(EngineError::Failed("merging needs at least two PDFs"));
+        }
+        let mut documents = Vec::with_capacity(context.inputs().len());
+        let mut notices = Vec::new();
+        for input in context.inputs() {
+            let mut bytes = Vec::new();
+            std::fs::File::open(input.path())?
+                .take(input.len())
+                .read_to_end(&mut bytes)?;
+            let report = precheck(&bytes, &self.limits, || context.checkpoint())?;
+            notices.extend(report.notices());
+            documents.push(bytes);
+        }
+        for notice in notices {
+            context.notice(notice);
+        }
+        context.checkpoint()?;
+
+        let inputs: Vec<&[u8]> = documents.iter().map(Vec::as_slice).collect();
+        let merged = merge_bytes(&inputs, u64::MAX).map_err(engine_error)?;
+        drop(inputs);
+        drop(documents);
+        self.expected_pages.set(Some(merged.pages));
+        let mut output = context.create_output()?;
+        output.write_all(&merged.bytes)?;
+        output.flush()?;
+        drop(output);
+        if merged.outcome == Outcome::Repaired {
+            context.notice(Notice::Repaired);
+        }
+        context.checkpoint()?;
+        Ok(())
+    }
+}
+
 impl Processor for QpdfProcessor {
     fn process(&self, context: &mut ProcessContext<'_>) -> Result<(), EngineError> {
         self.expected_pages.set(None);
-        if matches!(self.transform, Transform::Merge { .. }) {
-            return Err(EngineError::Failed("merging needs every input staged"));
+        if let Transform::Merge { others } = &self.transform {
+            return self.merge(context, others);
         }
         // PaperWarden's pre-check first. A password-protected input cannot
         // be measured before it is decrypted, so for Decrypt the pre-check
