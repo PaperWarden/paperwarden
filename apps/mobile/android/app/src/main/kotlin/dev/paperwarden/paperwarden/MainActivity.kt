@@ -9,7 +9,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
-    // One render at a time: each job gets its own service process (#59).
+    // One job at a time: each gets its own service process (#59, #80).
     private val renders = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
 
@@ -17,12 +17,14 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/render")
             .setMethodCallHandler { call, result ->
-                if (call.method != "render") return@setMethodCallHandler result.notImplemented()
-                val request = parse(call)
-                    ?: return@setMethodCallHandler result.error("invalid", "missing argument", null)
                 val client = RenderClient(applicationContext)
+                val job: () -> Map<String, Any> = when (call.method) {
+                    "render" -> parse(call)?.let { request -> { client.render(request) } }
+                    "transform" -> parseTransform(call)?.let { request -> { client.transform(request) } }
+                    else -> return@setMethodCallHandler result.notImplemented()
+                } ?: return@setMethodCallHandler result.error("invalid", "missing argument", null)
                 renders.execute {
-                    val answer = client.render(request)
+                    val answer = job()
                     main.post { result.success(answer) }
                 }
             }
@@ -41,6 +43,19 @@ class MainActivity : FlutterActivity() {
             output = call.argument<String>("output") ?: return null,
             maxWidth = int("maxWidth") ?: return null,
             maxHeight = int("maxHeight") ?: return null,
+            maxInputBytes = long("maxInputBytes") ?: return null,
+            maxOutputBytes = long("maxOutputBytes") ?: return null,
+            timeLimitMs = long("timeLimitMs") ?: return null,
+            memoryBudgetBytes = long("memoryBudgetBytes") ?: return null,
+        )
+    }
+
+    private fun parseTransform(call: MethodCall): RenderClient.TransformRequest? {
+        fun long(name: String): Long? = (call.argument<Any>(name) as? Number)?.toLong()
+        return RenderClient.TransformRequest(
+            input = call.argument<String>("input") ?: return null,
+            output = call.argument<String>("output") ?: return null,
+            transform = call.argument<ByteArray>("transform") ?: return null,
             maxInputBytes = long("maxInputBytes") ?: return null,
             maxOutputBytes = long("maxOutputBytes") ?: return null,
             timeLimitMs = long("timeLimitMs") ?: return null,

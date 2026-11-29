@@ -6,6 +6,7 @@
 import 'api/document.dart';
 import 'api/probe.dart';
 import 'api/render.dart';
+import 'api/transform.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' as ffi;
@@ -43,6 +44,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           dynamic raw);
 
   @protected
+  FutureOr<EngineOutcome> Function(TransformRequest)
+      dco_decode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
+          dynamic raw);
+
+  @protected
   Object dco_decode_DartOpaque(dynamic raw);
 
   @protected
@@ -57,7 +63,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  PdfTransform dco_decode_box_autoadd_pdf_transform(dynamic raw);
+
+  @protected
   RefusalReason dco_decode_box_autoadd_refusal_reason(dynamic raw);
+
+  @protected
+  int dco_decode_box_autoadd_u_32(dynamic raw);
 
   @protected
   BridgeError dco_decode_bridge_error(dynamic raw);
@@ -96,10 +108,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RefusalReason? dco_decode_opt_box_autoadd_refusal_reason(dynamic raw);
 
   @protected
+  int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  PdfTransform dco_decode_pdf_transform(dynamic raw);
+
+  @protected
+  PdfTransformKind dco_decode_pdf_transform_kind(dynamic raw);
+
+  @protected
   RefusalReason dco_decode_refusal_reason(dynamic raw);
 
   @protected
   RenderedPdf dco_decode_rendered_pdf(dynamic raw);
+
+  @protected
+  TransformRequest dco_decode_transform_request(dynamic raw);
+
+  @protected
+  TransformedPdf dco_decode_transformed_pdf(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -144,8 +171,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  PdfTransform sse_decode_box_autoadd_pdf_transform(
+      SseDeserializer deserializer);
+
+  @protected
   RefusalReason sse_decode_box_autoadd_refusal_reason(
       SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
   BridgeError sse_decode_bridge_error(SseDeserializer deserializer);
@@ -186,10 +220,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  PdfTransform sse_decode_pdf_transform(SseDeserializer deserializer);
+
+  @protected
+  PdfTransformKind sse_decode_pdf_transform_kind(SseDeserializer deserializer);
+
+  @protected
   RefusalReason sse_decode_refusal_reason(SseDeserializer deserializer);
 
   @protected
   RenderedPdf sse_decode_rendered_pdf(SseDeserializer deserializer);
+
+  @protected
+  TransformRequest sse_decode_transform_request(SseDeserializer deserializer);
+
+  @protected
+  TransformedPdf sse_decode_transformed_pdf(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -227,6 +276,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseSerializer serializer);
 
   @protected
+  void
+      sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
+          FutureOr<EngineOutcome> Function(TransformRequest) self,
+          SseSerializer serializer);
+
+  @protected
   void sse_encode_DartOpaque(Object self, SseSerializer serializer);
 
   @protected
@@ -241,8 +296,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_pdf_transform(
+      PdfTransform self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_refusal_reason(
       RefusalReason self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_u_32(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_error(BridgeError self, SseSerializer serializer);
@@ -286,10 +348,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       RefusalReason? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_transform(PdfTransform self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_transform_kind(
+      PdfTransformKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_refusal_reason(RefusalReason self, SseSerializer serializer);
 
   @protected
   void sse_encode_rendered_pdf(RenderedPdf self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_transform_request(
+      TransformRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_transformed_pdf(
+      TransformedPdf self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

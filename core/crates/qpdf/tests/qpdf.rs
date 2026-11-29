@@ -17,9 +17,10 @@ use paperwarden_core::{
     CancellationToken, JobError, JobId, JobLimits, JobRunner, Notice, Operation, Outcome,
 };
 use paperwarden_pdf_scan::{scan, ScanError, ScanLimits};
+use paperwarden_qpdf::service::{transform_job, JobBounds, ServiceStatus};
 use paperwarden_qpdf::{
-    available, check, limit_in_effect, page_count, transform, PageRange, QpdfError, QpdfProcessor,
-    Rotation, Transform, LIMITS,
+    available, check, limit_in_effect, page_count, transform, transform_bytes, PageRange,
+    QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
 };
 use std::fs;
 use std::io::Write;
@@ -307,6 +308,217 @@ fn malformed_input_is_a_typed_error_and_never_writes_an_output() {
         }
     }
     fs::remove_dir_all(&dir).unwrap();
+}
+
+fn count(haystack: &[u8], needle: &[u8]) -> usize {
+    haystack
+        .windows(needle.len())
+        .filter(|w| *w == needle)
+        .count()
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn every_transform_runs_in_memory() {
+    require_qpdf();
+    let dir = scratch("memory");
+    let many = fs::read(corpus("valid/pdf/many-pages-200.pdf")).unwrap();
+    let two = fs::read(corpus("valid/pdf/two-pages-flate.pdf")).unwrap();
+
+    let rewritten = transform_bytes(&two, &Transform::Rewrite, u64::MAX).unwrap();
+    assert_eq!(rewritten.pages, 2);
+    assert!(rewritten.bytes.starts_with(b"%PDF-"));
+
+    let range = PageRange {
+        first: 10,
+        last: Some(12),
+    };
+    let extracted = transform_bytes(&many, &Transform::Extract { pages: range }, u64::MAX).unwrap();
+    assert_eq!(extracted.pages, 3);
+    // Only the three pages are copied, not the other 197.
+    assert!(
+        extracted.bytes.len() * 20 < many.len(),
+        "{} of {} bytes",
+        extracted.bytes.len(),
+        many.len()
+    );
+    let path = dir.join("extracted.pdf");
+    fs::write(&path, &extracted.bytes).unwrap();
+    assert_eq!(page_count(&path, None), Ok(3));
+
+    let rotate = Transform::Rotate {
+        rotation: Rotation::Quarter,
+        pages: PageRange {
+            first: 2,
+            last: None,
+        },
+    };
+    let once = transform_bytes(&extracted.bytes, &rotate, u64::MAX).unwrap();
+    assert_eq!(once.pages, 3);
+    assert_eq!(count(&once.bytes, b"/Rotate 90"), 2, "pages 2 and 3 only");
+    // Rotation adds to the page's own: twice is a half turn.
+    let twice = transform_bytes(&once.bytes, &rotate, u64::MAX).unwrap();
+    assert_eq!(count(&twice.bytes, b"/Rotate 180"), 2);
+
+    let user = format!("user-{:x}", std::process::id() ^ 0x3c3c);
+    let owner = format!("owner-{:x}", std::process::id() ^ 0xc3c3);
+    let encrypted = transform_bytes(
+        &two,
+        &Transform::Encrypt {
+            user: user.clone(),
+            owner: owner.clone(),
+        },
+        u64::MAX,
+    )
+    .unwrap();
+    assert_eq!(encrypted.pages, 2);
+    assert!(count(&encrypted.bytes, b"/AESV3") > 0, "AES-256");
+    let path = dir.join("encrypted.pdf");
+    fs::write(&path, &encrypted.bytes).unwrap();
+    assert_eq!(page_count(&path, None), Err(QpdfError::Failed));
+    assert_eq!(page_count(&path, Some(&owner)), Ok(2));
+
+    let wrong = Transform::Decrypt {
+        password: format!("not-{user}"),
+    };
+    assert_eq!(
+        transform_bytes(&encrypted.bytes, &wrong, u64::MAX).map(|t| t.pages),
+        Err(QpdfError::Failed)
+    );
+    let decrypted = transform_bytes(
+        &encrypted.bytes,
+        &Transform::Decrypt {
+            password: user.clone(),
+        },
+        u64::MAX,
+    )
+    .unwrap();
+    assert_eq!(decrypted.pages, 2);
+    assert_eq!(count(&decrypted.bytes, b"/Encrypt"), 0);
+    assert_eq!(count(&decrypted.bytes, user.as_bytes()), 0);
+    assert!(scan(&decrypted.bytes, &ScanLimits::default(), &mut || Ok(())).is_ok());
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn memory_transforms_fail_with_typed_errors() {
+    require_qpdf();
+    let one = fs::read(corpus("valid/pdf/one-page.pdf")).unwrap();
+    let outside = Transform::Extract {
+        pages: PageRange {
+            first: 2,
+            last: None,
+        },
+    };
+    let result = |input: &[u8], transform: &Transform, limit| {
+        transform_bytes(input, transform, limit).map(|t| t.pages)
+    };
+    assert_eq!(
+        result(&one, &outside, u64::MAX),
+        Err(QpdfError::OutsideDocument)
+    );
+    assert_eq!(
+        result(&one, &Transform::Rewrite, 64),
+        Err(QpdfError::OutputTooLarge)
+    );
+    let merge = Transform::Merge { others: Vec::new() };
+    assert!(matches!(
+        result(&one, &merge, u64::MAX),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    for bad in [&b""[..], b"%PDF-1.7\n", b"MZ not a pdf"] {
+        assert_eq!(
+            result(bad, &Transform::Rewrite, u64::MAX),
+            Err(QpdfError::Failed)
+        );
+    }
+    // A repaired input says so.
+    let cut = &one[..one.len() - 40];
+    if let Ok(repaired) = transform_bytes(cut, &Transform::Rewrite, u64::MAX) {
+        assert_eq!(repaired.outcome, paperwarden_qpdf::Outcome::Repaired);
+    }
+}
+
+fn bounds() -> JobBounds {
+    JobBounds {
+        max_input_bytes: 64 << 20,
+        max_output_bytes: 64 << 20,
+        time_limit: Duration::from_secs(30),
+        memory_budget: 512 << 20,
+    }
+}
+
+fn service_job(
+    input: &[u8],
+    transform: &Transform,
+    bounds: &JobBounds,
+) -> (ServiceStatus, Vec<u8>) {
+    let spec = transform.encode().unwrap();
+    let mut output = Vec::new();
+    let deadline = Instant::now() + bounds.time_limit;
+    let status = transform_job(input, &mut output, &spec, bounds, deadline);
+    (status, output)
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn the_service_job_answers_with_a_status_and_writes_only_a_result() {
+    require_qpdf();
+    let one = fs::read(corpus("valid/pdf/one-page.pdf")).unwrap();
+    let (status, output) = service_job(&one, &Transform::Rewrite, &bounds());
+    assert_eq!(status, ServiceStatus::Transformed);
+    assert!(output.starts_with(b"%PDF-"));
+
+    let cases = [
+        (
+            Transform::Extract {
+                pages: PageRange {
+                    first: 3,
+                    last: None,
+                },
+            },
+            bounds(),
+            ServiceStatus::OutsideDocument,
+        ),
+        (
+            Transform::Rewrite,
+            JobBounds {
+                max_output_bytes: 64,
+                ..bounds()
+            },
+            ServiceStatus::OutputTooLarge,
+        ),
+        (
+            Transform::Rewrite,
+            JobBounds {
+                max_input_bytes: 64,
+                ..bounds()
+            },
+            ServiceStatus::InputTooLarge,
+        ),
+    ];
+    for (transform, bounds, expected) in cases {
+        let (status, output) = service_job(&one, &transform, &bounds);
+        assert_eq!(status, expected, "{transform:?}");
+        assert!(
+            output.is_empty(),
+            "{transform:?} wrote {} bytes",
+            output.len()
+        );
+    }
+    let (status, output) = service_job(b"not a pdf", &Transform::Rewrite, &bounds());
+    assert_eq!(status, ServiceStatus::TransformFailed);
+    assert!(output.is_empty());
+
+    let mut output = Vec::new();
+    let status = transform_job(&one[..], &mut output, b"garbage", &bounds(), Instant::now());
+    assert_eq!(status, ServiceStatus::InvalidRequest);
+    // Past the deadline nothing is written.
+    let spec = Transform::Rewrite.encode().unwrap();
+    let status = transform_job(&one[..], &mut output, &spec, &bounds(), Instant::now());
+    assert_eq!(status, ServiceStatus::TimedOut);
+    assert!(output.is_empty());
 }
 
 /// The corpus manifest, read without a JSON dependency: only the fields

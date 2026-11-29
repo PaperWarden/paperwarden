@@ -1,0 +1,9 @@
++0: (setUpAll)
++0: qpdf runs only in an isolated process without Internet
++1: every job gets a fresh process
++2: rotate, extract, encrypt and decrypt run through the job runner
++3: a page range outside the document is a typed error
++4: a qpdf job past its time limit is killed with its process
++5: corpus every PDF fixture meets its outcome through the service
++6: (tearDownAll)
++6: All tests passed!

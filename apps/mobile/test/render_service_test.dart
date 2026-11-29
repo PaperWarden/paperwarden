@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/documents/render_service.dart';
 import 'package:paperwarden/src/rust/api/render.dart';
+import 'package:paperwarden/src/rust/api/transform.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -114,5 +115,48 @@ void main() {
       await renderInService(request),
       const EngineOutcome(end: EngineEnd.unavailable, status: -1),
     );
+  });
+
+  group('transforms (#80)', () {
+    final spec = Uint8List.fromList([0x50, 0x57, 0x54, 0x31, 1]);
+    TransformRequest transform() => TransformRequest(
+          input: '/data/jobs/transform-1/input/staged',
+          output: '/data/jobs/transform-1/output/result',
+          transform: Uint8List.fromList(spec),
+          maxInputBytes: BigInt.from(256 << 20),
+          maxOutputBytes: BigInt.from(64 << 20),
+          timeLimitMs: BigInt.from(30000),
+          memoryBudgetBytes: BigInt.from(512 << 20),
+        );
+
+    test('the request reaches the service unchanged', () async {
+      MethodCall? seen;
+      answerWith((call) {
+        seen = call;
+        return {'end': 'finished', 'status': 14};
+      });
+
+      expect(
+        await transformInService(transform()),
+        const EngineOutcome(end: EngineEnd.finished, status: 14),
+      );
+      expect(seen?.method, 'transform');
+      expect(seen?.arguments, {
+        'input': '/data/jobs/transform-1/input/staged',
+        'output': '/data/jobs/transform-1/output/result',
+        'transform': spec,
+        'maxInputBytes': 256 << 20,
+        'maxOutputBytes': 64 << 20,
+        'timeLimitMs': 30000,
+        'memoryBudgetBytes': 512 << 20,
+      });
+    });
+
+    test('a platform without the service is unavailable', () async {
+      const unavailable = EngineOutcome(end: EngineEnd.unavailable, status: -1);
+      expect(await transformInService(transform()), unavailable);
+      answerWith((_) => throw PlatformException(code: 'invalid'));
+      expect(await transformInService(transform()), unavailable);
+    });
   });
 }

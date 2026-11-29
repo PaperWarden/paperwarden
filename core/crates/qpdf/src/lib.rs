@@ -22,6 +22,7 @@
     reason = "qpdf's C API; every call and its SAFETY argument is in this one module"
 )]
 mod ffi;
+pub mod service;
 
 use paperwarden_core::engine::{
     EngineError, Interruption, OutputVerifier, ProcessContext, Processor,
@@ -32,7 +33,7 @@ use paperwarden_pdf_scan::{scan, Interrupted, Report, ScanError, ScanLimits};
 use std::cell::Cell;
 use std::ffi::CString;
 use std::fmt;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 /// The qpdf release this crate builds.
@@ -108,6 +109,12 @@ pub enum QpdfError {
     /// damaged beyond repair, exceeds one of qpdf's limits, or needs a
     /// password that was not given.
     Failed,
+    /// The page range reaches outside the document.
+    OutsideDocument,
+    /// The result would be longer than the output limit.
+    OutputTooLarge,
+    /// The result did not reopen in qpdf with the expected number of pages.
+    NotVerified,
 }
 
 impl fmt::Display for QpdfError {
@@ -116,6 +123,9 @@ impl fmt::Display for QpdfError {
             Self::Unavailable => formatter.write_str("the PDF structure engine is unavailable"),
             Self::InvalidArgument(reason) => formatter.write_str(reason),
             Self::Failed => formatter.write_str("the PDF could not be processed"),
+            Self::OutsideDocument => formatter.write_str("the page range is outside the document"),
+            Self::OutputTooLarge => formatter.write_str("the result is too large"),
+            Self::NotVerified => formatter.write_str("the result did not verify"),
         }
     }
 }
@@ -383,6 +393,308 @@ pub fn transform(input: &Path, output: &Path, transform: &Transform) -> Result<O
     run(&job)
 }
 
+/// A PDF transformed in memory.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Transformed {
+    /// The new PDF.
+    pub bytes: Vec<u8>,
+    /// Its number of pages, as qpdf reopened it.
+    pub pages: u32,
+    /// Whether qpdf repaired the input.
+    pub outcome: Outcome,
+}
+
+/// Runs a single-input `transform` on the PDF in `input` without touching
+/// the file system: what the isolated Android service runs (#80), and what
+/// [`QpdfProcessor`] runs everywhere.
+///
+/// The result is opened again by qpdf before it is returned (with the user
+/// password, for [`Transform::Encrypt`]) and must have the expected number
+/// of pages. [`Transform::Extract`] copies only the chosen pages into a new
+/// document, so nothing of the other pages can reach the result.
+///
+/// # Errors
+///
+/// - [`QpdfError::InvalidArgument`] for [`Transform::Merge`] (it needs every
+///   input staged), an empty owner password, a range out of order, or text
+///   with a NUL byte;
+/// - [`QpdfError::OutsideDocument`] if the range reaches past the last page;
+/// - [`QpdfError::OutputTooLarge`] if the result is over `max_output_bytes`;
+/// - [`QpdfError::NotVerified`] if the result does not reopen as expected;
+/// - [`QpdfError::Failed`] if qpdf cannot read or write the document,
+///   including without the password it needs;
+/// - [`QpdfError::Unavailable`] without qpdf.
+pub fn transform_bytes(
+    input: &[u8],
+    transform: &Transform,
+    max_output_bytes: u64,
+) -> Result<Transformed, QpdfError> {
+    // Arguments are checked before qpdf sees anything.
+    let zero_based = |range: &PageRange| -> Result<(u32, Option<u32>), QpdfError> {
+        range.spec()?;
+        Ok((range.first - 1, range.last.map(|last| last - 1)))
+    };
+    let password = transform
+        .input_password()
+        .map(|password| Secret::new(password.to_owned()))
+        .transpose()?;
+    let mut passwords = None;
+    let op = match transform {
+        Transform::Rewrite => MemoryOp::Rewrite,
+        Transform::Rotate { rotation, pages } => {
+            let (first, last) = zero_based(pages)?;
+            let degrees = match rotation {
+                Rotation::Quarter => 90,
+                Rotation::Half => 180,
+                Rotation::ThreeQuarters => 270,
+            };
+            MemoryOp::Rotate {
+                degrees,
+                first,
+                last,
+            }
+        }
+        Transform::Extract { pages } => {
+            let (first, last) = zero_based(pages)?;
+            MemoryOp::Extract { first, last }
+        }
+        Transform::Merge { .. } => {
+            return Err(QpdfError::InvalidArgument(
+                "merging needs every input staged",
+            ))
+        }
+        Transform::Encrypt { user, owner } => {
+            if owner.is_empty() {
+                return Err(QpdfError::InvalidArgument("the owner password is empty"));
+            }
+            passwords = Some((Secret::new(user.clone())?, Secret::new(owner.clone())?));
+            MemoryOp::Encrypt
+        }
+        Transform::Decrypt { .. } => MemoryOp::Decrypt,
+    };
+    memory(
+        input,
+        password.as_ref(),
+        passwords.as_ref(),
+        &op,
+        max_output_bytes,
+    )
+}
+
+/// [`transform_bytes`]'s operation, before the passwords are attached.
+#[cfg_attr(
+    not(paperwarden_qpdf),
+    allow(dead_code, reason = "read only when qpdf is built in")
+)]
+enum MemoryOp {
+    Rewrite,
+    Rotate {
+        degrees: i32,
+        first: u32,
+        last: Option<u32>,
+    },
+    Extract {
+        first: u32,
+        last: Option<u32>,
+    },
+    Encrypt,
+    Decrypt,
+}
+
+#[cfg(paperwarden_qpdf)]
+fn memory(
+    input: &[u8],
+    password: Option<&Secret>,
+    passwords: Option<&(Secret, Secret)>,
+    op: &MemoryOp,
+    limit: u64,
+) -> Result<Transformed, QpdfError> {
+    use ffi::{MemoryError, MemoryOp as Op};
+    if !limited() {
+        return Err(QpdfError::Unavailable);
+    }
+    let op = match (op, passwords) {
+        (MemoryOp::Rewrite, _) => Op::Rewrite,
+        (
+            &MemoryOp::Rotate {
+                degrees,
+                first,
+                last,
+            },
+            _,
+        ) => Op::Rotate {
+            degrees,
+            first,
+            last,
+        },
+        (&MemoryOp::Extract { first, last }, _) => Op::Extract { first, last },
+        (MemoryOp::Encrypt, Some((user, owner))) => Op::Encrypt {
+            user: user.get(),
+            owner: owner.get(),
+        },
+        (MemoryOp::Encrypt, None) => {
+            return Err(QpdfError::InvalidArgument("the owner password is empty"))
+        }
+        (MemoryOp::Decrypt, _) => Op::Decrypt,
+    };
+    match ffi::transform_memory(input, password.map(Secret::get), &op, limit) {
+        Ok(memory) => Ok(Transformed {
+            bytes: memory.bytes,
+            pages: memory.pages,
+            outcome: if memory.warned {
+                Outcome::Repaired
+            } else {
+                Outcome::Clean
+            },
+        }),
+        Err(MemoryError::Unavailable) => Err(QpdfError::Unavailable),
+        Err(MemoryError::Failed) => Err(QpdfError::Failed),
+        Err(MemoryError::Outside) => Err(QpdfError::OutsideDocument),
+        Err(MemoryError::TooLarge) => Err(QpdfError::OutputTooLarge),
+        Err(MemoryError::NotVerified) => Err(QpdfError::NotVerified),
+    }
+}
+
+#[cfg(not(paperwarden_qpdf))]
+fn memory(
+    _: &[u8],
+    _: Option<&Secret>,
+    _: Option<&(Secret, Secret)>,
+    _: &MemoryOp,
+    _: u64,
+) -> Result<Transformed, QpdfError> {
+    Err(QpdfError::Unavailable)
+}
+
+/// The encoded form of a [`Transform`] starts with this, and its version.
+const SPEC_MAGIC: &[u8; 4] = b"PWT1";
+/// The longest encoded transform [`Transform::decode`] accepts.
+pub const MAX_SPEC_BYTES: usize = 4096;
+
+/// Reads an encoded transform front to back.
+struct SpecReader<'a>(&'a [u8]);
+
+impl<'a> SpecReader<'a> {
+    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
+        let (head, tail) = self.0.split_at_checked(n)?;
+        self.0 = tail;
+        Some(head)
+    }
+
+    fn byte(&mut self) -> Option<u8> {
+        self.take(1)?.first().copied()
+    }
+
+    fn u32(&mut self) -> Option<u32> {
+        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
+    }
+
+    fn pages(&mut self) -> Option<PageRange> {
+        let first = self.u32()?;
+        let last = Some(self.u32()?).filter(|&last| last != 0);
+        Some(PageRange { first, last })
+    }
+
+    fn text(&mut self) -> Option<String> {
+        let len = usize::try_from(self.u32()?).ok()?;
+        String::from_utf8(self.take(len)?.to_vec()).ok()
+    }
+}
+
+impl Transform {
+    /// The transform as bytes, to hand to the isolated service (#80), which
+    /// reads it with [`Transform::decode`]. The bytes can hold passwords:
+    /// keep them in memory only and clear them after use.
+    ///
+    /// # Errors
+    ///
+    /// [`QpdfError::InvalidArgument`] for [`Transform::Merge`], which the
+    /// service does not run, or a password too long to encode.
+    pub fn encode(&self) -> Result<Vec<u8>, QpdfError> {
+        let mut out = SPEC_MAGIC.to_vec();
+        let range = |out: &mut Vec<u8>, pages: &PageRange| {
+            out.extend_from_slice(&pages.first.to_le_bytes());
+            out.extend_from_slice(&pages.last.unwrap_or(0).to_le_bytes());
+        };
+        let text = |out: &mut Vec<u8>, value: &str| {
+            let len = u32::try_from(value.len()).unwrap_or(u32::MAX);
+            out.extend_from_slice(&len.to_le_bytes());
+            out.extend_from_slice(value.as_bytes());
+        };
+        match self {
+            Self::Rewrite => out.push(1),
+            Self::Rotate { rotation, pages } => {
+                out.push(2);
+                out.push(match rotation {
+                    Rotation::Quarter => 1,
+                    Rotation::Half => 2,
+                    Rotation::ThreeQuarters => 3,
+                });
+                range(&mut out, pages);
+            }
+            Self::Extract { pages } => {
+                out.push(3);
+                range(&mut out, pages);
+            }
+            Self::Encrypt { user, owner } => {
+                out.push(4);
+                text(&mut out, user);
+                text(&mut out, owner);
+            }
+            Self::Decrypt { password } => {
+                out.push(5);
+                text(&mut out, password);
+            }
+            Self::Merge { .. } => {
+                return Err(QpdfError::InvalidArgument(
+                    "merging is not a single-input transform",
+                ))
+            }
+        }
+        if out.len() > MAX_SPEC_BYTES {
+            out.fill(0);
+            return Err(QpdfError::InvalidArgument("a password is too long"));
+        }
+        Ok(out)
+    }
+
+    /// Reads a transform written by [`Transform::encode`]; `None` for
+    /// anything else, including trailing bytes.
+    pub fn decode(bytes: &[u8]) -> Option<Self> {
+        if bytes.len() > MAX_SPEC_BYTES {
+            return None;
+        }
+        let mut reader = SpecReader(bytes.strip_prefix(SPEC_MAGIC)?);
+        let transform = match reader.byte()? {
+            1 => Self::Rewrite,
+            2 => {
+                let rotation = match reader.byte()? {
+                    1 => Rotation::Quarter,
+                    2 => Rotation::Half,
+                    3 => Rotation::ThreeQuarters,
+                    _ => return None,
+                };
+                Self::Rotate {
+                    rotation,
+                    pages: reader.pages()?,
+                }
+            }
+            3 => Self::Extract {
+                pages: reader.pages()?,
+            },
+            4 => Self::Encrypt {
+                user: reader.text()?,
+                owner: reader.text()?,
+            },
+            5 => Self::Decrypt {
+                password: reader.text()?,
+            },
+            _ => return None,
+        };
+        reader.0.is_empty().then_some(transform)
+    }
+}
+
 /// Checks the structure of the PDF at `input`, opened with `password` if
 /// it needs one.
 ///
@@ -476,6 +788,9 @@ fn engine_error(error: QpdfError) -> EngineError {
         QpdfError::Unavailable => EngineError::Failed("the PDF structure engine is unavailable"),
         QpdfError::InvalidArgument(reason) => EngineError::Failed(reason),
         QpdfError::Failed => EngineError::Failed("the PDF could not be processed"),
+        QpdfError::OutsideDocument => EngineError::Failed("the page range is outside the document"),
+        QpdfError::OutputTooLarge => EngineError::OutputLimit,
+        QpdfError::NotVerified => EngineError::Failed("the result did not verify"),
     }
 }
 
@@ -521,11 +836,11 @@ impl Processor for QpdfProcessor {
         // PaperWarden's pre-check first. A password-protected input cannot
         // be measured before it is decrypted, so for Decrypt the pre-check
         // runs on the decrypted output instead (in verify).
+        let mut bytes = Vec::new();
+        std::fs::File::open(context.input_path())?
+            .take(context.input_len())
+            .read_to_end(&mut bytes)?;
         if !matches!(self.transform, Transform::Decrypt { .. }) {
-            let mut bytes = Vec::new();
-            std::fs::File::open(context.input_path())?
-                .take(context.input_len())
-                .read_to_end(&mut bytes)?;
             let report = precheck(&bytes, &self.limits, || context.checkpoint())?;
             for notice in report.notices() {
                 context.notice(notice);
@@ -533,27 +848,17 @@ impl Processor for QpdfProcessor {
         }
         context.checkpoint()?;
 
-        let pages = page_count(context.input_path(), self.transform.input_password())
-            .map_err(engine_error)?;
-        let expected = match &self.transform {
-            Transform::Extract { pages: range } | Transform::Rotate { pages: range, .. } => {
-                let selected = range.len_in(pages).ok_or(EngineError::Failed(
-                    "the page range is outside the document",
-                ))?;
-                if matches!(self.transform, Transform::Extract { .. }) {
-                    selected
-                } else {
-                    pages
-                }
-            }
-            _ => pages,
-        };
-        self.expected_pages.set(Some(expected));
-
-        drop(context.create_output()?);
-        let outcome = transform(context.input_path(), context.output_path(), &self.transform)
-            .map_err(engine_error)?;
-        if outcome == Outcome::Repaired {
+        // In memory, as in the Android service; the job's output writer
+        // enforces the output limit.
+        let transformed =
+            transform_bytes(&bytes, &self.transform, u64::MAX).map_err(engine_error)?;
+        drop(bytes);
+        self.expected_pages.set(Some(transformed.pages));
+        let mut output = context.create_output()?;
+        output.write_all(&transformed.bytes)?;
+        output.flush()?;
+        drop(output);
+        if transformed.outcome == Outcome::Repaired {
             context.notice(Notice::Repaired);
         }
         context.checkpoint()?;
@@ -686,6 +991,102 @@ mod tests {
             },
         );
         assert!(matches!(nul, Err(QpdfError::InvalidArgument(_))));
+    }
+
+    #[test]
+    fn every_single_input_transform_round_trips_through_its_encoding() {
+        let range = PageRange {
+            first: 2,
+            last: Some(7),
+        };
+        let transforms = [
+            Transform::Rewrite,
+            Transform::Rotate {
+                rotation: Rotation::ThreeQuarters,
+                pages: PageRange::ALL,
+            },
+            Transform::Rotate {
+                rotation: Rotation::Quarter,
+                pages: range,
+            },
+            Transform::Extract { pages: range },
+            Transform::Encrypt {
+                user: String::new(),
+                owner: "o\"\u{e9}".into(),
+            },
+            Transform::Decrypt {
+                password: "p".into(),
+            },
+        ];
+        for transform in transforms {
+            let bytes = transform.encode().unwrap();
+            assert_eq!(Transform::decode(&bytes), Some(transform.clone()));
+            // Every truncation, and any trailing byte, is refused.
+            for cut in 0..bytes.len() {
+                assert_eq!(Transform::decode(&bytes[..cut]), None, "{transform:?}");
+            }
+            let mut longer = bytes.clone();
+            longer.push(0);
+            assert_eq!(Transform::decode(&longer), None, "{transform:?}");
+        }
+    }
+
+    #[test]
+    fn what_cannot_be_encoded_or_decoded_is_refused() {
+        let merge = Transform::Merge { others: Vec::new() };
+        assert!(matches!(merge.encode(), Err(QpdfError::InvalidArgument(_))));
+        let long = Transform::Decrypt {
+            password: "x".repeat(MAX_SPEC_BYTES),
+        };
+        assert!(matches!(long.encode(), Err(QpdfError::InvalidArgument(_))));
+        for bad in [
+            &b""[..],
+            b"PWT0\x01",
+            b"PWT1\x00",
+            b"PWT1\x09",
+            b"PWT1\x02\x04\x01\x00\x00\x00\x00\x00\x00\x00",
+            b"PWT1\x05\xff\xff\xff\xff",
+            b"PWT1\x05\x01\x00\x00\x00\xff",
+        ] {
+            assert_eq!(Transform::decode(bad), None, "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn memory_transforms_check_their_arguments_before_qpdf() {
+        let one = b"%PDF-1.7\n";
+        let invalid = [
+            Transform::Merge { others: Vec::new() },
+            Transform::Encrypt {
+                user: "u".into(),
+                owner: String::new(),
+            },
+            Transform::Extract {
+                pages: PageRange {
+                    first: 0,
+                    last: None,
+                },
+            },
+            Transform::Rotate {
+                rotation: Rotation::Half,
+                pages: PageRange {
+                    first: 3,
+                    last: Some(2),
+                },
+            },
+            Transform::Decrypt {
+                password: "a\0b".into(),
+            },
+        ];
+        for transform in invalid {
+            assert!(
+                matches!(
+                    transform_bytes(one, &transform, u64::MAX),
+                    Err(QpdfError::InvalidArgument(_))
+                ),
+                "{transform:?}"
+            );
+        }
     }
 
     #[test]

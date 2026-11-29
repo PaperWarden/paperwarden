@@ -100,3 +100,10 @@ All notable changes will be documented here after the first release baseline.
   network dependency denylist, lockfile classification, secret scan, and
   required gate workflows, with self-tests and documented limits.
 
+- On Android, qpdf now runs only in the isolated service process, next to
+  PDFium (PW-044, #80). `transform_pdf` runs rewrite, rotate, extract,
+  encrypt and decrypt through the job runner; the service confines itself as
+  for rendering (watchdog, memory ceiling, one job per process), transforms
+  the document in memory and checks the result before writing it. A job past
+  its time limit is killed with its process. Extracting pages now copies only
+  those pages into a new document, so nothing of the others reaches it.

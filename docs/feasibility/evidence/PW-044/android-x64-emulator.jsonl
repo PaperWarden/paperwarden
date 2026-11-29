@@ -1,0 +1,16 @@
+{"fixture":"malformed/pdf/bad-xref-offsets.pdf","outcome":"repair","result":"rewritten","notices":["repaired"],"ms":647}
+{"fixture":"malformed/pdf/header-only.pdf","outcome":"reject","result":"engineFailed","notices":[],"message":"the PDF has no content","ms":6}
+{"fixture":"malformed/pdf/no-eof-marker.pdf","outcome":"repair","result":"rewritten","notices":["repaired"],"ms":589}
+{"fixture":"malformed/truncated.pdf","outcome":"reject","result":"engineFailed","notices":[],"message":"the PDF has no content","ms":7}
+{"fixture":"security/pdf/deep-nesting.pdf","outcome":"bound","result":"refused","notices":[],"message":"the PDF nests objects too deeply","ms":6}
+{"fixture":"security/pdf/extreme-page-size.pdf","outcome":"bound","result":"rewritten","notices":[],"ms":620}
+{"fixture":"security/pdf/flate-bomb.pdf","outcome":"bound","result":"refused","notices":[],"message":"part of the PDF expands far more than real content does","ms":11}
+{"fixture":"security/pdf/javascript-openaction.pdf","outcome":"neutralize","result":"rewritten","notices":["scripts"],"ms":585}
+{"fixture":"security/pdf/launch-and-uri-actions.pdf","outcome":"neutralize","result":"rewritten","notices":["launchActions","webLinks"],"ms":562}
+{"fixture":"security/pdf/stream-length-overflow.pdf","outcome":"repair","result":"rewritten","notices":["repaired"],"ms":569}
+{"fixture":"security/pdf/xref-prev-loop.pdf","outcome":"repair","result":"rewritten","notices":["repaired"],"ms":597}
+{"fixture":"valid/pdf/incremental-update.pdf","outcome":"accept","result":"rewritten","notices":[],"ms":597}
+{"fixture":"valid/pdf/large-image.pdf","outcome":"accept","result":"rewritten","notices":[],"ms":997}
+{"fixture":"valid/pdf/many-pages-200.pdf","outcome":"accept","result":"rewritten","notices":[],"ms":775}
+{"fixture":"valid/pdf/one-page.pdf","outcome":"accept","result":"rewritten","notices":[],"ms":609}
+{"fixture":"valid/pdf/two-pages-flate.pdf","outcome":"accept","result":"rewritten","notices":[],"ms":616}

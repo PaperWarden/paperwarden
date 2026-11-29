@@ -19,9 +19,10 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Runs one render in a fresh [RenderService] process and waits for it (#59).
+ * Runs one render or transform in a fresh [RenderService] process and waits
+ * for it (#59, #80).
  *
- * The app process never loads PDFium. For each job this binds the isolated
+ * The app process never loads PDFium or runs qpdf. For each job this binds the isolated
  * service, passes the staged input and the job's output as file descriptors,
  * and waits at most the job's time limit plus [GRACE_MS]. Then it unbinds,
  * which makes Android discard the process, and waits for the process to die,
@@ -44,7 +45,28 @@ class RenderClient(private val context: Context) {
         val memoryBudgetBytes: Long,
     )
 
-    fun render(request: Request): Map<String, Any> {
+    /** A qpdf transform; [transform] is the encoded transform (passwords included). */
+    class TransformRequest(
+        val input: String,
+        val output: String,
+        val transform: ByteArray,
+        val maxInputBytes: Long,
+        val maxOutputBytes: Long,
+        val timeLimitMs: Long,
+        val memoryBudgetBytes: Long,
+    )
+
+    fun render(request: Request): Map<String, Any> =
+        call(request.timeLimitMs) { binder -> transactRender(binder, request) }
+
+    fun transform(request: TransformRequest): Map<String, Any> =
+        try {
+            call(request.timeLimitMs) { binder -> transactTransform(binder, request) }
+        } finally {
+            request.transform.fill(0)
+        }
+
+    private fun call(timeLimitMs: Long, transact: (IBinder) -> Map<String, Any>): Map<String, Any> {
         val connected = CountDownLatch(1)
         val service = AtomicReference<IBinder?>()
         val connection = object : ServiceConnection {
@@ -68,17 +90,17 @@ class RenderClient(private val context: Context) {
             binder.linkToDeath({ died.countDown() }, 0)
             val call = Executors.newSingleThreadExecutor()
             try {
-                val answer = call.submit<Map<String, Any>> { transact(binder, request) }
-                val wait = request.timeLimitMs + GRACE_MS
+                val answer = call.submit<Map<String, Any>> { transact(binder) }
+                val wait = timeLimitMs + GRACE_MS
                 return try {
                     answer.get(wait, TimeUnit.MILLISECONDS)
                 } catch (_: TimeoutException) {
                     ended("timedOut")
                 } catch (error: ExecutionException) {
                     // The process died mid-call: the watchdog at the time
-                    // limit, PDFium crashing, or the memory ceiling.
+                    // limit, the engine crashing, or the memory ceiling.
                     val elapsed = SystemClock.elapsedRealtime() - started
-                    if (error.cause is DeadObjectException && elapsed >= request.timeLimitMs) {
+                    if (error.cause is DeadObjectException && elapsed >= timeLimitMs) {
                         ended("timedOut")
                     } else {
                         ended("died")
@@ -95,7 +117,7 @@ class RenderClient(private val context: Context) {
         }
     }
 
-    private fun transact(binder: IBinder, request: Request): Map<String, Any> {
+    private fun transactRender(binder: IBinder, request: Request): Map<String, Any> {
         val input = ParcelFileDescriptor.open(File(request.input), ParcelFileDescriptor.MODE_READ_ONLY)
         val output = ParcelFileDescriptor.open(
             File(request.output),
@@ -115,17 +137,7 @@ class RenderClient(private val context: Context) {
             data.writeLong(request.memoryBudgetBytes)
             // Our copies close below; the service holds its own duplicates.
             binder.transact(RenderProtocol.RENDER, data, reply, 0)
-            return mapOf(
-                "end" to "finished",
-                "status" to reply.readInt(),
-                "pid" to reply.readInt(),
-                "uid" to reply.readInt(),
-                "isolated" to (reply.readInt() == 1),
-                "internetGranted" to (reply.readInt() == 1),
-                "apkMappings" to (reply.createStringArrayList() ?: arrayListOf<String>()),
-                "appPid" to Process.myPid(),
-                "appUid" to Process.myUid(),
-            )
+            return answer(reply)
         } finally {
             data.recycle()
             reply.recycle()
@@ -133,6 +145,45 @@ class RenderClient(private val context: Context) {
             output.close()
         }
     }
+
+    private fun transactTransform(binder: IBinder, request: TransformRequest): Map<String, Any> {
+        val input = ParcelFileDescriptor.open(File(request.input), ParcelFileDescriptor.MODE_READ_ONLY)
+        val output = ParcelFileDescriptor.open(
+            File(request.output),
+            ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+        )
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(RenderProtocol.DESCRIPTOR)
+            data.writeFileDescriptor(input.fileDescriptor)
+            data.writeFileDescriptor(output.fileDescriptor)
+            data.writeByteArray(request.transform)
+            data.writeLong(request.maxInputBytes)
+            data.writeLong(request.maxOutputBytes)
+            data.writeLong(request.timeLimitMs)
+            data.writeLong(request.memoryBudgetBytes)
+            binder.transact(RenderProtocol.TRANSFORM, data, reply, 0)
+            return answer(reply)
+        } finally {
+            data.recycle()
+            reply.recycle()
+            input.close()
+            output.close()
+        }
+    }
+
+    private fun answer(reply: Parcel): Map<String, Any> = mapOf(
+        "end" to "finished",
+        "status" to reply.readInt(),
+        "pid" to reply.readInt(),
+        "uid" to reply.readInt(),
+        "isolated" to (reply.readInt() == 1),
+        "internetGranted" to (reply.readInt() == 1),
+        "apkMappings" to (reply.createStringArrayList() ?: arrayListOf<String>()),
+        "appPid" to Process.myPid(),
+        "appUid" to Process.myUid(),
+    )
 
     private fun ended(end: String): Map<String, Any> = mapOf(
         "end" to end,

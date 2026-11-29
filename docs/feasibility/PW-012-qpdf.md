@@ -142,8 +142,8 @@ The `qpdf-ios` CI job (iOS 17 deployment target, macOS runner):
 ## Follow-ups
 
 - ~~An ADR to adopt qpdf~~: ADR-0008, with qpdf in the Android isolated process (finding 1).
-- Run qpdf in the Android isolated process (with #59) and package it with the
-  app's notices (`THIRD_PARTY_LICENSES.md`).
+- ~~Run qpdf in the Android isolated process~~: #80 (PW-044). Package it
+  with the app's notices (`THIRD_PARTY_LICENSES.md`).
 - Multi-input jobs for merge (finding 5), and a pre-check that takes a
   password (finding 4).
 - A qpdf fuzz target through `transform`, and measuring on an arm64 phone.

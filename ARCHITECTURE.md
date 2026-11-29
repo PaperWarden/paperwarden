@@ -55,6 +55,12 @@ output.
   (`paperwarden_pdf::service`) confines that process before PDFium loads: an
   address-space ceiling and a watchdog that kills it at the time limit. One
   process serves one job. The app process never maps `libpdfium.so`.
+- **qpdf on Android** (#80, ADR-0008) runs in the same service under the
+  same confinement (`paperwarden_service`, shared by both engines, so one
+  process still serves one job). The isolated process cannot open files by
+  path, so qpdf transforms the document in memory from the descriptors, and
+  reopens its result to check the page count before writing it. The app
+  process only encodes the transform; it never calls qpdf.
 - Kotlin there is transport only: binding, Binder, file descriptors, JNI.
 - iOS has no equivalent for apps (PW-011); there, the pre-check is the
   containment.

@@ -226,7 +226,7 @@ jobs:
         run: |
           cargo test -p paperwarden-qpdf --locked --target aarch64-apple-ios-sim --test qpdf -- --include-ignored 2>&1 | tee "$EVIDENCE/ios-simulator-tests.txt"
           # The spawned tests must have run and passed.
-          grep -q 'test result: ok. 5 passed' "$EVIDENCE/ios-simulator-tests.txt"
+          grep -q 'test result: ok. 8 passed' "$EVIDENCE/ios-simulator-tests.txt"
           test "$(wc -l < "$EVIDENCE/ios-simulator-arm64.jsonl")" -eq "$(find "$GITHUB_WORKSPACE/tests/corpus" -name '*.pdf' | wc -l)"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

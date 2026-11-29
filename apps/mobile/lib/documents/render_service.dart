@@ -11,6 +11,7 @@
 import 'package:flutter/services.dart';
 
 import '../src/rust/api/render.dart';
+import '../src/rust/api/transform.dart';
 
 /// The channel to the platform render service (`MainActivity.kt`).
 const renderChannel = MethodChannel('dev.paperwarden/render');
@@ -111,3 +112,34 @@ Future<ServiceAnswer> callRenderService(EngineRequest request) async {
 /// The engine callback for `renderPdf`.
 Future<EngineOutcome> renderInService(EngineRequest request) async =>
     (await callRenderService(request)).outcome;
+
+/// Sends a qpdf transform to the platform service (#80) and returns its
+/// answer. [request]'s encoded transform can hold passwords; it is passed on
+/// in memory only.
+///
+/// Never throws, like [callRenderService].
+Future<ServiceAnswer> callTransformService(TransformRequest request) async {
+  try {
+    final answer = await renderChannel.invokeMapMethod<String, Object?>(
+      'transform',
+      {
+        'input': request.input,
+        'output': request.output,
+        'transform': request.transform,
+        'maxInputBytes': request.maxInputBytes.toInt(),
+        'maxOutputBytes': request.maxOutputBytes.toInt(),
+        'timeLimitMs': request.timeLimitMs.toInt(),
+        'memoryBudgetBytes': request.memoryBudgetBytes.toInt(),
+      },
+    );
+    return ServiceAnswer.fromMap(answer);
+  } on MissingPluginException {
+    return ServiceAnswer.unavailable;
+  } on PlatformException {
+    return ServiceAnswer.unavailable;
+  }
+}
+
+/// The engine callback for `transformPdf`.
+Future<EngineOutcome> transformInService(TransformRequest request) async =>
+    (await callTransformService(request)).outcome;
