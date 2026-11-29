@@ -118,14 +118,14 @@ pub fn render_pdf(
     )
 }
 
-static NEXT_JOB: AtomicU64 = AtomicU64::new(0);
+pub(crate) static NEXT_JOB: AtomicU64 = AtomicU64::new(0);
 
-fn job_id() -> Result<JobId, BridgeError> {
+pub(crate) fn job_id(kind: &str) -> Result<JobId, BridgeError> {
     let nanos = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |since| since.as_nanos());
     let sequence = NEXT_JOB.fetch_add(1, Ordering::Relaxed);
-    JobId::new(format!("render-{nanos}-{sequence}")).map_err(BridgeError::invalid_input)
+    JobId::new(format!("{kind}-{nanos}-{sequence}")).map_err(BridgeError::invalid_input)
 }
 
 fn render_with(
@@ -159,7 +159,12 @@ fn render_with(
     };
     let runner = JobRunner::new(jobs_dir, limits);
     let mut ready = runner
-        .run(job_id()?, Path::new(path), &operation, cancel.token())
+        .run(
+            job_id("render")?,
+            Path::new(path),
+            &operation,
+            cancel.token(),
+        )
         .map_err(|report| report_error(&report))?;
     let exported = ready.export_to(Path::new(destination));
     let report = ready.finish();
@@ -253,11 +258,19 @@ fn outcome_result(outcome: EngineOutcome) -> Result<(), EngineError> {
             | ServiceStatus::Unreadable
             | ServiceStatus::WriteFailed,
         ) => EngineError::Failed("the PDF engine could not run"),
-        None => EngineError::Failed("the PDF engine gave an unknown answer"),
+        // Transform answers are never valid for a render.
+        Some(
+            ServiceStatus::Transformed
+            | ServiceStatus::TransformedRepaired
+            | ServiceStatus::OutsideDocument
+            | ServiceStatus::NotVerified
+            | ServiceStatus::TransformFailed,
+        )
+        | None => EngineError::Failed("the PDF engine gave an unknown answer"),
     })
 }
 
-fn report_error(report: &JobReport) -> BridgeError {
+pub(crate) fn report_error(report: &JobReport) -> BridgeError {
     match report.outcome {
         Outcome::Stopped(error) => job_error(error),
         Outcome::Exported | Outcome::Discarded => BridgeError {
@@ -267,7 +280,7 @@ fn report_error(report: &JobReport) -> BridgeError {
     }
 }
 
-fn job_error(error: JobError) -> BridgeError {
+pub(crate) fn job_error(error: JobError) -> BridgeError {
     let kind = match error {
         JobError::Cancelled => BridgeErrorKind::Cancelled,
         JobError::TimedOut => BridgeErrorKind::TimedOut,
@@ -452,6 +465,10 @@ mod tests {
                 BridgeErrorKind::EngineFailed,
             ),
             (finished(99), BridgeErrorKind::EngineFailed),
+            (
+                finished(ServiceStatus::Transformed.code()),
+                BridgeErrorKind::EngineFailed,
+            ),
             (
                 finished(ServiceStatus::TooManyPages.code()),
                 BridgeErrorKind::Refused,

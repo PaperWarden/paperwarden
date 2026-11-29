@@ -680,6 +680,7 @@ dependencies = [
  "nix",
  "paperwarden-core",
  "paperwarden-pdf-scan",
+ "paperwarden-service",
  "pdfium-render",
 ]
 
@@ -701,6 +702,14 @@ dependencies = [
  "cc",
  "paperwarden-core",
  "paperwarden-pdf-scan",
+ "paperwarden-service",
+]
+
+[[package]]
+name = "paperwarden-service"
+version = "0.0.1"
+dependencies = [
+ "nix",
 ]
 
 [[package]]
@@ -719,6 +728,8 @@ dependencies = [
  "paperwarden-core",
  "paperwarden-pdf",
  "paperwarden-pdf-scan",
+ "paperwarden-qpdf",
+ "paperwarden-service",
 ]
 
 [[package]]

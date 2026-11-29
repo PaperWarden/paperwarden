@@ -36,6 +36,11 @@ jobs:
           for platform in android-arm64 android-arm android-x64; do
             python3 scripts/fetch_pdfium.py "$platform"
           done
+      # qpdf for structure transforms in the same service (#80): built from
+      # pinned, digest-checked upstream sources into the Rust bridge.
+      - name: Fetch verified qpdf sources
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/fetch_qpdf.py
       - name: Verify production manifest has no Internet permission
         run: |
           if grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml; then
@@ -51,6 +56,12 @@ jobs:
           for abi in arm64-v8a armeabi-v7a x86_64; do
             if ! unzip -l "$apk" | grep -q "lib/$abi/libpaperwarden_bridge.so"; then
               echo "libpaperwarden_bridge.so missing for $abi" >&2
+              exit 1
+            fi
+            # Without the fetched sources the bridge builds without qpdf and
+            # every transform is "unavailable"; make sure it is in.
+            if ! unzip -p "$apk" "lib/$abi/libpaperwarden_bridge.so" | grep -aq qpdf_read_memory; then
+              echo "libpaperwarden_bridge.so for $abi has no qpdf" >&2
               exit 1
             fi
           done

@@ -24,6 +24,10 @@ paperwarden-core = { path = "../.." }
 paperwarden-pdf-scan = { path = "../pdf-scan" }
 # PDFium itself is loaded only in the Android render service (#59).
 paperwarden-pdf = { path = "../pdf" }
+# qpdf runs only in the Android service process (#80); the app process only
+# encodes transforms for it.
+paperwarden-qpdf = { path = "../qpdf" }
+paperwarden-service = { path = "../service" }
 # Waits for the Dart callback that runs the render service.
 futures-executor = { version = "0.3.34", default-features = false, features = ["std"] }
 

@@ -12,6 +12,8 @@ links = "pw_qpdf"
 [dependencies]
 paperwarden-core = { path = "../.." }
 paperwarden-pdf-scan = { path = "../pdf-scan" }
+# Confinement in the isolated Android service (src/service.rs, #80).
+paperwarden-service = { path = "../service" }
 
 [build-dependencies]
 cc = "1.11.3"

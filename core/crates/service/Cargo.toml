@@ -1,0 +1,18 @@
+[package]
+name = "paperwarden-service"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Confinement for native engines in Android's isolated service process (#59, #80)"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+# The service process confines itself: an address-space ceiling and a SIGKILL
+# watchdog, through nix's safe wrappers.
+[target.'cfg(any(target_os = "android", target_os = "linux"))'.dependencies]
+nix = { version = "0.32", default-features = false, features = ["resource", "signal"] }

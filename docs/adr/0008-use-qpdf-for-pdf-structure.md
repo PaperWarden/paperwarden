@@ -38,7 +38,8 @@ Use qpdf for PDF structure tools, on these terms:
   pre-checked before it can be exported.
 - **Containment on Android:** like PDFium (ADR-0007), qpdf runs only in the
   isolated, memory-limited service process from #59, which is killed on
-  timeout. This is required before qpdf ships on Android. On iOS, which offers
+  timeout. This is required before qpdf ships on Android (done in #80,
+  `docs/feasibility/PW-044-isolated-qpdf.md`). On iOS, which offers
   apps no equivalent, the pre-check and qpdf's limits are the containment.
 - **Silence:** qpdf's loggers discard everything; errors reach PaperWarden only
   as return values.
@@ -58,5 +59,6 @@ Use qpdf for PDF structure tools, on these terms:
 - iOS builds must set `IPHONEOS_DEPLOYMENT_TARGET` (Xcode does for the app).
 - The app must ship qpdf's `LICENSE.txt` and `NOTICE.md`, the zlib license and
   the IJG statement (`THIRD_PARTY_LICENSES.md`).
-- Merging inside a job needs the job runner to stage several inputs, and
-  cancellation cannot interrupt qpdf until it runs in its own process.
+- Merging inside a job needs the job runner to stage several inputs. On iOS,
+  cancellation cannot interrupt qpdf; on Android, ending the service process
+  does (#80).

@@ -1,10 +1,11 @@
-//! The JNI entry point of the Android render service (#59).
+//! The JNI entry points of the Android render service (#59, #80).
 //!
 //! `RenderService` runs in its own `android:isolatedProcess` and calls this
 //! with the staged input and the job's output as file descriptors it has
 //! detached from their `ParcelFileDescriptor`s. Everything after taking
 //! ownership of the descriptors is safe Rust in
-//! [`paperwarden_pdf::service::serve`].
+//! [`paperwarden_pdf::service::serve`] (PDFium) or
+//! [`paperwarden_qpdf::service::serve`] (qpdf).
 //!
 //! The arguments are JNI primitives only (`jint`, `jlong`), so no JNI
 //! environment calls are needed. The answer is a `ServiceStatus` code.
@@ -16,6 +17,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use paperwarden_pdf::service::{serve, ServiceRequest, ServiceStatus};
+use paperwarden_service::JobBounds;
 
 /// PaperWarden's PDFium build, found by name in the app's native libraries.
 /// It is loaded only here, in the service process. The APK ships it under its
@@ -71,4 +73,39 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_render(
         return ServiceStatus::InvalidRequest.code();
     };
     serve(Path::new(PDFIUM), input, output, &request).code()
+}
+
+/// `dev.paperwarden.paperwarden.RenderNative.transform`: qpdf, with the
+/// encoded transform read from `spec`, a pipe the service filled.
+#[no_mangle]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the JNI signature is flat by design"
+)]
+pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_transform(
+    _env: *mut c_void,
+    _class: *mut c_void,
+    input: i32,
+    output: i32,
+    spec: i32,
+    max_input_bytes: i64,
+    max_output_bytes: i64,
+    time_limit_ms: i64,
+    memory_budget_bytes: i64,
+) -> i32 {
+    // All three descriptors are owned from here on, and closed on every path.
+    let (input, output, spec) = (take(input), take(output), take(spec));
+    let bounds = (|| {
+        Some(JobBounds {
+            max_input_bytes: unsigned(max_input_bytes)?,
+            max_output_bytes: unsigned(max_output_bytes)?,
+            time_limit: Duration::from_millis(unsigned(time_limit_ms)?),
+            memory_budget: unsigned(memory_budget_bytes)?,
+        })
+    })();
+    let (Some(input), Some(output), Some(spec), Some(bounds)) = (input, output, spec, bounds)
+    else {
+        return ServiceStatus::InvalidRequest.code();
+    };
+    paperwarden_qpdf::service::serve(input, output, spec, &bounds).code()
 }
