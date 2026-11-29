@@ -450,9 +450,54 @@ pub(crate) fn transform_memory(
         MemoryOp::Encrypt { user, .. } => Some(*user),
         _ => None,
     };
+    verified(bytes, reopen_with, expected, warned)
+}
+
+/// Appends every page of `inputs[1..]`, in order, to `inputs[0]` and returns
+/// the result after reopening it: its page count must be the sum of the
+/// inputs'. The first document keeps its own document-level structure; only
+/// pages are copied from the others.
+pub(crate) fn merge_memory(inputs: &[&[u8]], limit: u64) -> Result<Memory, MemoryError> {
+    // Every document stays open until the result is written: stream data is
+    // copied from them then.
+    let mut documents = Vec::with_capacity(inputs.len());
+    let mut expected: u32 = 0;
+    for input in inputs {
+        let document = Document::new()?;
+        document.read(input, None)?;
+        expected = expected
+            .checked_add(document.pages()?)
+            .ok_or(MemoryError::Failed)?;
+        documents.push(document);
+    }
+    let (target, others) = documents.split_first().ok_or(MemoryError::Failed)?;
+    for other in others {
+        for index in 0..other.pages()? {
+            let page = other.page(index)?;
+            // SAFETY: both handles are live and `page` belongs to `other`,
+            // which stays open until `target` is written below.
+            target.result(unsafe { qpdf_add_page(target.0, other.0, page, 0) })?;
+        }
+    }
+    let bytes = target.write(limit, None, false)?;
+    let warned = documents
+        .iter()
+        .fold(false, |warned, document| document.warned() | warned);
+    drop(documents);
+    verified(bytes, None, expected, warned)
+}
+
+/// `bytes` as a result, once qpdf has reopened it (with `password`) and
+/// found `expected` pages.
+fn verified(
+    bytes: Vec<u8>,
+    password: Option<&CStr>,
+    expected: u32,
+    warned: bool,
+) -> Result<Memory, MemoryError> {
     let check = Document::new()?;
     check
-        .read(&bytes, reopen_with)
+        .read(&bytes, password)
         .map_err(|_| MemoryError::NotVerified)?;
     let reopened = check.pages().map_err(|_| MemoryError::NotVerified)?;
     let _ = check.warned();

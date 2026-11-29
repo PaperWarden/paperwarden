@@ -7,7 +7,9 @@
 //! its workspace removed; a ready job removes it when it is finished or
 //! dropped (`PRODUCT_INVARIANTS.md` 9).
 
-use crate::engine::{EngineError, Guard, Interruption, OutputVerifier, ProcessContext, Processor};
+use crate::engine::{
+    EngineError, Guard, Interruption, OutputVerifier, ProcessContext, Processor, StagedFile,
+};
 use crate::export;
 use crate::limits::JobLimits;
 use crate::validation::{InputValidator, StagedInput, HEADER_LEN};
@@ -23,6 +25,9 @@ use std::time::Instant;
 const STAGED_INPUT: &str = "input";
 const OUTPUT: &str = "output";
 const CHUNK: usize = 64 * 1024;
+
+/// The most inputs one job may stage (#82).
+pub const MAX_INPUTS: usize = 32;
 
 /// The three pieces an operation plugs into the runner.
 pub struct Operation<'a> {
@@ -42,6 +47,13 @@ pub enum JobError {
     Cancelled,
     /// The job exceeded its time limit.
     TimedOut,
+    /// The job was given no input.
+    NoInputs,
+    /// The job was given more inputs than one job may stage.
+    TooManyInputs {
+        /// The limit, [`MAX_INPUTS`].
+        limit: usize,
+    },
     /// The input is not a regular file.
     InputNotAFile,
     /// The input is larger than the job allows.
@@ -81,6 +93,10 @@ impl fmt::Display for JobError {
         match self {
             Self::Cancelled => formatter.write_str("the job was cancelled"),
             Self::TimedOut => formatter.write_str("the job exceeded its time limit"),
+            Self::NoInputs => formatter.write_str("no file was selected"),
+            Self::TooManyInputs { limit } => {
+                write!(formatter, "a job takes at most {limit} files")
+            }
             Self::InputNotAFile => formatter.write_str("the selected item is not a file"),
             Self::InputTooLarge { limit } => {
                 write!(formatter, "the file is larger than the {limit}-byte limit")
@@ -187,10 +203,40 @@ impl JobRunner {
         operation: &Operation<'_>,
         cancel: &CancellationToken,
     ) -> Result<ReadyJob, JobReport> {
+        self.run_many(id, &[input], operation, cancel)
+    }
+
+    /// Like [`run`](Self::run), with an ordered list of inputs (#82), such
+    /// as the documents to merge. Each is staged into the job's workspace and
+    /// validated by content before the next is read; together they must fit
+    /// the job's input limit. The processor sees them in order through
+    /// [`ProcessContext::inputs`]. None is ever modified.
+    ///
+    /// # Errors
+    ///
+    /// As for [`run`](Self::run); also [`JobError::NoInputs`] or
+    /// [`JobError::TooManyInputs`], before a workspace is created.
+    pub fn run_many(
+        &self,
+        id: JobId,
+        inputs: &[&Path],
+        operation: &Operation<'_>,
+        cancel: &CancellationToken,
+    ) -> Result<ReadyJob, JobReport> {
         let deadline = Instant::now().checked_add(self.limits.max_duration());
         let guard = Guard::new(cancel, deadline);
-        let job = Job::new(id.clone(), input.to_path_buf(), PathBuf::new());
+        let first = inputs.first().map(|input| input.to_path_buf());
+        let job = Job::new(id.clone(), first.unwrap_or_default(), PathBuf::new());
 
+        if inputs.is_empty() {
+            return Err(stop_without_workspace(job, JobError::NoInputs));
+        }
+        if inputs.len() > MAX_INPUTS {
+            return Err(stop_without_workspace(
+                job,
+                JobError::TooManyInputs { limit: MAX_INPUTS },
+            ));
+        }
         if let Err(interruption) = guard.check() {
             return Err(stop_without_workspace(job, interruption.into()));
         }
@@ -201,7 +247,7 @@ impl JobRunner {
         let mut active = ActiveJob { job, workspace };
         active.job.workspace = active.workspace.path().to_path_buf();
 
-        match self.drive(&mut active, input, operation, &guard) {
+        match self.drive(&mut active, inputs, operation, &guard) {
             Ok((output_len, notices)) => Ok(ReadyJob {
                 active,
                 output_len,
@@ -215,23 +261,37 @@ impl JobRunner {
     fn drive(
         &self,
         active: &mut ActiveJob,
-        input: &Path,
+        inputs: &[&Path],
         operation: &Operation<'_>,
         guard: &Guard<'_>,
     ) -> Result<(u64, Vec<Notice>), JobError> {
-        let staged = active.workspace.input_dir().join(STAGED_INPUT);
-        let (header, input_len) = stage(input, &staged, self.limits.max_input_bytes(), guard)?;
-        operation
-            .validator
-            .validate(&StagedInput::new(&header, input_len))
-            .map_err(|rejection| JobError::InputRejected(rejection.0))?;
+        // Each input is staged and validated before the next is read; all of
+        // them together stay within the input limit.
+        let limit = self.limits.max_input_bytes();
+        let mut staged_files = Vec::with_capacity(inputs.len());
+        let mut left = limit;
+        for (index, input) in inputs.iter().enumerate() {
+            let staged = active.workspace.input_dir().join(staged_name(index));
+            let (header, input_len) =
+                stage(input, &staged, left, guard).map_err(|error| match error {
+                    JobError::InputTooLarge { .. } => JobError::InputTooLarge { limit },
+                    other => other,
+                })?;
+            operation
+                .validator
+                .validate(&StagedInput::new(&header, input_len))
+                .map_err(|rejection| JobError::InputRejected(rejection.0))?;
+            left = left.saturating_sub(input_len);
+            staged_files.push(StagedFile::new(staged, input_len));
+        }
+        let first = staged_files.first().ok_or(JobError::NoInputs)?;
         active.transition(JobState::Validated)?;
 
         guard.check()?;
         active.transition(JobState::Processing)?;
         let output = active.workspace.output_dir().join(OUTPUT);
         let max_output = self.limits.max_output_bytes();
-        let mut context = ProcessContext::new(&staged, input_len, &output, max_output, *guard);
+        let mut context = ProcessContext::new(first, &staged_files, &output, max_output, *guard);
         match catch_unwind(AssertUnwindSafe(|| {
             operation.processor.process(&mut context)
         })) {
@@ -387,6 +447,16 @@ fn engine_error(error: EngineError, max_output: u64) -> JobError {
         EngineError::Io(kind) => JobError::Io(kind),
         EngineError::Failed(reason) => JobError::EngineFailed(reason),
         EngineError::LimitExceeded(reason) => JobError::LimitExceeded(reason),
+    }
+}
+
+/// The staged copy's name for the input at `index`: "input" for the first,
+/// as in a single-input job, then "input-2", "input-3" and so on. Nothing of
+/// the original's name is kept.
+fn staged_name(index: usize) -> String {
+    match index {
+        0 => STAGED_INPUT.to_owned(),
+        index => format!("{STAGED_INPUT}-{}", index.saturating_add(1)),
     }
 }
 

@@ -59,6 +59,7 @@ Use qpdf for PDF structure tools, on these terms:
 - iOS builds must set `IPHONEOS_DEPLOYMENT_TARGET` (Xcode does for the app).
 - The app must ship qpdf's `LICENSE.txt` and `NOTICE.md`, the zlib license and
   the IJG statement (`THIRD_PARTY_LICENSES.md`).
-- Merging inside a job needs the job runner to stage several inputs. On iOS,
+- Merging inside a job needs the job runner to stage several inputs (done in
+  #82; in the Android service, #84). On iOS,
   cancellation cannot interrupt qpdf; on Android, ending the service process
   does (#80).
