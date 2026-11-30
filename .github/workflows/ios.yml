@@ -164,7 +164,7 @@ jobs:
           test "$(wc -l < "$EVIDENCE/ios-simulator-arm64.jsonl")" -eq "$(find "$GITHUB_WORKSPACE/tests/corpus" -name '*.pdf' | wc -l)"
           if [ -n "$(ls "$out"/jobs 2>/dev/null)" ]; then echo "probe left a workspace behind" >&2; exit 1; fi
           cp "$out"/*.ppm "$EVIDENCE/"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: PW-011-ios-evidence
@@ -228,7 +228,7 @@ jobs:
           # The spawned tests must have run and passed.
           grep -q 'test result: ok. 12 passed' "$EVIDENCE/ios-simulator-tests.txt"
           test "$(wc -l < "$EVIDENCE/ios-simulator-arm64.jsonl")" -eq "$(find "$GITHUB_WORKSPACE/tests/corpus" -name '*.pdf' | wc -l)"
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: PW-012-ios-evidence
