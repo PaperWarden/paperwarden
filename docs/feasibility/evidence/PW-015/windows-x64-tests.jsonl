@@ -1,0 +1,9 @@
+{"case":"deadline-50ms","error":"TimedOut","ms":746}
+{"case":"model-truncated","outcome":"Err(InvalidModel)"}
+{"case":"model-scrambled","outcome":"Err(InvalidModel)"}
+{"case":"rotated-90 (Clockwise)","text":"PAPERWARDEN OCR SAMPLE 2026","confidence":94,"cer":0.000,"ms":590}
+{"case":"half-size","text":"PAPERWARDEN OCR SAMPLE 2026","confidence":94,"cer":0.000,"ms":255}
+{"case":"low-contrast","text":"PAPERWARDEN OCR SAMPLE 2026","confidence":94,"cer":0.000,"ms":323}
+{"case":"salt-and-pepper-5","text":"PAPERWARDEN OCR SAMPLE 2026","confidence":75,"cer":0.000,"ms":295}
+{"case":"printed-line","text":"PAPERWARDEN OCR SAMPLE 2026","confidence":94,"cer":0.000,"ms":399}
+{"case":"text-layer","bytes":139310,"ms":446}

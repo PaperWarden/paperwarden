@@ -165,5 +165,12 @@
   {"ecosystem":"cargo","name":"windows-interface","version":"0.59.3","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/windows-interface","scope":"Windows-only; never built for Android or iOS"},
   {"ecosystem":"cargo","name":"windows-link","version":"0.2.1","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/windows-link","scope":"runtime-transitive"},
   {"ecosystem":"cargo","name":"windows-result","version":"0.4.1","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/windows-result","scope":"Windows-only; never built for Android or iOS"},
-  {"ecosystem":"cargo","name":"windows-strings","version":"0.5.1","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/windows-strings","scope":"Windows-only; never built for Android or iOS"}
+  {"ecosystem":"cargo","name":"windows-strings","version":"0.5.1","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/windows-strings","scope":"Windows-only; never built for Android or iOS"},
+  {"ecosystem":"cargo","name":"crc32fast","version":"1.5.6","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/crc32fast","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"fdeflate","version":"0.3.7","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/fdeflate","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"flate2","version":"1.1.11","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/flate2","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"miniz_oxide","version":"0.8.9","license":"MIT","declared":"MIT OR Zlib OR Apache-2.0","source":"https://crates.io/crates/miniz_oxide","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"png","version":"0.18.1","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/png","scope":"runtime; OCR prototype only (paperwarden-ocr, PW-015): PNG decoding in safe Rust"},
+  {"ecosystem":"cargo","name":"simd-adler32","version":"0.3.10","license":"MIT","source":"https://crates.io/crates/simd-adler32","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"zlib-rs","version":"0.6.9","license":"Zlib","source":"https://crates.io/crates/zlib-rs","scope":"locked only: an optional flate2 backend that PaperWarden never enables"}
 ]
