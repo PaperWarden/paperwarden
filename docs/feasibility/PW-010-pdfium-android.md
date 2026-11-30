@@ -112,6 +112,25 @@ Bundles. Each library's LOAD segments are aligned to 16 KB (`0x4000`), as
 Google Play requires for Android 15 targets. Its only dependencies are
 `libc.so`, `libm.so` and `libdl.so`, with no `libc++_shared.so` to ship.
 
+### In the release app (#69)
+
+Measured on 2026-11-30 from `flutter build apk --release --split-per-abi` at
+`870a754`, with the viewer (#90) and PDFium chromium/8125 for all three ABIs.
+The libraries are stored uncompressed in the APK. "Download" is deflate level
+6, which approximates what Play sends per ABI.
+
+| ABI | APK | Download | PDFium (stored / download) | Rust core with qpdf (stored / download) |
+| --- | --- | --- | --- | --- |
+| armeabi-v7a | 22,786,644 | 11.7 MB | 4,324,288 / 2.73 MB | 3,315,896 / 1.43 MB |
+| arm64-v8a | 29,681,016 | 13.1 MB | 6,598,376 / 3.31 MB | 5,292,904 / 1.69 MB |
+| x86_64 | 31,444,036 | 13.5 MB | 6,886,848 / 3.46 MB | 5,285,832 / 1.76 MB |
+
+PDF viewing therefore adds 4.3 to 6.9 MB to the installed APK per ABI, and
+2.7 to 3.5 MB to the download. The Rust core (`libpaperwarden_bridge.so`,
+which statically links qpdf, zlib and libjpeg) adds 3.3 to 5.3 MB stored, or
+1.4 to 1.8 MB downloaded. The rest is the Flutter engine and the app's Dart
+code. Ship ABI-split bundles, so each device gets only its own ABI.
+
 ## Packaging and updates
 
 - **Fetch, do not commit.** `scripts/fetch_pdfium.py <platform>` downloads one
