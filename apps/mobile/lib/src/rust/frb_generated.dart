@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/document.dart';
+import 'api/picked.dart';
 import 'api/probe.dart';
 import 'api/render.dart';
 import 'api/transform.dart';
@@ -71,7 +72,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -114003348;
+  int get rustContentHash => -604860563;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -89,6 +90,14 @@ abstract class RustLibApi extends BaseApi {
 
   CancelHandle crateApiProbeCancelHandleNew();
 
+  void crateApiPickedPickedCopyClose({required PickedCopy that});
+
+  String crateApiPickedPickedCopyDestination({required PickedCopy that});
+
+  BigInt crateApiPickedPickedCopyMaxBytes({required PickedCopy that});
+
+  Future<BigInt> crateApiPickedPickedCopyVerify({required PickedCopy that});
+
   Future<DocumentCheck> crateApiDocumentCheckPdf(
       {required String path, required CancelHandle cancel});
 
@@ -100,6 +109,11 @@ abstract class RustLibApi extends BaseApi {
       required String destination,
       required CancelHandle cancel,
       required FutureOr<EngineOutcome> Function(MergeRequest) engine});
+
+  Future<PickedCopy> crateApiPickedPreparePickedCopy(
+      {required String pickedDir});
+
+  Future<int> crateApiPickedRecoverPickedCopies({required String pickedDir});
 
   Future<RenderedPdf> crateApiRenderRenderPdf(
       {required String path,
@@ -133,6 +147,14 @@ abstract class RustLibApi extends BaseApi {
       get rust_arc_decrement_strong_count_CancelHandle;
 
   CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_CancelHandlePtr;
+
+  RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_PickedCopy;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_PickedCopy;
+
+  CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_PickedCopyPtr;
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -218,6 +240,107 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  void crateApiPickedPickedCopyClose({required PickedCopy that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 4)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiPickedPickedCopyCloseConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiPickedPickedCopyCloseConstMeta =>
+      const TaskConstMeta(
+        debugName: "PickedCopy_close",
+        argNames: ["that"],
+      );
+
+  @override
+  String crateApiPickedPickedCopyDestination({required PickedCopy that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_String,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiPickedPickedCopyDestinationConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiPickedPickedCopyDestinationConstMeta =>
+      const TaskConstMeta(
+        debugName: "PickedCopy_destination",
+        argNames: ["that"],
+      );
+
+  @override
+  BigInt crateApiPickedPickedCopyMaxBytes({required PickedCopy that}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+            that, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_64,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiPickedPickedCopyMaxBytesConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiPickedPickedCopyMaxBytesConstMeta =>
+      const TaskConstMeta(
+        debugName: "PickedCopy_max_bytes",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<BigInt> crateApiPickedPickedCopyVerify({required PickedCopy that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 7, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_64,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiPickedPickedCopyVerifyConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiPickedPickedCopyVerifyConstMeta =>
+      const TaskConstMeta(
+        debugName: "PickedCopy_verify",
+        argNames: ["that"],
+      );
+
+  @override
   Future<DocumentCheck> crateApiDocumentCheckPdf(
       {required String path, required CancelHandle cancel}) {
     return handler.executeNormal(NormalTask(
@@ -227,7 +350,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 4, port: port_);
+            funcId: 8, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_document_check,
@@ -249,7 +372,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -284,7 +407,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 6, port: port_);
+            funcId: 10, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -299,6 +422,58 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   TaskConstMeta get kCrateApiTransformMergePdfsConstMeta => const TaskConstMeta(
         debugName: "merge_pdfs",
         argNames: ["paths", "jobsDir", "destination", "cancel", "engine"],
+      );
+
+  @override
+  Future<PickedCopy> crateApiPickedPreparePickedCopy(
+      {required String pickedDir}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(pickedDir, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 11, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData:
+            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiPickedPreparePickedCopyConstMeta,
+      argValues: [pickedDir],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiPickedPreparePickedCopyConstMeta =>
+      const TaskConstMeta(
+        debugName: "prepare_picked_copy",
+        argNames: ["pickedDir"],
+      );
+
+  @override
+  Future<int> crateApiPickedRecoverPickedCopies({required String pickedDir}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(pickedDir, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 12, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_32,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiPickedRecoverPickedCopiesConstMeta,
+      argValues: [pickedDir],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiPickedRecoverPickedCopiesConstMeta =>
+      const TaskConstMeta(
+        debugName: "recover_picked_copies",
+        argNames: ["pickedDir"],
       );
 
   @override
@@ -325,7 +500,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 7, port: port_);
+            funcId: 13, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_rendered_pdf,
@@ -373,7 +548,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 8, port: port_);
+            funcId: 14, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -410,7 +585,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 9, port: port_);
+            funcId: 15, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -441,7 +616,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(id, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 16)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -565,6 +740,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       get rust_arc_decrement_strong_count_CancelHandle => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle;
 
+  RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_PickedCopy => wire
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_PickedCopy => wire
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -580,11 +763,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PickedCopy
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  PickedCopy
+      dco_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   CancelHandle
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return CancelHandleImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  PickedCopy
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -623,6 +830,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return CancelHandleImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  PickedCopy
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -905,11 +1120,38 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PickedCopy
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  PickedCopy
+      sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
   CancelHandle
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return CancelHandleImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  PickedCopy
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
   }
 
@@ -926,6 +1168,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return CancelHandleImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  PickedCopy
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return PickedCopyImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
   }
 
@@ -1240,12 +1491,39 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          PickedCopy self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as PickedCopyImpl).frbInternalSseEncode(move: true), serializer);
+  }
+
+  @protected
+  void
+      sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          PickedCopy self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as PickedCopyImpl).frbInternalSseEncode(move: false), serializer);
+  }
+
+  @protected
+  void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
           CancelHandle self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
         (self as CancelHandleImpl).frbInternalSseEncode(move: false),
         serializer);
+  }
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          PickedCopy self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as PickedCopyImpl).frbInternalSseEncode(move: false), serializer);
   }
 
   @protected
@@ -1301,6 +1579,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_usize(
         (self as CancelHandleImpl).frbInternalSseEncode(move: null),
         serializer);
+  }
+
+  @protected
+  void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          PickedCopy self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as PickedCopyImpl).frbInternalSseEncode(move: null), serializer);
   }
 
   @protected
@@ -1573,6 +1860,62 @@ class CancelHandleImpl extends RustOpaque implements CancelHandle {
   /// Returns whether [`cancel`](Self::cancel) has been called.
   bool isCancelled() =>
       RustLib.instance.api.crateApiProbeCancelHandleIsCancelled(
+        that: this,
+      );
+}
+
+@sealed
+class PickedCopyImpl extends RustOpaque implements PickedCopy {
+  // Not to be used by end users
+  PickedCopyImpl.frbInternalDcoDecode(List<dynamic> wire)
+      : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  PickedCopyImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+      : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_PickedCopy,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_PickedCopy,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_PickedCopyPtr,
+  );
+
+  /// Removes the copy and its workspace. Idempotent; dropping the handle
+  /// does the same.
+  ///
+  /// # Errors
+  ///
+  /// - [`BridgeErrorKind::InvalidInput`] if the workspace exists but cannot
+  ///   be removed; removal is retried on drop and at the next recovery.
+  void close() => RustLib.instance.api.crateApiPickedPickedCopyClose(
+        that: this,
+      );
+
+  /// The empty file the platform writes the picked file's bytes to.
+  String destination() =>
+      RustLib.instance.api.crateApiPickedPickedCopyDestination(
+        that: this,
+      );
+
+  /// The most bytes the copy may hold: the job input limit. The platform
+  /// stops copying past it; [`verify`](Self::verify) checks it regardless.
+  BigInt maxBytes() => RustLib.instance.api.crateApiPickedPickedCopyMaxBytes(
+        that: this,
+      );
+
+  /// Checks the platform's copy and returns its size.
+  ///
+  /// # Errors
+  ///
+  /// - [`BridgeErrorKind::Unreadable`] if the destination is gone or no
+  ///   longer a regular file.
+  /// - [`BridgeErrorKind::Refused`] if it holds more than
+  ///   [`max_bytes`](Self::max_bytes).
+  Future<BigInt> verify() =>
+      RustLib.instance.api.crateApiPickedPickedCopyVerify(
         that: this,
       );
 }

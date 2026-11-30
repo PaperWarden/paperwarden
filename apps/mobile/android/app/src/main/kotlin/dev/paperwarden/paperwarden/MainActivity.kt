@@ -1,5 +1,6 @@
 package dev.paperwarden.paperwarden
 
+import android.content.Intent
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
@@ -12,6 +13,7 @@ class MainActivity : FlutterActivity() {
     // One job at a time: each gets its own service process (#59, #80).
     private val renders = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    private val picker = PdfPicker(this)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -29,9 +31,18 @@ class MainActivity : FlutterActivity() {
                     main.post { result.success(answer) }
                 }
             }
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/picker")
+            .setMethodCallHandler(picker::handle)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!picker.onActivityResult(requestCode, resultCode, data)) {
+            super.onActivityResult(requestCode, resultCode, data)
+        }
     }
 
     override fun onDestroy() {
+        picker.close()
         renders.shutdown()
         super.onDestroy()
     }

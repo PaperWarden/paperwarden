@@ -3,6 +3,7 @@
 //! narrow (`ARCHITECTURE.md`: "Narrow, generated Flutter-to-Rust contract").
 
 pub mod document;
+pub mod picked;
 pub mod probe;
 pub mod render;
 pub mod transform;
