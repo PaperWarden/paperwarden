@@ -28,6 +28,8 @@ paperwarden-pdf = { path = "../pdf" }
 # encodes transforms for it.
 paperwarden-qpdf = { path = "../qpdf" }
 paperwarden-service = { path = "../service" }
+# Settings and their manual backup (#64, ADR-0006).
+paperwarden-store = { path = "../store" }
 # Waits for the Dart callback that runs the render service.
 futures-executor = { version = "0.3.34", default-features = false, features = ["std"] }
 

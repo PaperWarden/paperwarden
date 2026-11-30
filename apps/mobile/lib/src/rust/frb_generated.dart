@@ -7,6 +7,7 @@ import 'api/document.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
 import 'api/render.dart';
+import 'api/settings.dart';
 import 'api/transform.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -72,7 +73,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -948983662;
+  int get rustContentHash => 1047362262;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -98,6 +99,26 @@ abstract class RustLibApi extends BaseApi {
 
   Future<BigInt> crateApiPickedPickedCopyVerify({required PickedCopy that});
 
+  Future<int> crateApiSettingsSettingsStoreApplyBackup(
+      {required SettingsStore that});
+
+  Future<Uint8List> crateApiSettingsSettingsStoreExportBackup(
+      {required SettingsStore that});
+
+  Future<BackupPreview> crateApiSettingsSettingsStorePreviewBackup(
+      {required SettingsStore that, required List<int> bytes});
+
+  void crateApiSettingsSettingsStoreRemoveValue(
+      {required SettingsStore that, required String key});
+
+  void crateApiSettingsSettingsStoreSetValue(
+      {required SettingsStore that,
+      required String key,
+      required String value});
+
+  String? crateApiSettingsSettingsStoreValue(
+      {required SettingsStore that, required String key});
+
   Future<DocumentCheck> crateApiDocumentCheckPdf(
       {required String path, required CancelHandle cancel});
 
@@ -109,6 +130,8 @@ abstract class RustLibApi extends BaseApi {
       required String destination,
       required CancelHandle cancel,
       required FutureOr<EngineOutcome> Function(MergeRequest) engine});
+
+  Future<SettingsStore> crateApiSettingsOpenSettings({required String path});
 
   Future<PickedCopy> crateApiPickedPreparePickedCopy(
       {required String pickedDir});
@@ -157,6 +180,15 @@ abstract class RustLibApi extends BaseApi {
       get rust_arc_decrement_strong_count_PickedCopy;
 
   CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_PickedCopyPtr;
+
+  RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_SettingsStore;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_SettingsStore;
+
+  CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_SettingsStorePtr;
 }
 
 class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
@@ -343,6 +375,172 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<int> crateApiSettingsSettingsStoreApplyBackup(
+      {required SettingsStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 8, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_u_32,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreApplyBackupConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreApplyBackupConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_apply_backup",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<Uint8List> crateApiSettingsSettingsStoreExportBackup(
+      {required SettingsStore that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 9, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_prim_u_8_strict,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreExportBackupConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreExportBackupConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_export_backup",
+        argNames: ["that"],
+      );
+
+  @override
+  Future<BackupPreview> crateApiSettingsSettingsStorePreviewBackup(
+      {required SettingsStore that, required List<int> bytes}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        sse_encode_list_prim_u_8_loose(bytes, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 10, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_backup_preview,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStorePreviewBackupConstMeta,
+      argValues: [that, bytes],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStorePreviewBackupConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_preview_backup",
+        argNames: ["that", "bytes"],
+      );
+
+  @override
+  void crateApiSettingsSettingsStoreRemoveValue(
+      {required SettingsStore that, required String key}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        sse_encode_String(key, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreRemoveValueConstMeta,
+      argValues: [that, key],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreRemoveValueConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_remove_value",
+        argNames: ["that", "key"],
+      );
+
+  @override
+  void crateApiSettingsSettingsStoreSetValue(
+      {required SettingsStore that,
+      required String key,
+      required String value}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        sse_encode_String(key, serializer);
+        sse_encode_String(value, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_unit,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreSetValueConstMeta,
+      argValues: [that, key, value],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreSetValueConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_set_value",
+        argNames: ["that", "key", "value"],
+      );
+
+  @override
+  String? crateApiSettingsSettingsStoreValue(
+      {required SettingsStore that, required String key}) {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+            that, serializer);
+        sse_encode_String(key, serializer);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 13)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_String,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsSettingsStoreValueConstMeta,
+      argValues: [that, key],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsSettingsStoreValueConstMeta =>
+      const TaskConstMeta(
+        debugName: "SettingsStore_value",
+        argNames: ["that", "key"],
+      );
+
+  @override
   Future<DocumentCheck> crateApiDocumentCheckPdf(
       {required String path, required CancelHandle cancel}) {
     return handler.executeNormal(NormalTask(
@@ -352,7 +550,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 8, port: port_);
+            funcId: 14, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_document_check,
@@ -374,7 +572,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 15)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -409,7 +607,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 10, port: port_);
+            funcId: 16, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -427,6 +625,32 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<SettingsStore> crateApiSettingsOpenSettings({required String path}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(path, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 17, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData:
+            sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiSettingsOpenSettingsConstMeta,
+      argValues: [path],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiSettingsOpenSettingsConstMeta =>
+      const TaskConstMeta(
+        debugName: "open_settings",
+        argNames: ["path"],
+      );
+
+  @override
   Future<PickedCopy> crateApiPickedPreparePickedCopy(
       {required String pickedDir}) {
     return handler.executeNormal(NormalTask(
@@ -434,7 +658,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 11, port: port_);
+            funcId: 18, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -460,7 +684,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(jobsDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 12, port: port_);
+            funcId: 19, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -484,7 +708,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 13, port: port_);
+            funcId: 20, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -526,7 +750,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 14, port: port_);
+            funcId: 21, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_rendered_pdf,
@@ -574,7 +798,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 15, port: port_);
+            funcId: 22, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -611,7 +835,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 16, port: port_);
+            funcId: 23, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -642,7 +866,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(id, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 17)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 24)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -774,6 +998,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       get rust_arc_decrement_strong_count_PickedCopy => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy;
 
+  RustArcIncrementStrongCountFnType
+      get rust_arc_increment_strong_count_SettingsStore => wire
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore;
+
+  RustArcDecrementStrongCountFnType
+      get rust_arc_decrement_strong_count_SettingsStore => wire
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -794,6 +1026,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PickedCopyImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  SettingsStore
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SettingsStoreImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -818,6 +1058,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PickedCopyImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
+  SettingsStore
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SettingsStoreImpl.frbInternalDcoDecode(raw as List<dynamic>);
   }
 
   @protected
@@ -867,15 +1115,67 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SettingsStore
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return SettingsStoreImpl.frbInternalDcoDecode(raw as List<dynamic>);
+  }
+
+  @protected
   String dco_decode_String(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as String;
   }
 
   @protected
+  BackupChange dco_decode_backup_change(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    return BackupChange(
+      kind: dco_decode_backup_change_kind(arr[0]),
+      name: dco_decode_String(arr[1]),
+      from: dco_decode_opt_String(arr[2]),
+      to: dco_decode_opt_String(arr[3]),
+    );
+  }
+
+  @protected
+  BackupChangeKind dco_decode_backup_change_kind(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BackupChangeKind.values[raw as int];
+  }
+
+  @protected
+  BackupPreview dco_decode_backup_preview(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return BackupPreview(
+      refusal: dco_decode_opt_box_autoadd_backup_refusal(arr[0]),
+      changes: dco_decode_list_backup_change(arr[1]),
+    );
+  }
+
+  @protected
+  BackupRefusal dco_decode_backup_refusal(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return BackupRefusal.values[raw as int];
+  }
+
+  @protected
   bool dco_decode_bool(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as bool;
+  }
+
+  @protected
+  BackupRefusal dco_decode_box_autoadd_backup_refusal(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_backup_refusal(raw);
   }
 
   @protected
@@ -988,9 +1288,21 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<BackupChange> dco_decode_list_backup_change(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_backup_change).toList();
+  }
+
+  @protected
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_document_notice).toList();
+  }
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as List<int>;
   }
 
   @protected
@@ -1014,6 +1326,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       timeLimitMs: dco_decode_u_64(arr[5]),
       memoryBudgetBytes: dco_decode_u_64(arr[6]),
     );
+  }
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_String(raw);
+  }
+
+  @protected
+  BackupRefusal? dco_decode_opt_box_autoadd_backup_refusal(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_backup_refusal(raw);
   }
 
   @protected
@@ -1155,6 +1479,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SettingsStore
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return SettingsStoreImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
   PickedCopy
       sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
           SseDeserializer deserializer) {
@@ -1178,6 +1511,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return PickedCopyImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
+  SettingsStore
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return SettingsStoreImpl.frbInternalSseDecode(
         sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
   }
 
@@ -1207,6 +1549,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  SettingsStore
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return SettingsStoreImpl.frbInternalSseDecode(
+        sse_decode_usize(deserializer), sse_decode_i_32(deserializer));
+  }
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final inner = sse_decode_list_prim_u_8_strict(deserializer);
@@ -1214,9 +1565,49 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  BackupChange sse_decode_backup_change(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_kind = sse_decode_backup_change_kind(deserializer);
+    final var_name = sse_decode_String(deserializer);
+    final var_from = sse_decode_opt_String(deserializer);
+    final var_to = sse_decode_opt_String(deserializer);
+    return BackupChange(
+        kind: var_kind, name: var_name, from: var_from, to: var_to);
+  }
+
+  @protected
+  BackupChangeKind sse_decode_backup_change_kind(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final inner = sse_decode_i_32(deserializer);
+    return BackupChangeKind.values[inner];
+  }
+
+  @protected
+  BackupPreview sse_decode_backup_preview(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_refusal = sse_decode_opt_box_autoadd_backup_refusal(deserializer);
+    final var_changes = sse_decode_list_backup_change(deserializer);
+    return BackupPreview(refusal: var_refusal, changes: var_changes);
+  }
+
+  @protected
+  BackupRefusal sse_decode_backup_refusal(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final inner = sse_decode_i_32(deserializer);
+    return BackupRefusal.values[inner];
+  }
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint8() != 0;
+  }
+
+  @protected
+  BackupRefusal sse_decode_box_autoadd_backup_refusal(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_backup_refusal(deserializer));
   }
 
   @protected
@@ -1333,6 +1724,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<BackupChange> sse_decode_list_backup_change(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    final len_ = sse_decode_i_32(deserializer);
+    final ans_ = <BackupChange>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_backup_change(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<DocumentNotice> sse_decode_list_document_notice(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1343,6 +1747,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ans_.add(sse_decode_document_notice(deserializer));
     }
     return ans_;
+  }
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint8List(len_);
   }
 
   @protected
@@ -1370,6 +1781,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         maxOutputBytes: var_maxOutputBytes,
         timeLimitMs: var_timeLimitMs,
         memoryBudgetBytes: var_memoryBudgetBytes);
+  }
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_String(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  BackupRefusal? sse_decode_opt_box_autoadd_backup_refusal(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_backup_refusal(deserializer));
+    } else {
+      return null;
+    }
   }
 
   @protected
@@ -1526,6 +1960,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
 
   @protected
   void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SettingsStore self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as SettingsStoreImpl).frbInternalSseEncode(move: true),
+        serializer);
+  }
+
+  @protected
+  void
       sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
           PickedCopy self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1550,6 +1994,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_usize(
         (self as PickedCopyImpl).frbInternalSseEncode(move: false), serializer);
+  }
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SettingsStore self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as SettingsStoreImpl).frbInternalSseEncode(move: false),
+        serializer);
   }
 
   @protected
@@ -1617,15 +2071,61 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SettingsStore self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_usize(
+        (self as SettingsStoreImpl).frbInternalSseEncode(move: null),
+        serializer);
+  }
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_list_prim_u_8_strict(utf8.encoder.convert(self), serializer);
   }
 
   @protected
+  void sse_encode_backup_change(BackupChange self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_backup_change_kind(self.kind, serializer);
+    sse_encode_String(self.name, serializer);
+    sse_encode_opt_String(self.from, serializer);
+    sse_encode_opt_String(self.to, serializer);
+  }
+
+  @protected
+  void sse_encode_backup_change_kind(
+      BackupChangeKind self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_backup_preview(BackupPreview self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_backup_refusal(self.refusal, serializer);
+    sse_encode_list_backup_change(self.changes, serializer);
+  }
+
+  @protected
+  void sse_encode_backup_refusal(BackupRefusal self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     serializer.buffer.putUint8(self ? 1 : 0);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_backup_refusal(
+      BackupRefusal self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_backup_refusal(self, serializer);
   }
 
   @protected
@@ -1725,6 +2225,16 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_backup_change(
+      List<BackupChange> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_backup_change(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_document_notice(
       List<DocumentNotice> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1732,6 +2242,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     for (final item in self) {
       sse_encode_document_notice(item, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(
+      List<int> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer
+        .putUint8List(self is Uint8List ? self : Uint8List.fromList(self));
   }
 
   @protected
@@ -1752,6 +2271,27 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.maxOutputBytes, serializer);
     sse_encode_u_64(self.timeLimitMs, serializer);
     sse_encode_u_64(self.memoryBudgetBytes, serializer);
+  }
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_String(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_backup_refusal(
+      BackupRefusal? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_backup_refusal(self, serializer);
+    }
   }
 
   @protected
@@ -1944,4 +2484,89 @@ class PickedCopyImpl extends RustOpaque implements PickedCopy {
       RustLib.instance.api.crateApiPickedPickedCopyVerify(
         that: this,
       );
+}
+
+@sealed
+class SettingsStoreImpl extends RustOpaque implements SettingsStore {
+  // Not to be used by end users
+  SettingsStoreImpl.frbInternalDcoDecode(List<dynamic> wire)
+      : super.frbInternalDcoDecode(wire, _kStaticData);
+
+  // Not to be used by end users
+  SettingsStoreImpl.frbInternalSseDecode(BigInt ptr, int externalSizeOnNative)
+      : super.frbInternalSseDecode(ptr, externalSizeOnNative, _kStaticData);
+
+  static final _kStaticData = RustArcStaticData(
+    rustArcIncrementStrongCount:
+        RustLib.instance.api.rust_arc_increment_strong_count_SettingsStore,
+    rustArcDecrementStrongCount:
+        RustLib.instance.api.rust_arc_decrement_strong_count_SettingsStore,
+    rustArcDecrementStrongCountPtr:
+        RustLib.instance.api.rust_arc_decrement_strong_count_SettingsStorePtr,
+  );
+
+  /// Writes the backup last checked by
+  /// [`preview_backup`](Self::preview_backup), in one transaction, and
+  /// returns how many entries changed.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] if nothing was previewed, or
+  /// [`BridgeErrorKind::Unreadable`] for a database error (nothing is then
+  /// written).
+  Future<int> applyBackup() =>
+      RustLib.instance.api.crateApiSettingsSettingsStoreApplyBackup(
+        that: this,
+      );
+
+  /// The backup file of settings and saved workflows: never job history,
+  /// the search index or document content.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Unreadable`] for a database error.
+  Future<Uint8List> exportBackup() =>
+      RustLib.instance.api.crateApiSettingsSettingsStoreExportBackup(
+        that: this,
+      );
+
+  /// Checks a backup file and lists what importing it would change.
+  /// Nothing is written; a later [`apply_backup`](Self::apply_backup)
+  /// writes exactly this backup.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Unreadable`] for a database error. A file that is
+  /// not an acceptable backup is not an error: it comes back as a
+  /// [`BackupPreview`] with a refusal.
+  Future<BackupPreview> previewBackup({required List<int> bytes}) =>
+      RustLib.instance.api
+          .crateApiSettingsSettingsStorePreviewBackup(that: this, bytes: bytes);
+
+  /// Removes a setting, so its default applies again.
+  ///
+  /// # Errors
+  ///
+  /// As [`set_value`](Self::set_value).
+  void removeValue({required String key}) => RustLib.instance.api
+      .crateApiSettingsSettingsStoreRemoveValue(that: this, key: key);
+
+  /// Stores a setting.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] for a malformed key or an oversized
+  /// value, or [`BridgeErrorKind::Unreadable`] for a database error.
+  void setValue({required String key, required String value}) =>
+      RustLib.instance.api.crateApiSettingsSettingsStoreSetValue(
+          that: this, key: key, value: value);
+
+  /// A setting's value, or `None` if it was never set.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] for a malformed key, or
+  /// [`BridgeErrorKind::Unreadable`] for a database error.
+  String? value({required String key}) => RustLib.instance.api
+      .crateApiSettingsSettingsStoreValue(that: this, key: key);
 }

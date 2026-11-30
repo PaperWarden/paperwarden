@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_info.dart';
+import '../settings/backup_flow.dart';
 import '../theme/palette.dart';
 import '../theme/theme_mode_provider.dart';
 import '../theme/tokens.dart';
@@ -12,9 +13,9 @@ import 'privacy_policy_screen.dart';
 
 /// Settings tab.
 ///
-/// Only the theme, version and privacy policy work today. App Lock, export
-/// and storage settings are "Coming soon" until those features exist; Clear
-/// cache will call the core's workspace recovery once the bridge (#12) lands.
+/// The theme (kept in the settings database), the settings backup (#64),
+/// version and privacy policy work today. App Lock, export format and
+/// storage settings are "Coming soon" until those features exist.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -45,6 +46,19 @@ class SettingsScreen extends ConsumerWidget {
             title: 'Theme',
             value: themeMode.label,
             onTap: () => _chooseTheme(context, ref, themeMode),
+          ),
+        ]),
+        const SectionHeading('Backup'),
+        GroupedList(children: [
+          ListRow(
+            title: exportTitle,
+            subtitle: exportSubtitle,
+            onTap: () => exportSettings(context, ref),
+          ),
+          ListRow(
+            title: importTitle,
+            subtitle: importSubtitle,
+            onTap: () => importSettings(context, ref),
           ),
         ]),
         const SectionHeading('Export'),

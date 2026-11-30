@@ -14,6 +14,7 @@ class MainActivity : FlutterActivity() {
     private val renders = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
     private val picker = PdfPicker(this)
+    private val backup = BackupFiles(this)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -33,16 +34,21 @@ class MainActivity : FlutterActivity() {
             }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/picker")
             .setMethodCallHandler(picker::handle)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/backup")
+            .setMethodCallHandler(backup::handle)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (!picker.onActivityResult(requestCode, resultCode, data)) {
+        if (!picker.onActivityResult(requestCode, resultCode, data) &&
+            !backup.onActivityResult(requestCode, resultCode, data)
+        ) {
             super.onActivityResult(requestCode, resultCode, data)
         }
     }
 
     override fun onDestroy() {
         picker.close()
+        backup.close()
         renders.shutdown()
         super.onDestroy()
     }

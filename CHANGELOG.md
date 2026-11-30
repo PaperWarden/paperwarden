@@ -111,6 +111,13 @@ All notable changes will be documented here after the first release baseline.
   anything is written, and `apply_backup` stores it in one transaction. It
   never deletes, and never runs anything. A new fuzz target, `backup_parse`,
   checks that any accepted file survives a round trip unchanged.
+- The app keeps its settings in the local database (#64): the theme now
+  survives restarts. Settings → Backup can export settings and saved
+  workflows to a file the user picks (the Storage Access Framework on
+  Android, Files on iOS) and import one. Import shows what would change and
+  writes nothing until the user confirms. The database is in app-private
+  storage that is excluded from backups (`noBackupFilesDir`, or Application
+  Support marked as excluded on iOS).
 - Added the iOS privacy manifest (`PrivacyInfo.xcprivacy`): no tracking, no
   collected data, and the file-timestamp reason PDFium and the core need. CI
   checks that the built app carries it and that it declares every

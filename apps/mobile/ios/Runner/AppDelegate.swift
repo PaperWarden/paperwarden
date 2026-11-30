@@ -16,6 +16,9 @@ import UniformTypeIdentifiers
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PdfPicker") {
       PdfPicker.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BackupFiles") {
+      BackupFiles.register(with: registrar)
+    }
   }
 }
 
@@ -148,6 +151,177 @@ final class PdfPicker: NSObject, UIDocumentPickerDelegate {
       return "unreadable"
     }
     return "picked"
+  }
+
+  private static func topViewController() -> UIViewController? {
+    let window = UIApplication.shared.connectedScenes
+      .compactMap { $0 as? UIWindowScene }
+      .flatMap { $0.windows }
+      .first { $0.isKeyWindow }
+    var top = window?.rootViewController
+    while let presented = top?.presentedViewController { top = presented }
+    return top
+  }
+}
+
+/// The settings database's location and the settings backup file (#64).
+///
+/// - `databaseDir`: Application Support/PaperWarden, excluded from backups
+///   (ADR-0006).
+/// - `save`: the bytes the core exported, written to a temporary file and
+///   exported with the Files picker to where the user chooses.
+/// - `open`: a file the user picks, read in place, at most `maxBytes`, for
+///   the core to check. Nothing here reads the content.
+final class BackupFiles: NSObject, UIDocumentPickerDelegate {
+  private enum Kind { case save, open }
+  private struct Pending {
+    let kind: Kind
+    let result: FlutterResult
+    let maxBytes: Int
+    let temporary: URL?
+  }
+
+  private var pending: Pending?
+  private let io = DispatchQueue(label: "dev.paperwarden.backup")
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: "dev.paperwarden/backup", binaryMessenger: registrar.messenger())
+    let files = BackupFiles()
+    channel.setMethodCallHandler { call, result in files.handle(call, result: result) }
+  }
+
+  private func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    switch call.method {
+    case "databaseDir": result(Self.databaseDir()?.path)
+    case "save": save(call, result: result)
+    case "open": open(call, result: result)
+    default: result(FlutterMethodNotImplemented)
+    }
+  }
+
+  private static func databaseDir() -> URL? {
+    guard
+      var dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)
+        .first?.appendingPathComponent("PaperWarden", isDirectory: true)
+    else { return nil }
+    do {
+      try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      try dir.setResourceValues(values)
+    } catch {
+      return nil
+    }
+    return dir
+  }
+
+  private func save(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard pending == nil else {
+      result(FlutterError(code: "busy", message: "a file dialog is already open", details: nil))
+      return
+    }
+    guard let arguments = call.arguments as? [String: Any],
+      let bytes = arguments["bytes"] as? FlutterStandardTypedData
+    else {
+      result(FlutterError(code: "invalid", message: "no bytes", details: nil))
+      return
+    }
+    let name = (arguments["name"] as? String) ?? "PaperWarden settings.json"
+    let temporary = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString, isDirectory: true)
+    let file = temporary.appendingPathComponent((name as NSString).lastPathComponent)
+    do {
+      try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
+      try bytes.data.write(to: file, options: .completeFileProtection)
+    } catch {
+      result("failed")
+      return
+    }
+    let controller = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
+    present(controller, Pending(kind: .save, result: result, maxBytes: 0, temporary: temporary))
+  }
+
+  private func open(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    guard pending == nil else {
+      result(FlutterError(code: "busy", message: "a file dialog is already open", details: nil))
+      return
+    }
+    guard let arguments = call.arguments as? [String: Any],
+      let maxBytes = (arguments["maxBytes"] as? NSNumber)?.intValue, maxBytes > 0
+    else {
+      result(FlutterError(code: "invalid", message: "no limit", details: nil))
+      return
+    }
+    // Any file: the core decides what it is.
+    let controller = UIDocumentPickerViewController(forOpeningContentTypes: [.item], asCopy: false)
+    present(controller, Pending(kind: .open, result: result, maxBytes: maxBytes, temporary: nil))
+  }
+
+  private func present(_ controller: UIDocumentPickerViewController, _ request: Pending) {
+    guard let presenter = Self.topViewController() else {
+      finish(request, cancelled: true)
+      return
+    }
+    controller.allowsMultipleSelection = false
+    controller.delegate = self
+    pending = request
+    presenter.present(controller, animated: true)
+  }
+
+  func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+    guard let request = pending else { return }
+    pending = nil
+    guard request.kind == .open, let url = urls.first else {
+      finish(request, cancelled: urls.isEmpty)
+      return
+    }
+    io.async {
+      let answer = Self.read(url, maxBytes: request.maxBytes)
+      DispatchQueue.main.async { request.result(answer) }
+    }
+  }
+
+  func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+    guard let request = pending else { return }
+    pending = nil
+    finish(request, cancelled: true)
+  }
+
+  private func finish(_ request: Pending, cancelled: Bool) {
+    if let temporary = request.temporary {
+      try? FileManager.default.removeItem(at: temporary)
+    }
+    switch request.kind {
+    case .save: request.result(cancelled ? "cancelled" : "saved")
+    case .open: request.result(["result": "cancelled"])
+    }
+  }
+
+  private static func read(_ url: URL, maxBytes: Int) -> [String: Any] {
+    let scoped = url.startAccessingSecurityScopedResource()
+    defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+    var answer: [String: Any] = ["result": "unreadable"]
+    var coordination: NSError?
+    NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordination) {
+      readable in
+      guard let input = try? FileHandle(forReadingFrom: readable) else { return }
+      defer { try? input.close() }
+      var data = Data()
+      do {
+        while let chunk = try input.read(upToCount: 64 * 1024), !chunk.isEmpty {
+          data.append(chunk)
+          if data.count > maxBytes {
+            answer = ["result": "tooLarge"]
+            return
+          }
+        }
+      } catch {
+        return
+      }
+      answer = ["result": "picked", "bytes": FlutterStandardTypedData(bytes: data)]
+    }
+    return answer
   }
 
   private static func topViewController() -> UIViewController? {

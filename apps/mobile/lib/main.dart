@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'app.dart';
 import 'documents/document_picker.dart';
 import 'documents/viewer_backend.dart';
+import 'settings/settings_backend.dart';
 import 'src/rust/frb_generated.dart';
 
 Future<void> main() async {
@@ -13,9 +14,12 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   // What a crash left behind: private copies of picked files (#89), job
   // workspaces and rendered pages (#90). Done before anything can be opened.
-  await Future.wait([
-    DocumentPicker().recover(),
-    CoreViewerBackend().recover(),
-  ]);
-  runApp(const ProviderScope(child: PaperWardenApp()));
+  final (settings, _) = await (
+    openSettingsBackend(),
+    Future.wait([DocumentPicker().recover(), CoreViewerBackend().recover()]),
+  ).wait;
+  runApp(ProviderScope(
+    overrides: [settingsProvider.overrideWithValue(settings)],
+    child: const PaperWardenApp(),
+  ));
 }

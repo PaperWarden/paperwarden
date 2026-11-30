@@ -7,6 +7,7 @@ import 'api/document.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
 import 'api/render.dart';
+import 'api/settings.dart';
 import 'api/transform.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -29,6 +30,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   CrossPlatformFinalizerArg get rust_arc_decrement_strong_count_PickedCopyPtr =>
       wire._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopyPtr;
 
+  CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_SettingsStorePtr => wire
+          ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStorePtr;
+
   @protected
   AnyhowException dco_decode_AnyhowException(dynamic raw);
 
@@ -40,6 +45,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PickedCopy
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          dynamic raw);
+
+  @protected
+  SettingsStore
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
           dynamic raw);
 
   @protected
@@ -55,6 +65,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PickedCopy
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          dynamic raw);
+
+  @protected
+  SettingsStore
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
           dynamic raw);
 
   @protected
@@ -86,10 +101,30 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           dynamic raw);
 
   @protected
+  SettingsStore
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          dynamic raw);
+
+  @protected
   String dco_decode_String(dynamic raw);
 
   @protected
+  BackupChange dco_decode_backup_change(dynamic raw);
+
+  @protected
+  BackupChangeKind dco_decode_backup_change_kind(dynamic raw);
+
+  @protected
+  BackupPreview dco_decode_backup_preview(dynamic raw);
+
+  @protected
+  BackupRefusal dco_decode_backup_refusal(dynamic raw);
+
+  @protected
   bool dco_decode_bool(dynamic raw);
+
+  @protected
+  BackupRefusal dco_decode_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
   PdfTransform dco_decode_box_autoadd_pdf_transform(dynamic raw);
@@ -131,13 +166,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
+  List<BackupChange> dco_decode_list_backup_change(dynamic raw);
+
+  @protected
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
+
+  @protected
+  List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
   MergeRequest dco_decode_merge_request(dynamic raw);
+
+  @protected
+  String? dco_decode_opt_String(dynamic raw);
+
+  @protected
+  BackupRefusal? dco_decode_opt_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
   RefusalReason? dco_decode_opt_box_autoadd_refusal_reason(dynamic raw);
@@ -192,6 +239,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  SettingsStore
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SseDeserializer deserializer);
+
+  @protected
   PickedCopy
       sse_decode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
           SseDeserializer deserializer);
@@ -204,6 +256,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   PickedCopy
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
+          SseDeserializer deserializer);
+
+  @protected
+  SettingsStore
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
           SseDeserializer deserializer);
 
   @protected
@@ -220,10 +277,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  SettingsStore
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SseDeserializer deserializer);
+
+  @protected
   String sse_decode_String(SseDeserializer deserializer);
 
   @protected
+  BackupChange sse_decode_backup_change(SseDeserializer deserializer);
+
+  @protected
+  BackupChangeKind sse_decode_backup_change_kind(SseDeserializer deserializer);
+
+  @protected
+  BackupPreview sse_decode_backup_preview(SseDeserializer deserializer);
+
+  @protected
+  BackupRefusal sse_decode_backup_refusal(SseDeserializer deserializer);
+
+  @protected
   bool sse_decode_bool(SseDeserializer deserializer);
+
+  @protected
+  BackupRefusal sse_decode_box_autoadd_backup_refusal(
+      SseDeserializer deserializer);
 
   @protected
   PdfTransform sse_decode_box_autoadd_pdf_transform(
@@ -267,14 +345,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
+  List<BackupChange> sse_decode_list_backup_change(
+      SseDeserializer deserializer);
+
+  @protected
   List<DocumentNotice> sse_decode_list_document_notice(
       SseDeserializer deserializer);
+
+  @protected
+  List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
   MergeRequest sse_decode_merge_request(SseDeserializer deserializer);
+
+  @protected
+  String? sse_decode_opt_String(SseDeserializer deserializer);
+
+  @protected
+  BackupRefusal? sse_decode_opt_box_autoadd_backup_refusal(
+      SseDeserializer deserializer);
 
   @protected
   RefusalReason? sse_decode_opt_box_autoadd_refusal_reason(
@@ -332,6 +424,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SettingsStore self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_RefMut_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
           PickedCopy self, SseSerializer serializer);
 
@@ -344,6 +441,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy(
           PickedCopy self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SettingsStore self, SseSerializer serializer);
 
   @protected
   void
@@ -377,10 +479,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
           PickedCopy self, SseSerializer serializer);
 
   @protected
+  void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+          SettingsStore self, SseSerializer serializer);
+
+  @protected
   void sse_encode_String(String self, SseSerializer serializer);
 
   @protected
+  void sse_encode_backup_change(BackupChange self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_backup_change_kind(
+      BackupChangeKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_backup_preview(BackupPreview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_backup_refusal(BackupRefusal self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bool(bool self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_backup_refusal(
+      BackupRefusal self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_pdf_transform(
@@ -426,8 +550,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_backup_change(
+      List<BackupChange> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_document_notice(
       List<DocumentNotice> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_prim_u_8_strict(
@@ -435,6 +566,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_merge_request(MergeRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_String(String? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_backup_refusal(
+      BackupRefusal? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_refusal_reason(
@@ -556,5 +694,37 @@ class RustLibWire implements BaseWire {
           'frbgen_paperwarden_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy');
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopy =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerPickedCopyPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStorePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_paperwarden_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore');
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStorePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStorePtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_paperwarden_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore');
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStore =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerSettingsStorePtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 }
