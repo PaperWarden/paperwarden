@@ -1,0 +1,143 @@
+package dev.paperwarden.paperwarden
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.provider.OpenableColumns
+import io.flutter.plugin.common.MethodCall
+import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.InputStream
+import java.util.concurrent.Executors
+
+/**
+ * Shows the Storage Access Framework picker and copies the picked file into
+ * app-private storage (#89).
+ *
+ * The Rust core prepares the destination, an empty file in a fresh workspace
+ * under [pickedDir], and checks the copy afterwards. This only moves bytes:
+ * it reads the picked file once, through the read-only grant the picker
+ * gives, stops past `maxBytes`, and never writes the original, keeps a
+ * persistent grant, or looks at the content. No permission is needed.
+ */
+class PdfPicker(private val activity: Activity) {
+    private class Pending(val destination: File, val maxBytes: Long, val result: MethodChannel.Result)
+
+    private var pending: Pending? = null
+    private val copies = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+
+    /** App-private, excluded from backups, and used for nothing else. */
+    private val pickedDir: File get() = File(activity.noBackupFilesDir, "picked")
+
+    fun handle(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "pickedDir" -> result.success(pickedDir.absolutePath)
+            "pickPdf" -> pick(call, result)
+            else -> result.notImplemented()
+        }
+    }
+
+    private fun pick(call: MethodCall, result: MethodChannel.Result) {
+        if (pending != null) return result.error("busy", "the picker is already open", null)
+        val destination = call.argument<String>("destination")?.let(::File)
+        val maxBytes = (call.argument<Any>("maxBytes") as? Number)?.toLong()
+        if (destination == null || maxBytes == null || maxBytes <= 0 || !isPrepared(destination)) {
+            return result.error("invalid", "not a prepared destination", null)
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            // A hint for the picker only; the core checks what the file is.
+            .setType("application/pdf")
+        pending = Pending(destination, maxBytes, result)
+        try {
+            activity.startActivityForResult(intent, REQUEST)
+        } catch (error: ActivityNotFoundException) {
+            pending = null
+            result.error("unavailable", "no document picker", null)
+        }
+    }
+
+    /** The destination is an existing, empty file inside [pickedDir]. */
+    private fun isPrepared(destination: File): Boolean {
+        val root = pickedDir.canonicalFile
+        val file = destination.canonicalFile
+        return file.path.startsWith(root.path + File.separator) && file.isFile && file.length() == 0L
+    }
+
+    /** From [MainActivity.onActivityResult]; true if the result was the picker's. */
+    fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode != REQUEST) return false
+        val request = pending ?: return true
+        pending = null
+        val uri = data?.data
+        if (resultCode != Activity.RESULT_OK || uri == null) {
+            request.result.success(mapOf("result" to "cancelled"))
+            return true
+        }
+        copies.execute {
+            val answer = copy(uri, request)
+            main.post { request.result.success(answer) }
+        }
+        return true
+    }
+
+    /** The activity is going away: an open picker counts as cancelled. */
+    fun close() {
+        pending?.result?.success(mapOf("result" to "cancelled"))
+        pending = null
+        copies.shutdown()
+    }
+
+    private fun copy(uri: Uri, request: Pending): Map<String, Any?> {
+        val outcome = try {
+            activity.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(request.destination).use { output ->
+                    copyBounded(input, output, request.maxBytes)
+                }
+            } ?: UNREADABLE
+        } catch (error: IOException) {
+            UNREADABLE
+        } catch (error: SecurityException) {
+            UNREADABLE
+        }
+        return mapOf("result" to outcome, "name" to displayName(uri))
+    }
+
+    /** The name to show; never used as a path. */
+    private fun displayName(uri: Uri): String? = try {
+        activity.contentResolver
+            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
+    } catch (error: RuntimeException) {
+        null
+    }
+
+    companion object {
+        private const val REQUEST = 0x5057
+        private const val UNREADABLE = "unreadable"
+
+        /**
+         * Copies at most [maxBytes] and answers `picked`, or stops at the
+         * first byte past it and answers `tooLarge`.
+         */
+        fun copyBounded(input: InputStream, output: FileOutputStream, maxBytes: Long): String {
+            val buffer = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val read = input.read(buffer)
+                if (read < 0) break
+                total += read
+                if (total > maxBytes) return "tooLarge"
+                output.write(buffer, 0, read)
+            }
+            output.fd.sync()
+            return "picked"
+        }
+    }
+}

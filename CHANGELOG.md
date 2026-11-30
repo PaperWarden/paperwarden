@@ -126,3 +126,11 @@ All notable changes will be documented here after the first release baseline.
   and the page's text for screen readers (at most 64 KiB). The service checks
   the page against the document and answers with the count, the text and the
   image together; the app checks that answer before it keeps the image.
+- A PDF the user picks can be opened (PW-049, #89): `DocumentPicker.pick`
+  shows the system picker (Storage Access Framework on Android, Files on
+  iOS) and returns a private copy, or a typed cancellation or failure. The
+  core prepares an empty destination in a fresh workspace in app-private
+  storage, the platform adapter copies the picked file's bytes into it and
+  stops past the job input limit, and the core checks the copy. The original
+  is only read. The copy is removed when released, and copies a crash left
+  behind are removed at startup. No permission or entitlement is added.

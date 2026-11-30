@@ -1,0 +1,194 @@
+// Opening a PDF the user picks (#89).
+//
+// The platform adapter shows the system picker (Storage Access Framework on
+// Android, Files on iOS) and copies the picked file's bytes into a
+// destination the Rust core prepared: an empty file in a fresh workspace in
+// app-private storage. The adapter reads the original and never writes it,
+// and processes nothing. The core checks the copy against the job input limit
+// and owns its lifetime: [PickedPdf.release] removes it, and [recover]
+// removes copies a crash left behind.
+
+import 'package:flutter/services.dart';
+
+import '../src/rust/api/picked.dart' as rust;
+import '../src/rust/api/probe.dart';
+
+/// The channel to the platform picker (`MainActivity.kt`, `AppDelegate.swift`).
+const pickerChannel = MethodChannel('dev.paperwarden/picker');
+
+/// A private copy the Rust core prepared ([rust.PickedCopy]).
+abstract interface class PrivateCopy {
+  /// The empty file the platform copies into.
+  String get destination;
+
+  /// The most bytes the copy may hold.
+  int get maxBytes;
+
+  /// Checks the platform's copy and returns its size; throws [BridgeError].
+  Future<int> verify();
+
+  /// Removes the copy and its workspace.
+  void close();
+}
+
+/// What picking gave.
+sealed class PickResult {
+  const PickResult();
+}
+
+/// A private copy of the picked PDF, until [release].
+final class PickedPdf extends PickResult {
+  PickedPdf._(this._copy, {required this.size, this.name});
+
+  final PrivateCopy _copy;
+
+  /// The private copy. Only this is passed to the core; the original is
+  /// never opened again.
+  String get path => _copy.destination;
+
+  /// The picked file's name, for display only. Never used as a path.
+  final String? name;
+
+  /// The copy's size in bytes.
+  final int size;
+
+  /// Removes the private copy. Call it when the document is closed.
+  void release() => _copy.close();
+}
+
+/// The user closed the picker without choosing a file.
+final class PickCancelled extends PickResult {
+  const PickCancelled();
+}
+
+/// Why picking failed.
+enum PickFailure {
+  /// The file is larger than PaperWarden opens.
+  tooLarge,
+
+  /// The picked file could not be read.
+  unreadable,
+
+  /// The picker could not be shown or gave no usable answer.
+  unavailable,
+}
+
+/// Picking failed; no copy is left.
+final class PickFailed extends PickResult {
+  const PickFailed(this.reason);
+
+  final PickFailure reason;
+}
+
+/// Picks a PDF into app-private storage.
+class DocumentPicker {
+  DocumentPicker({
+    Future<PrivateCopy> Function(String pickedDir)? prepare,
+    Future<int> Function(String pickedDir)? recover,
+  })  : _prepare = prepare ?? _prepareInCore,
+        _recover = recover ?? _recoverInCore;
+
+  final Future<PrivateCopy> Function(String pickedDir) _prepare;
+  final Future<int> Function(String pickedDir) _recover;
+
+  /// Shows the system picker and copies the chosen PDF into app-private
+  /// storage. The caller must [PickedPdf.release] a [PickedPdf].
+  Future<PickResult> pick() async {
+    final PrivateCopy copy;
+    try {
+      copy = await _prepare(await _pickedDir());
+    } on Object {
+      return const PickFailed(PickFailure.unavailable);
+    }
+    var keep = false;
+    try {
+      final result = await _copyInto(copy);
+      keep = result is PickedPdf;
+      return result;
+    } finally {
+      if (!keep) copy.close();
+    }
+  }
+
+  /// Removes copies left by a crash and returns how many. Run at startup,
+  /// before [pick]. A copy that cannot be removed now is retried next time.
+  Future<int> recover() async {
+    try {
+      return await _recover(await _pickedDir());
+    } on Object {
+      return 0;
+    }
+  }
+
+  Future<PickResult> _copyInto(PrivateCopy copy) async {
+    final Object? answer;
+    try {
+      answer = await pickerChannel.invokeMethod<Object?>('pickPdf', {
+        'destination': copy.destination,
+        'maxBytes': copy.maxBytes,
+      });
+    } on Object {
+      return const PickFailed(PickFailure.unavailable);
+    }
+    if (answer is! Map) return const PickFailed(PickFailure.unavailable);
+    switch (answer['result']) {
+      case 'picked':
+        break;
+      case 'cancelled':
+        return const PickCancelled();
+      case 'tooLarge':
+        return const PickFailed(PickFailure.tooLarge);
+      case 'unreadable':
+        return const PickFailed(PickFailure.unreadable);
+      default:
+        return const PickFailed(PickFailure.unavailable);
+    }
+    final int size;
+    try {
+      size = await copy.verify();
+    } on BridgeError catch (error) {
+      return PickFailed(switch (error.kind) {
+        BridgeErrorKind.refused => PickFailure.tooLarge,
+        _ => PickFailure.unreadable,
+      });
+    }
+    final name = answer['name'];
+    return PickedPdf._(copy, size: size, name: name is String ? name : null);
+  }
+
+  static Future<String> _pickedDir() async {
+    final dir = await pickerChannel.invokeMethod<String>('pickedDir');
+    if (dir == null || dir.isEmpty) {
+      throw const FormatException('no private directory');
+    }
+    return dir;
+  }
+
+  static Future<PrivateCopy> _prepareInCore(String pickedDir) async =>
+      _RustCopy(await rust.preparePickedCopy(pickedDir: pickedDir));
+
+  static Future<int> _recoverInCore(String pickedDir) =>
+      rust.recoverPickedCopies(pickedDir: pickedDir);
+}
+
+class _RustCopy implements PrivateCopy {
+  _RustCopy(this._copy);
+
+  final rust.PickedCopy _copy;
+
+  @override
+  String get destination => _copy.destination();
+
+  @override
+  int get maxBytes => _copy.maxBytes().toInt();
+
+  @override
+  Future<int> verify() async => (await _copy.verify()).toInt();
+
+  @override
+  void close() {
+    if (_copy.isDisposed) return;
+    _copy.close();
+    _copy.dispose();
+  }
+}
