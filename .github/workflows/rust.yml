@@ -62,6 +62,42 @@ jobs:
             fi
           done
 
+  # Tesseract tests are ignored by default because they need its sources and
+  # model. Fetch the pinned, verified ones, build and test them on Linux, and
+  # cross-build the probe for Android (PW-015).
+  ocr:
+    runs-on: ubuntu-latest
+    defaults:
+      run: {working-directory: core}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable action
+        with:
+          toolchain: "1.98.0"
+          components: clippy
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: The Tesseract fetch is pinned and checks every digest
+        run: python3 -m unittest discover -s ../tests/scripts -p test_fetch_tesseract.py -v
+      - run: python3 ../scripts/fetch_tesseract.py
+      - name: Clippy with Tesseract built in
+        run: cargo clippy -p paperwarden-ocr --all-targets --locked -- -D warnings
+      - name: Tesseract reads the corpus's OCR fixtures
+        run: cargo test -p paperwarden-ocr --locked -- --include-ignored --nocapture
+      - name: Tesseract cross-builds for Android, with libc++ linked statically
+        run: |
+          bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          for pair in aarch64-linux-android:aarch64-linux-android24 armv7-linux-androideabi:armv7a-linux-androideabi24 x86_64-linux-android:x86_64-linux-android24; do
+            target="${pair%%:*}"; clang="$bin/${pair##*:}-clang"
+            var=$(echo "$target" | tr 'a-z-' 'A-Z_')
+            env "CC_${target//-/_}=$clang" "CXX_${target//-/_}=$clang++" "AR_${target//-/_}=$bin/llvm-ar" "CARGO_TARGET_${var}_LINKER=$clang" cargo build -p paperwarden-ocr --release --locked --target "$target" --example ocr_probe
+            probe="target/$target/release/examples/ocr_probe"
+            "$bin/llvm-strip" -o "$RUNNER_TEMP/probe" "$probe"
+            echo "$target: $(stat -c %s "$RUNNER_TEMP/probe") bytes stripped, $(gzip -9 -c "$RUNNER_TEMP/probe" | wc -c) gzip -9"
+            if "$bin/llvm-readelf" -d "$probe" | grep -q 'libc++_shared'; then
+              echo "ocr_probe needs libc++_shared.so" >&2; exit 1
+            fi
+          done
+
   # PDFium tests are ignored by default because they need the library. Fetch
   # the pinned, verified Linux build and run them (PW-010).
   pdfium:

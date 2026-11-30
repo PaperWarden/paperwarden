@@ -71,3 +71,30 @@ must not be added until their redistribution obligations are reviewed here.
 - **Rust binding:** none from crates.io. PaperWarden declares the handful of
   C functions it calls (`core/crates/qpdf/src/ffi.rs`); the crate's only
   dependency beyond the workspace is `cc` (build-only, already inventoried).
+
+## Tesseract OCR (feasibility review, PW-015; not yet shipped)
+
+- **Build:** compiled from upstream source by `core/crates/ocr/build.rs`:
+  the LSTM engine only (legacy engine, graphics, OpenMP, libcurl, libarchive
+  and training tools left out), and Leptonica with no image codecs, only
+  zlib. Archives, model and SHA-256 digests are pinned in
+  `scripts/fetch_tesseract.py`.
+- **Processes attacker-controlled content:** pixels only. Images are decoded
+  by the `png` crate in safe Rust; no C code parses an image file. The model
+  is a pinned file, never one a user supplies.
+
+  | Component | Version | License | Source |
+  | --- | --- | --- | --- |
+  | Tesseract | 5.5.5 | Apache-2.0 | github.com/tesseract-ocr/tesseract tag archive |
+  | Leptonica | 1.87.0 | BSD-2-Clause | github.com/DanBloomberg/leptonica releases |
+  | zlib (second copy, `Z_PREFIX`) | 1.3.2 | Zlib | github.com/madler/zlib releases |
+  | `eng.traineddata` (tessdata_fast) | 4.1.0 | Apache-2.0 | github.com/tesseract-ocr/tessdata_fast |
+
+- **Obligations:** ship Tesseract's `LICENSE` (Apache-2.0, section 4),
+  Leptonica's `leptonica-license.txt`, and the zlib license in the app's
+  open-source notices. Tesseract's sources carry no `NOTICE` file. A
+  file-by-file review of bundled third-party code in this exact build is
+  part of #7.
+- **Rust binding:** none from crates.io. PaperWarden declares the C
+  functions it calls (`core/crates/ocr/src/ffi.rs`). The crate adds `png`
+  and its dependencies, recorded in `third_party/dependencies.json`.

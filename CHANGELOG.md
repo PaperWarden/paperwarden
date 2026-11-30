@@ -85,6 +85,14 @@ All notable changes will be documented here after the first release baseline.
   own crypto, its unbounded default limits are replaced, and it never prints.
   Every corpus PDF gives the same result on Windows, the Android emulator and
   in CI; qpdf adds about 2.8 MB to an arm64 binary.
+- Prototyped Tesseract OCR (PW-015, #18; `paperwarden-ocr`, not yet in the
+  app). Tesseract 5.5.5 (LSTM only) and Leptonica 1.87.0 (no image codecs)
+  are built from pinned source by `scripts/fetch_tesseract.py`. Images are
+  decoded in safe Rust and the English model is loaded from memory. It reads
+  the corpus's OCR fixtures and an A4 page exactly on Windows and the Android
+  emulator, finds quarter-turned pages, and writes a searchable text layer.
+  It adds about 6.8 MB per ABI with English. Its time limit only holds
+  between words, so it needs the isolated service before it ships.
 - Added the iOS privacy manifest (`PrivacyInfo.xcprivacy`): no tracking, no
   collected data, and the file-timestamp reason PDFium and the core need. CI
   checks that the built app carries it and that it declares every

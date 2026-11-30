@@ -1,0 +1,5 @@
+{"image":"ocr/printed-line.png","ppi":300,"rotation":"None","text":"PAPERWARDEN OCR SAMPLE 2026","confidence":94,"decode_ms":16,"total_ms":135,"peak_rss_kib":22764}
+{"image":"ocr/printed-line-rotated-90.png","ppi":300,"rotation":"Clockwise","text":"PAPERWARDEN OCR SAMPLE 2026","confidence":94,"decode_ms":6,"total_ms":193,"peak_rss_kib":23188}
+{"image":"page-a4-300.png (generated, not committed)","ppi":300,"rotation":"None","exact":true,"confidence":95,"decode_ms":69,"total_ms":1407,"peak_rss_kib":58596}
+{"image":"page-a4-150.png (generated, not committed)","ppi":150,"rotation":"None","exact":true,"confidence":95,"decode_ms":23,"total_ms":659,"peak_rss_kib":30008}
+{"image":"page-a4-300-rot.png (generated, not committed)","ppi":300,"rotation":"Clockwise","exact":true,"confidence":95,"decode_ms":83,"total_ms":2401,"peak_rss_kib":61200}
