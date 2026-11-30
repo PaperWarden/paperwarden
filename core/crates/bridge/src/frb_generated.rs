@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1047362262;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -990186095;
 
 // Section: executor
 
@@ -415,6 +415,56 @@ fn wire__crate__api__settings__SettingsStore_apply_backup_impl(
         },
     )
 }
+fn wire__crate__api__settings__SettingsStore_clear_history_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SettingsStore_clear_history",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SettingsStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::settings::SettingsStore::clear_history(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__settings__SettingsStore_export_backup_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -459,6 +509,106 @@ fn wire__crate__api__settings__SettingsStore_export_backup_impl(
                     let api_that_guard = api_that_guard.unwrap();
                     let output_ok =
                         crate::api::settings::SettingsStore::export_backup(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__settings__SettingsStore_history_count_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SettingsStore_history_count",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SettingsStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::settings::SettingsStore::history_count(&*api_that_guard)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__settings__SettingsStore_history_prefs_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SettingsStore_history_prefs",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SettingsStore>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok =
+                        crate::api::settings::SettingsStore::history_prefs(&*api_that_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -563,6 +713,112 @@ fn wire__crate__api__settings__SettingsStore_remove_value_impl(
                     crate::api::settings::SettingsStore::remove_value(&*api_that_guard, api_key)?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__settings__SettingsStore_set_history_enabled_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SettingsStore_set_history_enabled",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SettingsStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_enabled = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::settings::SettingsStore::set_history_enabled(
+                        &*api_that_guard,
+                        api_enabled,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__settings__SettingsStore_set_history_file_names_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SettingsStore_set_history_file_names",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SettingsStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_keep = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::settings::SettingsStore::set_history_file_names(
+                        &*api_that_guard,
+                        api_keep,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -1470,6 +1726,7 @@ impl SseDecode for crate::api::probe::BridgeErrorKind {
             3 => crate::api::probe::BridgeErrorKind::Refused,
             4 => crate::api::probe::BridgeErrorKind::TimedOut,
             5 => crate::api::probe::BridgeErrorKind::EngineFailed,
+            6 => crate::api::probe::BridgeErrorKind::Storage,
             _ => unreachable!("Invalid variant for BridgeErrorKind: {}", inner),
         };
     }
@@ -1556,6 +1813,18 @@ impl SseDecode for crate::api::render::EngineRequest {
             max_output_bytes: var_maxOutputBytes,
             time_limit_ms: var_timeLimitMs,
             memory_budget_bytes: var_memoryBudgetBytes,
+        };
+    }
+}
+
+impl SseDecode for crate::api::settings::HistoryPrefs {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_enabled = <bool>::sse_decode(deserializer);
+        let mut var_fileNames = <bool>::sse_decode(deserializer);
+        return crate::api::settings::HistoryPrefs {
+            enabled: var_enabled,
+            file_names: var_fileNames,
         };
     }
 }
@@ -1850,29 +2119,59 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        9 => wire__crate__api__settings__SettingsStore_export_backup_impl(
+        9 => wire__crate__api__settings__SettingsStore_clear_history_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        10 => wire__crate__api__settings__SettingsStore_preview_backup_impl(
+        10 => wire__crate__api__settings__SettingsStore_export_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        14 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
-        16 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
-        17 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
-        18 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
-        19 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
-        20 => {
+        11 => wire__crate__api__settings__SettingsStore_history_count_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        12 => wire__crate__api__settings__SettingsStore_history_prefs_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        13 => wire__crate__api__settings__SettingsStore_preview_backup_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        15 => wire__crate__api__settings__SettingsStore_set_history_enabled_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        16 => wire__crate__api__settings__SettingsStore_set_history_file_names_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        19 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
+        21 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
+        22 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
+        25 => {
             wire__crate__api__picked__recover_picked_copies_impl(port, ptr, rust_vec_len, data_len)
         }
-        21 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
+        28 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1891,13 +2190,13 @@ fn pde_ffi_dispatcher_sync_impl(
         4 => wire__crate__api__picked__PickedCopy_close_impl(ptr, rust_vec_len, data_len),
         5 => wire__crate__api__picked__PickedCopy_destination_impl(ptr, rust_vec_len, data_len),
         6 => wire__crate__api__picked__PickedCopy_max_bytes_impl(ptr, rust_vec_len, data_len),
-        11 => {
+        14 => {
             wire__crate__api__settings__SettingsStore_remove_value_impl(ptr, rust_vec_len, data_len)
         }
-        12 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
-        13 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
-        15 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
+        17 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
+        18 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
+        20 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2070,6 +2369,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::probe::BridgeErrorKind {
             Self::Refused => 3.into_dart(),
             Self::TimedOut => 4.into_dart(),
             Self::EngineFailed => 5.into_dart(),
+            Self::Storage => 6.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -2201,6 +2501,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::render::EngineRequest>
     for crate::api::render::EngineRequest
 {
     fn into_into_dart(self) -> crate::api::render::EngineRequest {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::settings::HistoryPrefs {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.enabled.into_into_dart().into_dart(),
+            self.file_names.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::settings::HistoryPrefs
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::settings::HistoryPrefs>
+    for crate::api::settings::HistoryPrefs
+{
+    fn into_into_dart(self) -> crate::api::settings::HistoryPrefs {
         self
     }
 }
@@ -2534,6 +2855,7 @@ impl SseEncode for crate::api::probe::BridgeErrorKind {
                 crate::api::probe::BridgeErrorKind::Refused => 3,
                 crate::api::probe::BridgeErrorKind::TimedOut => 4,
                 crate::api::probe::BridgeErrorKind::EngineFailed => 5,
+                crate::api::probe::BridgeErrorKind::Storage => 6,
                 _ => {
                     unimplemented!("");
                 }
@@ -2613,6 +2935,14 @@ impl SseEncode for crate::api::render::EngineRequest {
         <u64>::sse_encode(self.max_output_bytes, serializer);
         <u64>::sse_encode(self.time_limit_ms, serializer);
         <u64>::sse_encode(self.memory_budget_bytes, serializer);
+    }
+}
+
+impl SseEncode for crate::api::settings::HistoryPrefs {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.enabled, serializer);
+        <bool>::sse_encode(self.file_names, serializer);
     }
 }
 

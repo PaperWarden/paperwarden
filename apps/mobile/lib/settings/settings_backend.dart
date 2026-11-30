@@ -57,6 +57,9 @@ class StoreSettings implements SettingsBackend {
 
   final rust.SettingsStore _store;
 
+  /// The database handle, shared with the job-history controls (#63).
+  rust.SettingsStore get store => _store;
+
   @override
   String? read(String key) => _store.value(key: key);
 

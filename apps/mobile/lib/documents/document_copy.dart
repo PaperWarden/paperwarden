@@ -89,6 +89,7 @@ String failureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.engineFailed =>
         "Its pages couldn't be drawn. Nothing in the file was run.",
       BridgeErrorKind.invalidInput ||
+      BridgeErrorKind.storage ||
       BridgeErrorKind.cancelled =>
         'Something went wrong while opening it.',
     };

@@ -175,3 +175,8 @@ All notable changes will be documented here after the first release baseline.
   its text for screen readers; page buttons work without gestures; contrast
   and tap targets are tested in both themes. Job workspaces and drawn pages a
   crash left behind are removed at startup (`recover_jobs`).
+- Added the job history controls (#63). Settings can turn history off, keep
+  it without file names (which also removes saved names from the database
+  files) or clear it, and the Rust store enforces each choice. They use the
+  same local database as the other settings (#64). `PRIVACY.md` describes
+  the controls.

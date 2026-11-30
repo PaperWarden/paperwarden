@@ -159,6 +159,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EngineRequest dco_decode_engine_request(dynamic raw);
 
   @protected
+  HistoryPrefs dco_decode_history_prefs(dynamic raw);
+
+  @protected
   int dco_decode_i_32(dynamic raw);
 
   @protected
@@ -336,6 +339,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   EngineRequest sse_decode_engine_request(SseDeserializer deserializer);
+
+  @protected
+  HistoryPrefs sse_decode_history_prefs(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
@@ -541,6 +547,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_engine_request(EngineRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history_prefs(HistoryPrefs self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
