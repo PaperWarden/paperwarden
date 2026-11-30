@@ -1,0 +1,17 @@
+# Options for Cargokit, which builds this crate for the Flutter app.
+#
+# SQLite (bundled by rusqlite for paperwarden-store, #64) is built without
+# its "locking style" detection. On Apple platforms that code calls statfs
+# and fstatfs to recognise network file systems, which Apple's privacy
+# manifest rules count as disk-space APIs needing a declared reason. The
+# database only ever lives in the app's private storage on the device, where
+# the detection does nothing, so it is compiled out rather than declared.
+# CI's privacy check (scripts/check_privacy_manifest.py) confirms the calls
+# are gone from the built app.
+cargo:
+  debug:
+    extra_flags: ["--config", "env.LIBSQLITE3_FLAGS=\"-DSQLITE_ENABLE_LOCKING_STYLE=0\""]
+  profile:
+    extra_flags: ["--config", "env.LIBSQLITE3_FLAGS=\"-DSQLITE_ENABLE_LOCKING_STYLE=0\""]
+  release:
+    extra_flags: ["--config", "env.LIBSQLITE3_FLAGS=\"-DSQLITE_ENABLE_LOCKING_STYLE=0\""]
