@@ -117,10 +117,11 @@ packages.
 
 ## Follow-ups
 
-- Done in #63: the store is opened through the bridge (`AppStore`) at a path
-  the platform adapters give, in app-private storage, excluded from iOS
-  backup. Job history keeps display names, and Settings can turn history
-  off, hide file names (removing saved ones) and clear it. The core enforces
-  all three.
-- Manual export and import of settings and workflows (ADR-0006).
+- Done in #64 and #63: the store is opened through the bridge
+  (`SettingsStore`) at a path the platform adapters give, in app-private
+  storage excluded from backups (Android `noBackupFilesDir`; iOS Application
+  Support, excluded and encrypted while locked unless open). Settings can be
+  exported and imported by hand. Job history keeps display names, and
+  Settings can turn history off, hide file names (removing saved ones) and
+  clear it. The core enforces all three.
 - Measure linked size and search latency in the app with a realistic index.
