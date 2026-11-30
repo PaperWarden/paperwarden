@@ -40,6 +40,9 @@ Builds the PaperWarden Rust bridge crate with Cargokit and links it statically.
     'DEFINES_MODULE' => 'YES',
     # Flutter.framework does not contain a i386 slice.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
-    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libpaperwarden_bridge.a',
+    # The store links iOS's own SQLite (ADR-0006, amended 2026-11-30). Rust's
+    # link request does not travel with a static library, so it is made here.
+    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libpaperwarden_bridge.a -lsqlite3',
   }
+  s.libraries = 'sqlite3'
 end

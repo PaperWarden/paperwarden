@@ -1,0 +1,383 @@
+//! The app's settings and their manual backup (#64, ADR-0006).
+//!
+//! [`open_settings`] opens PaperWarden's local database (`paperwarden-store`)
+//! at a path in app-private storage that is excluded from backups; the
+//! platform chooses the directory. Settings are read and written by key under
+//! the store's rules. A backup is exported as bytes for the platform to save
+//! where the user picks, and imported in two steps: [`SettingsStore::preview_backup`]
+//! checks the file and lists what would change, and
+//! [`SettingsStore::apply_backup`] writes exactly the previewed backup.
+
+use std::path::Path;
+use std::sync::Mutex;
+
+use flutter_rust_bridge::frb;
+use paperwarden_store::{parse_backup, Backup, BackupError, Change, Store, StoreError};
+
+use super::probe::{BridgeError, BridgeErrorKind};
+
+/// The open settings database.
+#[frb(opaque)]
+#[derive(Debug)]
+pub struct SettingsStore {
+    // A SQLite connection is used by one thread at a time.
+    inner: Mutex<Inner>,
+}
+
+#[derive(Debug)]
+struct Inner {
+    store: Store,
+    /// The last previewed backup, applied by [`SettingsStore::apply_backup`].
+    previewed: Option<Backup>,
+}
+
+/// Opens, or creates, the database at `path`, an absolute path in
+/// app-private storage.
+///
+/// # Errors
+///
+/// - [`BridgeErrorKind::InvalidInput`] for a relative path.
+/// - [`BridgeErrorKind::Unreadable`] if the database cannot be opened or was
+///   written by a newer app version (it is then left unchanged).
+pub fn open_settings(path: String) -> Result<SettingsStore, BridgeError> {
+    let path = Path::new(&path);
+    if !path.is_absolute() {
+        return Err(BridgeError::invalid_input("the database path is relative"));
+    }
+    let store = Store::open(path).map_err(|error| BridgeError {
+        kind: BridgeErrorKind::Unreadable,
+        message: format!("settings database: {error}"),
+    })?;
+    Ok(SettingsStore {
+        inner: Mutex::new(Inner {
+            store,
+            previewed: None,
+        }),
+    })
+}
+
+/// What kind of change an import would make.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BackupChangeKind {
+    /// A setting that does not exist yet.
+    AddSetting,
+    /// A setting whose value would change.
+    ChangeSetting,
+    /// A saved workflow that does not exist yet.
+    AddWorkflow,
+    /// A saved workflow that would be replaced.
+    ReplaceWorkflow,
+}
+
+/// One change an import would make, for the user to confirm.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BackupChange {
+    /// What kind of change.
+    pub kind: BackupChangeKind,
+    /// The setting's key or the workflow's name.
+    pub name: String,
+    /// A changed setting's current value.
+    pub from: Option<String>,
+    /// A setting's imported value.
+    pub to: Option<String>,
+}
+
+/// Why a backup file was refused, for Dart to word.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BackupRefusal {
+    /// The file is too large to be a backup.
+    TooLarge,
+    /// The file is not a PaperWarden backup.
+    NotABackup,
+    /// The backup was made by a newer version of PaperWarden.
+    NewerVersion,
+    /// The backup has too many entries, or one that breaks the rules.
+    InvalidEntry,
+}
+
+/// What checking a backup file found: the changes it would make, or why it
+/// was refused.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct BackupPreview {
+    /// Why the file was refused; `None` if it can be applied.
+    pub refusal: Option<BackupRefusal>,
+    /// What applying it would change. Empty when refused, or when nothing
+    /// would change.
+    pub changes: Vec<BackupChange>,
+}
+
+impl SettingsStore {
+    fn lock(&self) -> Result<std::sync::MutexGuard<'_, Inner>, BridgeError> {
+        self.inner.lock().map_err(|_| BridgeError {
+            kind: BridgeErrorKind::Unreadable,
+            message: "settings database: an earlier call failed midway".to_owned(),
+        })
+    }
+
+    /// A setting's value, or `None` if it was never set.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for a malformed key, or
+    /// [`BridgeErrorKind::Unreadable`] for a database error.
+    #[frb(sync)]
+    pub fn value(&self, key: String) -> Result<Option<String>, BridgeError> {
+        self.lock()?.store.setting(&key).map_err(store_error)
+    }
+
+    /// Stores a setting.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for a malformed key or an oversized
+    /// value, or [`BridgeErrorKind::Unreadable`] for a database error.
+    #[frb(sync)]
+    pub fn set_value(&self, key: String, value: String) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .set_setting(&key, &value)
+            .map_err(store_error)
+    }
+
+    /// Removes a setting, so its default applies again.
+    ///
+    /// # Errors
+    ///
+    /// As [`set_value`](Self::set_value).
+    #[frb(sync)]
+    pub fn remove_value(&self, key: String) -> Result<(), BridgeError> {
+        self.lock()?.store.remove_setting(&key).map_err(store_error)
+    }
+
+    /// The backup file of settings and saved workflows: never job history,
+    /// the search index or document content.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Unreadable`] for a database error.
+    pub fn export_backup(&self) -> Result<Vec<u8>, BridgeError> {
+        self.lock()?.store.export_backup().map_err(store_error)
+    }
+
+    /// Checks a backup file and lists what importing it would change.
+    /// Nothing is written; a later [`apply_backup`](Self::apply_backup)
+    /// writes exactly this backup.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Unreadable`] for a database error. A file that is
+    /// not an acceptable backup is not an error: it comes back as a
+    /// [`BackupPreview`] with a refusal.
+    pub fn preview_backup(&self, bytes: Vec<u8>) -> Result<BackupPreview, BridgeError> {
+        let mut inner = self.lock()?;
+        inner.previewed = None;
+        let backup = match parse_backup(&bytes) {
+            Ok(backup) => backup,
+            Err(error) => {
+                return Ok(BackupPreview {
+                    refusal: Some(refusal(error)),
+                    changes: Vec::new(),
+                })
+            }
+        };
+        let changes = inner
+            .store
+            .import_changes(&backup)
+            .map_err(store_error)?
+            .into_iter()
+            .map(backup_change)
+            .collect();
+        inner.previewed = Some(backup);
+        Ok(BackupPreview {
+            refusal: None,
+            changes,
+        })
+    }
+
+    /// Writes the backup last checked by
+    /// [`preview_backup`](Self::preview_backup), in one transaction, and
+    /// returns how many entries changed.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] if nothing was previewed, or
+    /// [`BridgeErrorKind::Unreadable`] for a database error (nothing is then
+    /// written).
+    pub fn apply_backup(&self) -> Result<u32, BridgeError> {
+        let mut inner = self.lock()?;
+        let backup = inner
+            .previewed
+            .take()
+            .ok_or_else(|| BridgeError::invalid_input("no backup was previewed"))?;
+        let changed = inner.store.apply_backup(&backup).map_err(store_error)?;
+        Ok(u32::try_from(changed).unwrap_or(u32::MAX))
+    }
+}
+
+fn store_error(error: StoreError) -> BridgeError {
+    match error {
+        StoreError::Invalid(reason) => BridgeError::invalid_input(reason),
+        other => BridgeError {
+            kind: BridgeErrorKind::Unreadable,
+            message: format!("settings database: {other}"),
+        },
+    }
+}
+
+fn refusal(error: BackupError) -> BackupRefusal {
+    match error {
+        BackupError::TooLarge => BackupRefusal::TooLarge,
+        BackupError::NotJson | BackupError::NotABackup => BackupRefusal::NotABackup,
+        BackupError::NewerVersion => BackupRefusal::NewerVersion,
+        BackupError::TooManyEntries | BackupError::InvalidEntry(_) => BackupRefusal::InvalidEntry,
+    }
+}
+
+fn backup_change(change: Change) -> BackupChange {
+    let (kind, name, from, to) = match change {
+        Change::AddSetting { key, value } => (BackupChangeKind::AddSetting, key, None, Some(value)),
+        Change::ChangeSetting { key, from, to } => {
+            (BackupChangeKind::ChangeSetting, key, Some(from), Some(to))
+        }
+        Change::AddWorkflow { name } => (BackupChangeKind::AddWorkflow, name, None, None),
+        Change::ReplaceWorkflow { name } => (BackupChangeKind::ReplaceWorkflow, name, None, None),
+    };
+    BackupChange {
+        kind,
+        name,
+        from,
+        to,
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::Ordering;
+
+    use super::super::render::NEXT_JOB;
+
+    struct Dir(std::path::PathBuf);
+
+    impl Dir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!(
+                "pw-settings-{}-{}",
+                std::process::id(),
+                NEXT_JOB.fetch_add(1, Ordering::Relaxed)
+            ));
+            std::fs::create_dir_all(&path).unwrap();
+            Self(path)
+        }
+
+        fn db(&self) -> String {
+            self.0.join("paperwarden.db").to_string_lossy().into_owned()
+        }
+    }
+
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn settings_persist_across_opens() {
+        let dir = Dir::new();
+        {
+            let settings = open_settings(dir.db()).unwrap();
+            assert_eq!(settings.value("theme".to_owned()).unwrap(), None);
+            settings
+                .set_value("theme".to_owned(), "dark".to_owned())
+                .unwrap();
+        }
+        let settings = open_settings(dir.db()).unwrap();
+        assert_eq!(
+            settings.value("theme".to_owned()).unwrap().as_deref(),
+            Some("dark")
+        );
+        settings.remove_value("theme".to_owned()).unwrap();
+        assert_eq!(settings.value("theme".to_owned()).unwrap(), None);
+    }
+
+    #[test]
+    fn keys_follow_the_stores_rules() {
+        let dir = Dir::new();
+        let settings = open_settings(dir.db()).unwrap();
+        let error = settings
+            .set_value("Not A Key".to_owned(), "x".to_owned())
+            .unwrap_err();
+        assert_eq!(error.kind, BridgeErrorKind::InvalidInput);
+        assert_eq!(
+            open_settings("relative.db".to_owned()).unwrap_err().kind,
+            BridgeErrorKind::InvalidInput
+        );
+    }
+
+    #[test]
+    fn a_backup_is_previewed_then_applied_exactly() {
+        let (from, to) = (Dir::new(), Dir::new());
+        let source = open_settings(from.db()).unwrap();
+        source
+            .set_value("theme".to_owned(), "dark".to_owned())
+            .unwrap();
+        let bytes = source.export_backup().unwrap();
+
+        let target = open_settings(to.db()).unwrap();
+        target
+            .set_value("theme".to_owned(), "light".to_owned())
+            .unwrap();
+        assert_eq!(
+            target.apply_backup().unwrap_err().kind,
+            BridgeErrorKind::InvalidInput,
+            "nothing is applied without a preview"
+        );
+        let preview = target.preview_backup(bytes).unwrap();
+        assert_eq!(preview.refusal, None);
+        assert_eq!(
+            preview.changes,
+            [BackupChange {
+                kind: BackupChangeKind::ChangeSetting,
+                name: "theme".to_owned(),
+                from: Some("light".to_owned()),
+                to: Some("dark".to_owned())
+            }]
+        );
+        assert_eq!(
+            target.value("theme".to_owned()).unwrap().as_deref(),
+            Some("light"),
+            "previewing writes nothing"
+        );
+        assert_eq!(target.apply_backup().unwrap(), 1);
+        assert_eq!(
+            target.value("theme".to_owned()).unwrap().as_deref(),
+            Some("dark")
+        );
+        assert_eq!(
+            target.apply_backup().unwrap_err().kind,
+            BridgeErrorKind::InvalidInput,
+            "a preview is applied once"
+        );
+    }
+
+    #[test]
+    fn a_bad_file_is_a_refusal_and_clears_the_previous_preview() {
+        let dir = Dir::new();
+        let settings = open_settings(dir.db()).unwrap();
+        let good = settings.export_backup().unwrap();
+        settings.preview_backup(good).unwrap();
+        let preview = settings.preview_backup(b"%PDF-1.7".to_vec()).unwrap();
+        assert_eq!(preview.refusal, Some(BackupRefusal::NotABackup));
+        assert!(preview.changes.is_empty());
+        assert_eq!(
+            settings.apply_backup().unwrap_err().kind,
+            BridgeErrorKind::InvalidInput
+        );
+        let newer = br#"{"format":"paperwarden-backup","version":9,"settings":{},"workflows":[]}"#;
+        assert_eq!(
+            settings.preview_backup(newer.to_vec()).unwrap().refusal,
+            Some(BackupRefusal::NewerVersion)
+        );
+    }
+}

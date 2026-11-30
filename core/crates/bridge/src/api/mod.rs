@@ -6,4 +6,5 @@ pub mod document;
 pub mod picked;
 pub mod probe;
 pub mod render;
+pub mod settings;
 pub mod transform;

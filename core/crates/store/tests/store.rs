@@ -65,12 +65,16 @@ fn job(id: u32, name: Option<&str>) -> JobRecord {
 }
 
 #[test]
-fn bundled_sqlite_has_fts5_and_json() {
-    assert!(
-        Store::sqlite_version() >= "3.43",
-        "{}",
-        Store::sqlite_version()
-    );
+fn sqlite_has_fts5_and_json() {
+    // Bundled SQLite everywhere but iOS, which uses the system's (ADR-0006).
+    // 3.43 is the oldest with everything the store uses: the index's FTS5
+    // `contentless_delete` needs it (iOS 17, the oldest supported, ships
+    // 3.43.2).
+    let version: Vec<u32> = Store::sqlite_version()
+        .split('.')
+        .map(|part| part.parse().unwrap_or(0))
+        .collect();
+    assert!(version >= vec![3, 43], "{}", Store::sqlite_version());
     let mut store = Store::open_in_memory().expect("open");
     store.enable_index().expect("enable");
     store
