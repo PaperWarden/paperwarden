@@ -8,6 +8,7 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   final request = EngineRequest(
+    page: 2,
     input: '/data/jobs/render-1/input/staged',
     output: '/data/jobs/render-1/output/result',
     maxWidth: 1080,
@@ -41,6 +42,7 @@ void main() {
     expect(seen?.arguments, {
       'input': '/data/jobs/render-1/input/staged',
       'output': '/data/jobs/render-1/output/result',
+      'page': 2,
       'maxWidth': 1080,
       'maxHeight': 1920,
       'maxInputBytes': 256 << 20,

@@ -73,6 +73,38 @@ List<int> onePagePdf() {
   return latin1.encode(out.toString());
 }
 
+/// A PDF of [pages] pages, each with the text "Page N", so the service's
+/// text extraction has something to find (#88).
+List<int> textPdf(int pages) {
+  final objects = <String>[
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [${[
+      for (var i = 0; i < pages; i++) '${4 + 2 * i} 0 R'
+    ].join(' ')}] /Count $pages >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  for (var i = 0; i < pages; i++) {
+    final content = 'BT /F1 24 Tf 20 80 Td (Page ${i + 1}) Tj ET';
+    objects.add('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] '
+        '/Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>');
+    objects.add('<< /Length ${content.length} >>\nstream\n$content\nendstream');
+  }
+  final out = StringBuffer('%PDF-1.7\n');
+  final offsets = <int>[];
+  for (final (index, body) in objects.indexed) {
+    offsets.add(out.length);
+    out.write('${index + 1} 0 obj\n$body\nendobj\n');
+  }
+  final xref = out.length;
+  out.write('xref\n0 ${objects.length + 1}\n0000000000 65535 f \n');
+  for (final offset in offsets) {
+    out.write('${offset.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  out.write('trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n');
+  out.write('startxref\n$xref\n%%EOF\n');
+  return latin1.encode(out.toString());
+}
+
 /// Where PaperWarden's PDFium lies inside the installed APK, per ABI:
 /// `[start, end)` byte offsets of each stored `libpaperwarden_pdfium.so`.
 ///
@@ -200,6 +232,7 @@ void main() {
     final output = File('${root.path}/direct-${sequence++}.ppm')..createSync();
     return callRenderService(
       EngineRequest(
+        page: 0,
         input: input,
         output: output.path,
         maxWidth: box,
@@ -215,6 +248,7 @@ void main() {
   test('a job renders through the service and its page is verified', () async {
     final out = destination();
     final result = await renderPdf(
+      page: 0,
       path: pdf,
       jobsDir: jobs(),
       destination: out,
@@ -229,6 +263,42 @@ void main() {
     expect(latin1.decode(bytes.sublist(0, 15)), 'P6\n200 200\n255\n');
     expect(bytes.length, 15 + 200 * 200 * 3);
     expect(result.notices, isEmpty);
+    expectNoWorkspace();
+  });
+
+  test('any page renders, with the page count and its text (#88)', () async {
+    final three = '${root.path}/three-pages.pdf';
+    await File(three).writeAsBytes(textPdf(3));
+    final out = destination();
+    final result = await renderPdf(
+      page: 2,
+      path: three,
+      jobsDir: jobs(),
+      destination: out,
+      maxWidth: 200,
+      maxHeight: 200,
+      cancel: CancelHandle(),
+      engine: renderInService,
+    );
+    expect(result.pageCount, 3);
+    expect(result.text, contains('Page 3'));
+    expect(latin1.decode(File(out).readAsBytesSync().sublist(0, 15)),
+        'P6\n200 200\n255\n');
+
+    await expectLater(
+      renderPdf(
+        page: 3,
+        path: three,
+        jobsDir: jobs(),
+        destination: destination(),
+        maxWidth: 200,
+        maxHeight: 200,
+        cancel: CancelHandle(),
+        engine: renderInService,
+      ),
+      throwsA(isA<BridgeError>().having(
+          (e) => e.message, 'message', 'the page is outside the document')),
+    );
     expectNoWorkspace();
   });
 
@@ -302,6 +372,7 @@ void main() {
     Future<EngineOutcome> starved(EngineRequest request) async {
       final answer = await callRenderService(
         EngineRequest(
+          page: request.page,
           input: request.input,
           output: request.output,
           maxWidth: 4096,
@@ -318,6 +389,7 @@ void main() {
     Future<EngineOutcome> overdue(EngineRequest request) async {
       final answer = await callRenderService(
         EngineRequest(
+          page: request.page,
           input: request.input,
           output: request.output,
           maxWidth: request.maxWidth,
@@ -340,6 +412,7 @@ void main() {
       final out = destination();
       await expectLater(
         renderPdf(
+          page: 0,
           path: pdf,
           jobsDir: jobs(),
           destination: out,
@@ -379,6 +452,7 @@ void main() {
         var notices = <DocumentNotice>[];
         try {
           final rendered = await renderPdf(
+            page: 0,
             path: '$corpusRoot/$path',
             jobsDir: jobs(),
             destination: destination(),

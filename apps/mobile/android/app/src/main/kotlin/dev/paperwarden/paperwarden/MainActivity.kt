@@ -42,6 +42,7 @@ class MainActivity : FlutterActivity() {
         return RenderClient.Request(
             input = call.argument<String>("input") ?: return null,
             output = call.argument<String>("output") ?: return null,
+            page = int("page") ?: return null,
             maxWidth = int("maxWidth") ?: return null,
             maxHeight = int("maxHeight") ?: return null,
             maxInputBytes = long("maxInputBytes") ?: return null,

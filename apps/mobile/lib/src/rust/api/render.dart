@@ -12,9 +12,10 @@ import 'probe.dart';
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ServiceRender`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `process`
 
-/// Renders the PDF at `path` inside `max_width` x `max_height` pixels through
-/// the job runner, with PDFium run by `engine`, and saves the first page as a
-/// PPM image at `destination`, which must not exist.
+/// Renders page `page` (from 0) of the PDF at `path` inside `max_width` x
+/// `max_height` pixels through the job runner, with PDFium run by `engine`,
+/// and saves it as a PPM image at `destination`, which must not exist. The
+/// result also carries the document's page count and the page's text.
 ///
 /// `jobs_dir` is the directory for job workspaces. Not `sync`: the call waits
 /// for the service on a worker thread.
@@ -28,11 +29,12 @@ import 'probe.dart';
 /// - [`BridgeErrorKind::TimedOut`] past the job's time limit.
 /// - [`BridgeErrorKind::Cancelled`] if `cancel` is cancelled.
 /// - [`BridgeErrorKind::EngineFailed`] if the render failed, crashed, or
-///   produced output that did not verify.
+///   produced output that did not verify, or `page` is past the last page.
 Future<RenderedPdf> renderPdf(
         {required String path,
         required String jobsDir,
         required String destination,
+        required int page,
         required int maxWidth,
         required int maxHeight,
         required CancelHandle cancel,
@@ -41,6 +43,7 @@ Future<RenderedPdf> renderPdf(
         path: path,
         jobsDir: jobsDir,
         destination: destination,
+        page: page,
         maxWidth: maxWidth,
         maxHeight: maxHeight,
         cancel: cancel,
@@ -93,6 +96,9 @@ class EngineOutcome {
 /// workspace: the staged copy, never the original, and an output file that
 /// already exists and is empty.
 class EngineRequest {
+  /// The page to render, from 0.
+  final int page;
+
   /// The staged copy of the input.
   final String input;
 
@@ -118,6 +124,7 @@ class EngineRequest {
   final BigInt memoryBudgetBytes;
 
   const EngineRequest({
+    required this.page,
     required this.input,
     required this.output,
     required this.maxWidth,
@@ -130,6 +137,7 @@ class EngineRequest {
 
   @override
   int get hashCode =>
+      page.hashCode ^
       input.hashCode ^
       output.hashCode ^
       maxWidth.hashCode ^
@@ -144,6 +152,7 @@ class EngineRequest {
       identical(this, other) ||
       other is EngineRequest &&
           runtimeType == other.runtimeType &&
+          page == other.page &&
           input == other.input &&
           output == other.output &&
           maxWidth == other.maxWidth &&
@@ -154,7 +163,7 @@ class EngineRequest {
           memoryBudgetBytes == other.memoryBudgetBytes;
 }
 
-/// A rendered document's first page, saved as a PPM image.
+/// A rendered page, saved as a PPM image.
 class RenderedPdf {
   /// Bytes written to the destination.
   final BigInt bytes;
@@ -162,13 +171,23 @@ class RenderedPdf {
   /// What the user must be told about the document.
   final List<DocumentNotice> notices;
 
+  /// Pages in the document (#88).
+  final int pageCount;
+
+  /// The page's text as PDFium extracts it, for screen readers; at most
+  /// 64 KiB, empty if the page has none.
+  final String text;
+
   const RenderedPdf({
     required this.bytes,
     required this.notices,
+    required this.pageCount,
+    required this.text,
   });
 
   @override
-  int get hashCode => bytes.hashCode ^ notices.hashCode;
+  int get hashCode =>
+      bytes.hashCode ^ notices.hashCode ^ pageCount.hashCode ^ text.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -176,5 +195,7 @@ class RenderedPdf {
       other is RenderedPdf &&
           runtimeType == other.runtimeType &&
           bytes == other.bytes &&
-          notices == other.notices;
+          notices == other.notices &&
+          pageCount == other.pageCount &&
+          text == other.text;
 }

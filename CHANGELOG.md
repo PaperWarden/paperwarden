@@ -121,3 +121,8 @@ All notable changes will be documented here after the first release baseline.
   `transform_bytes` and `merge_bytes` with PaperWarden's limits in effect,
   with qpdf built for coverage in CI, and `transform_spec` fuzzes the
   transform encoding the isolated service decodes.
+- The render service now renders any page, not only the first (PW-048,
+  #88): `render_pdf` takes a page index and returns the document's page count
+  and the page's text for screen readers (at most 64 KiB). The service checks
+  the page against the document and answers with the count, the text and the
+  image together; the app checks that answer before it keeps the image.

@@ -343,6 +343,7 @@ fn wire__crate__api__render__render_pdf_impl(
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_jobs_dir = <String>::sse_decode(&mut deserializer);
             let api_destination = <String>::sse_decode(&mut deserializer);
+            let api_page = <u32>::sse_decode(&mut deserializer);
             let api_max_width = <u32>::sse_decode(&mut deserializer);
             let api_max_height = <u32>::sse_decode(&mut deserializer);
             let api_cancel = <RustOpaqueMoi<
@@ -375,6 +376,7 @@ fn wire__crate__api__render__render_pdf_impl(
                         api_path,
                         api_jobs_dir,
                         api_destination,
+                        api_page,
                         api_max_width,
                         api_max_height,
                         &*api_cancel_guard,
@@ -807,6 +809,7 @@ impl SseDecode for crate::api::render::EngineOutcome {
 impl SseDecode for crate::api::render::EngineRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_page = <u32>::sse_decode(deserializer);
         let mut var_input = <String>::sse_decode(deserializer);
         let mut var_output = <String>::sse_decode(deserializer);
         let mut var_maxWidth = <u32>::sse_decode(deserializer);
@@ -816,6 +819,7 @@ impl SseDecode for crate::api::render::EngineRequest {
         let mut var_timeLimitMs = <u64>::sse_decode(deserializer);
         let mut var_memoryBudgetBytes = <u64>::sse_decode(deserializer);
         return crate::api::render::EngineRequest {
+            page: var_page,
             input: var_input,
             output: var_output,
             max_width: var_maxWidth,
@@ -986,9 +990,13 @@ impl SseDecode for crate::api::render::RenderedPdf {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_bytes = <u64>::sse_decode(deserializer);
         let mut var_notices = <Vec<crate::api::document::DocumentNotice>>::sse_decode(deserializer);
+        let mut var_pageCount = <u32>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
         return crate::api::render::RenderedPdf {
             bytes: var_bytes,
             notices: var_notices,
+            page_count: var_pageCount,
+            text: var_text,
         };
     }
 }
@@ -1253,6 +1261,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::render::EngineOutcome>
 impl flutter_rust_bridge::IntoDart for crate::api::render::EngineRequest {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.page.into_into_dart().into_dart(),
             self.input.into_into_dart().into_dart(),
             self.output.into_into_dart().into_dart(),
             self.max_width.into_into_dart().into_dart(),
@@ -1386,6 +1395,8 @@ impl flutter_rust_bridge::IntoDart for crate::api::render::RenderedPdf {
         [
             self.bytes.into_into_dart().into_dart(),
             self.notices.into_into_dart().into_dart(),
+            self.page_count.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -1584,6 +1595,7 @@ impl SseEncode for crate::api::render::EngineOutcome {
 impl SseEncode for crate::api::render::EngineRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.page, serializer);
         <String>::sse_encode(self.input, serializer);
         <String>::sse_encode(self.output, serializer);
         <u32>::sse_encode(self.max_width, serializer);
@@ -1735,6 +1747,8 @@ impl SseEncode for crate::api::render::RenderedPdf {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.bytes, serializer);
         <Vec<crate::api::document::DocumentNotice>>::sse_encode(self.notices, serializer);
+        <u32>::sse_encode(self.page_count, serializer);
+        <String>::sse_encode(self.text, serializer);
     }
 }
 

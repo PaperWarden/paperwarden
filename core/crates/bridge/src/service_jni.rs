@@ -50,6 +50,7 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_render(
     _class: *mut c_void,
     input: i32,
     output: i32,
+    page: i32,
     max_width: i32,
     max_height: i32,
     max_input_bytes: i64,
@@ -61,6 +62,7 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_render(
     let (input, output) = (take(input), take(output));
     let request = (|| {
         Some(ServiceRequest {
+            page: u32::try_from(page).ok()?,
             max_width: u32::try_from(max_width).ok()?,
             max_height: u32::try_from(max_height).ok()?,
             max_input_bytes: unsigned(max_input_bytes)?,

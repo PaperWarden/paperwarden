@@ -58,6 +58,7 @@ class RenderService : Service() {
     private fun render(data: Parcel): Int {
         val input = data.readFileDescriptor()
         val output = data.readFileDescriptor()
+        val page = data.readInt()
         val maxWidth = data.readInt()
         val maxHeight = data.readInt()
         val maxInputBytes = data.readLong()
@@ -71,7 +72,7 @@ class RenderService : Service() {
         }
         // Ownership of both descriptors passes to Rust, which closes them.
         return RenderNative.render(
-            input.detachFd(), output.detachFd(), maxWidth, maxHeight,
+            input.detachFd(), output.detachFd(), page, maxWidth, maxHeight,
             maxInputBytes, maxOutputBytes, timeLimitMs, memoryBudgetBytes,
         )
     }
@@ -204,6 +205,7 @@ internal object RenderNative {
     external fun render(
         input: Int,
         output: Int,
+        page: Int,
         maxWidth: Int,
         maxHeight: Int,
         maxInputBytes: Long,
