@@ -21,6 +21,7 @@ class MainActivity : FlutterActivity() {
                 val job: () -> Map<String, Any> = when (call.method) {
                     "render" -> parse(call)?.let { request -> { client.render(request) } }
                     "transform" -> parseTransform(call)?.let { request -> { client.transform(request) } }
+                    "merge" -> parseMerge(call)?.let { request -> { client.merge(request) } }
                     else -> return@setMethodCallHandler result.notImplemented()
                 } ?: return@setMethodCallHandler result.error("invalid", "missing argument", null)
                 renders.execute {
@@ -43,6 +44,20 @@ class MainActivity : FlutterActivity() {
             output = call.argument<String>("output") ?: return null,
             maxWidth = int("maxWidth") ?: return null,
             maxHeight = int("maxHeight") ?: return null,
+            maxInputBytes = long("maxInputBytes") ?: return null,
+            maxOutputBytes = long("maxOutputBytes") ?: return null,
+            timeLimitMs = long("timeLimitMs") ?: return null,
+            memoryBudgetBytes = long("memoryBudgetBytes") ?: return null,
+        )
+    }
+
+    private fun parseMerge(call: MethodCall): RenderClient.MergeRequest? {
+        fun long(name: String): Long? = (call.argument<Any>(name) as? Number)?.toLong()
+        val inputs = (call.argument<List<*>>("inputs") ?: return null).map { it as? String ?: return null }
+        return RenderClient.MergeRequest(
+            inputs = inputs,
+            output = call.argument<String>("output") ?: return null,
+            transform = call.argument<ByteArray>("transform") ?: return null,
             maxInputBytes = long("maxInputBytes") ?: return null,
             maxOutputBytes = long("maxOutputBytes") ?: return null,
             timeLimitMs = long("timeLimitMs") ?: return null,

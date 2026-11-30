@@ -30,7 +30,9 @@ import java.io.File
 class RenderService : Service() {
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            if (code != RenderProtocol.RENDER && code != RenderProtocol.TRANSFORM) {
+            if (code != RenderProtocol.RENDER && code != RenderProtocol.TRANSFORM &&
+                code != RenderProtocol.MERGE
+            ) {
                 return super.onTransact(code, data, reply, flags)
             }
             data.enforceInterface(RenderProtocol.DESCRIPTOR)
@@ -38,7 +40,11 @@ class RenderService : Service() {
             if (Binder.getCallingUid() != applicationInfo.uid) {
                 throw SecurityException("render requests come from PaperWarden only")
             }
-            val status = if (code == RenderProtocol.RENDER) render(data) else transform(data)
+            val status = when (code) {
+                RenderProtocol.RENDER -> render(data)
+                RenderProtocol.TRANSFORM -> transform(data)
+                else -> merge(data)
+            }
             reply?.writeInt(status)
             reply?.writeInt(Process.myPid())
             reply?.writeInt(Process.myUid())
@@ -104,6 +110,51 @@ class RenderService : Service() {
         )
     }
 
+    private fun merge(data: Parcel): Int {
+        val count = data.readInt()
+        if (count < 2 || count > RenderProtocol.MAX_INPUTS) return RenderProtocol.INVALID_REQUEST
+        val inputs = List(count) { data.readFileDescriptor() }
+        val output = data.readFileDescriptor()
+        val spec = data.createByteArray()
+        val maxInputBytes = data.readLong()
+        val maxOutputBytes = data.readLong()
+        val timeLimitMs = data.readLong()
+        val memoryBudgetBytes = data.readLong()
+        if (inputs.any { it == null } || output == null || spec == null ||
+            spec.size > RenderProtocol.MAX_SPEC_BYTES
+        ) {
+            inputs.forEach { it?.close() }
+            output?.close()
+            spec?.fill(0)
+            return RenderProtocol.INVALID_REQUEST
+        }
+        // The handoff Rust reads (paperwarden_qpdf::service::split_handoff):
+        // the input count, each input's descriptor in order, then the encoded
+        // transform, all little-endian, through a pipe in memory.
+        val handoff = java.nio.ByteBuffer.allocate(4 + 4 * count + spec.size)
+            .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        handoff.putInt(count)
+        // Ownership of every input passes to Rust, which closes them.
+        inputs.forEach { handoff.putInt(it!!.detachFd()) }
+        handoff.put(spec)
+        spec.fill(0)
+        val bytes = handoff.array()
+        val (handoffRead, handoffWrite) = ParcelFileDescriptor.createPipe()
+        try {
+            ParcelFileDescriptor.AutoCloseOutputStream(handoffWrite).use { it.write(bytes) }
+        } catch (error: java.io.IOException) {
+            handoffRead.close()
+            output.close()
+            return RenderProtocol.INVALID_REQUEST
+        } finally {
+            bytes.fill(0)
+        }
+        return RenderNative.merge(
+            output.detachFd(), handoffRead.detachFd(),
+            maxInputBytes, maxOutputBytes, timeLimitMs, memoryBudgetBytes,
+        )
+    }
+
     override fun onBind(intent: Intent): IBinder = binder
 
     private fun isIsolated(): Boolean =
@@ -128,6 +179,10 @@ internal object RenderProtocol {
     const val DESCRIPTOR = "dev.paperwarden.paperwarden.RenderService"
     const val RENDER = IBinder.FIRST_CALL_TRANSACTION
     const val TRANSFORM = IBinder.FIRST_CALL_TRANSACTION + 1
+    const val MERGE = IBinder.FIRST_CALL_TRANSACTION + 2
+
+    /** `paperwarden_core::runner::MAX_INPUTS`. */
+    const val MAX_INPUTS = 32
 
     /** `paperwarden_qpdf::MAX_SPEC_BYTES`. */
     const val MAX_SPEC_BYTES = 4096
@@ -151,6 +206,16 @@ internal object RenderNative {
         output: Int,
         maxWidth: Int,
         maxHeight: Int,
+        maxInputBytes: Long,
+        maxOutputBytes: Long,
+        timeLimitMs: Long,
+        memoryBudgetBytes: Long,
+    ): Int
+
+    @JvmStatic
+    external fun merge(
+        output: Int,
+        handoff: Int,
         maxInputBytes: Long,
         maxOutputBytes: Long,
         timeLimitMs: Long,

@@ -18,7 +18,7 @@ use paperwarden_core::{
     CancellationToken, JobError, JobId, JobLimits, JobRunner, Notice, Operation, Outcome,
 };
 use paperwarden_pdf_scan::{scan, ScanError, ScanLimits};
-use paperwarden_qpdf::service::{transform_job, JobBounds, ServiceStatus};
+use paperwarden_qpdf::service::{transform_job, transform_job_many, JobBounds, ServiceStatus};
 use paperwarden_qpdf::{
     available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes,
     PageRange, QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
@@ -421,6 +421,56 @@ fn merging_in_memory_appends_every_page_in_order() {
         Err(QpdfError::OutputTooLarge)
     );
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn the_service_merges_its_inputs_in_order() {
+    require_qpdf();
+    let one = fs::read(corpus("valid/pdf/one-page.pdf")).unwrap();
+    let two = fs::read(corpus("valid/pdf/two-pages-flate.pdf")).unwrap();
+    let spec = merge().encode().unwrap();
+    let later = || Instant::now() + Duration::from_secs(30);
+
+    let mut output = Vec::new();
+    let status = transform_job_many(
+        vec![&one[..], &two[..], &one[..]],
+        &mut output,
+        &spec,
+        &bounds(),
+        later(),
+    );
+    assert_eq!(status, ServiceStatus::Transformed);
+    let merged = transform_bytes(&output, &Transform::Rewrite, u64::MAX).unwrap();
+    assert_eq!(merged.pages, 4);
+
+    // The inputs share the input limit.
+    let tight = JobBounds {
+        max_input_bytes: (one.len() + two.len() - 1) as u64,
+        ..bounds()
+    };
+    let mut output = Vec::new();
+    let status = transform_job_many(
+        vec![&one[..], &two[..]],
+        &mut output,
+        &spec,
+        &tight,
+        later(),
+    );
+    assert_eq!(status, ServiceStatus::InputTooLarge);
+    assert!(output.is_empty());
+
+    // A second input qpdf cannot read fails the merge; nothing is written.
+    let mut output = Vec::new();
+    let status = transform_job_many(
+        vec![&one[..], &b"MZ not a pdf"[..]],
+        &mut output,
+        &spec,
+        &bounds(),
+        later(),
+    );
+    assert_eq!(status, ServiceStatus::TransformFailed);
+    assert!(output.is_empty());
 }
 
 fn count(haystack: &[u8], needle: &[u8]) -> usize {

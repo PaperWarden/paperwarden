@@ -221,6 +221,166 @@ impl Drop for Encoded {
     }
 }
 
+/// What the service is asked to do for a merge (#84). Paths are inside the
+/// job's workspace: the staged copies, in order, never the originals, and an
+/// output file that already exists and is empty.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MergeRequest {
+    /// The staged copies of the inputs, in the order to merge them.
+    pub inputs: Vec<String>,
+    /// The job's output file.
+    pub output: String,
+    /// The encoded transform: a merge of the inputs.
+    pub transform: Vec<u8>,
+    /// The job's input limit, shared by every input.
+    pub max_input_bytes: u64,
+    /// The job's output limit.
+    pub max_output_bytes: u64,
+    /// The time left in the job, in milliseconds; at least 1.
+    pub time_limit_ms: u64,
+    /// Memory qpdf may use above the service's starting size.
+    pub memory_budget_bytes: u64,
+}
+
+/// Merges the PDFs at `paths`, in order, through the job runner, with qpdf
+/// run by `engine`, and saves the result at `destination`, which must not
+/// exist (#84). Every input is staged, validated by content and pre-checked
+/// in this process; only the merge leaves it. The result must pass the
+/// pre-check too.
+///
+/// # Errors
+///
+/// As [`transform_pdf`]; also `InvalidInput` for fewer than two paths or
+/// more than one job takes.
+pub fn merge_pdfs(
+    paths: Vec<String>,
+    jobs_dir: String,
+    destination: String,
+    cancel: &CancelHandle,
+    engine: impl Fn(MergeRequest) -> DartFnFuture<EngineOutcome>,
+) -> Result<TransformedPdf, BridgeError> {
+    merge_with(
+        &paths,
+        &jobs_dir,
+        &destination,
+        cancel,
+        JobLimits::default(),
+        |request| futures_executor::block_on(engine(request)),
+    )
+}
+
+fn merge_with(
+    paths: &[String],
+    jobs_dir: &str,
+    destination: &str,
+    cancel: &CancelHandle,
+    limits: JobLimits,
+    engine: impl Fn(MergeRequest) -> EngineOutcome,
+) -> Result<TransformedPdf, BridgeError> {
+    if paths.len() < 2 {
+        return Err(BridgeError::invalid_input(
+            "merging needs at least two PDFs",
+        ));
+    }
+    let encoded = Encoded(
+        Transform::Merge { others: Vec::new() }
+            .encode()
+            .map_err(|error| BridgeError::invalid_input(error.to_string()))?,
+    );
+    let processor = ServiceMerge {
+        engine,
+        encoded: &encoded,
+        limits,
+    };
+    let verifier = TransformVerifier { encrypted: false };
+    let validator = MagicBytes::new(0, b"%PDF-");
+    let operation = Operation {
+        validator: &validator,
+        processor: &processor,
+        verifier: &verifier,
+    };
+    let inputs: Vec<&Path> = paths.iter().map(Path::new).collect();
+    let runner = JobRunner::new(jobs_dir, limits);
+    let mut ready = runner
+        .run_many(job_id("merge")?, &inputs, &operation, cancel.token())
+        .map_err(|report| report_error(&report))?;
+    let exported = ready.export_to(Path::new(destination));
+    let report = ready.finish();
+    let bytes = exported.map_err(job_error)?;
+    Ok(TransformedPdf {
+        bytes,
+        notices: report.notices.into_iter().map(document_notice).collect(),
+    })
+}
+
+struct ServiceMerge<'a, F> {
+    engine: F,
+    encoded: &'a Encoded,
+    limits: JobLimits,
+}
+
+impl<F: Fn(MergeRequest) -> EngineOutcome> Processor for ServiceMerge<'_, F> {
+    fn process(&self, context: &mut ProcessContext<'_>) -> Result<(), EngineError> {
+        // Every input passes PaperWarden's pre-check here, in the app
+        // process, before any of them reaches qpdf.
+        let mut notices = Vec::new();
+        let mut inputs = Vec::with_capacity(context.inputs().len());
+        for input in context.inputs() {
+            let mut bytes = Vec::new();
+            File::open(input.path())?
+                .take(input.len())
+                .read_to_end(&mut bytes)?;
+            let report = precheck(&bytes, &ScanLimits::default(), || context.checkpoint())?;
+            notices.extend(report.notices());
+            inputs.push(
+                input
+                    .path()
+                    .to_str()
+                    .ok_or(EngineError::Failed(
+                        "the workspace path cannot be passed on",
+                    ))?
+                    .to_owned(),
+            );
+        }
+        for notice in notices {
+            context.notice(notice);
+        }
+        context.checkpoint()?;
+
+        drop(context.create_output()?);
+        let time_limit = context
+            .remaining_time()
+            .unwrap_or_else(|| self.limits.max_duration())
+            .min(MAX_TIME_LIMIT);
+        if time_limit.is_zero() {
+            return Err(Interruption::TimedOut.into());
+        }
+        let output = context
+            .output_path()
+            .to_str()
+            .ok_or(EngineError::Failed(
+                "the workspace path cannot be passed on",
+            ))?
+            .to_owned();
+        let request = MergeRequest {
+            inputs,
+            output,
+            transform: self.encoded.0.clone(),
+            max_input_bytes: self.limits.max_input_bytes(),
+            max_output_bytes: self.limits.max_output_bytes(),
+            time_limit_ms: u64::try_from(time_limit.as_millis())
+                .unwrap_or(u64::MAX)
+                .max(1),
+            memory_budget_bytes: DEFAULT_MEMORY_BUDGET,
+        };
+        if outcome_result((self.engine)(request))? {
+            context.notice(Notice::Repaired);
+        }
+        context.checkpoint()?;
+        Ok(())
+    }
+}
+
 struct ServiceTransform<'a, F> {
     engine: F,
     transform: &'a Transform,
@@ -648,6 +808,89 @@ mod tests {
             assert!(!Path::new(&dirs.destination()).exists());
             dirs.assert_no_workspace();
         }
+    }
+
+    fn merge(
+        dirs: &Dirs,
+        inputs: &[String],
+        engine: impl Fn(MergeRequest) -> EngineOutcome,
+    ) -> Result<TransformedPdf, BridgeError> {
+        merge_with(
+            inputs,
+            &dirs.jobs(),
+            &dirs.destination(),
+            &CancelHandle::new(),
+            limits(),
+            engine,
+        )
+    }
+
+    #[test]
+    fn a_merge_hands_the_staged_copies_to_the_service_in_order() {
+        let dirs = Dirs::new("merge");
+        let inputs = vec![
+            corpus("valid/pdf/two-pages-flate.pdf"),
+            corpus("valid/pdf/one-page.pdf"),
+            corpus("security/pdf/javascript-openaction.pdf"),
+        ];
+        let seen = RefCell::new(None);
+        let done = merge(&dirs, &inputs, |request| {
+            assert_eq!(request.inputs.len(), 3);
+            for (staged, original) in request.inputs.iter().zip(&inputs) {
+                assert!(staged.starts_with(&dirs.jobs()), "{staged}");
+                assert_eq!(fs::read(staged).unwrap(), fs::read(original).unwrap());
+            }
+            fs::copy(corpus("valid/pdf/one-page.pdf"), &request.output).unwrap();
+            *seen.borrow_mut() = Some(request);
+            finished(ServiceStatus::Transformed)
+        })
+        .unwrap();
+        // The third input's scripts are flagged, as for any pre-checked input.
+        assert!(done.notices.contains(&DocumentNotice::Scripts));
+        let request = seen.into_inner().unwrap();
+        assert_eq!(
+            Transform::decode(&request.transform),
+            Some(Transform::Merge { others: Vec::new() })
+        );
+        assert!((1..=30_000).contains(&request.time_limit_ms));
+        dirs.assert_no_workspace();
+    }
+
+    #[test]
+    fn a_bad_input_anywhere_never_reaches_the_service() {
+        let dirs = Dirs::new("merge-bad");
+        let one = corpus("valid/pdf/one-page.pdf");
+        let not_pdf = dirs.root.join("not-a.pdf");
+        fs::write(&not_pdf, b"MZ an executable").unwrap();
+        let not_pdf = not_pdf.to_string_lossy().into_owned();
+        let bomb = corpus("security/pdf/flate-bomb.pdf");
+        for (inputs, kind) in [
+            (vec![one.clone(), not_pdf], BridgeErrorKind::Refused),
+            (vec![one.clone(), bomb], BridgeErrorKind::Refused),
+            (vec![one.clone()], BridgeErrorKind::InvalidInput),
+        ] {
+            let error = merge(&dirs, &inputs, |_| panic!("the service was reached")).unwrap_err();
+            assert_eq!(error.kind, kind, "{inputs:?}");
+            assert!(!Path::new(&dirs.destination()).exists());
+            dirs.assert_no_workspace();
+        }
+    }
+
+    #[test]
+    fn a_merged_result_must_pass_the_pre_check() {
+        let dirs = Dirs::new("merge-verify");
+        let inputs = vec![
+            corpus("valid/pdf/one-page.pdf"),
+            corpus("valid/pdf/one-page.pdf"),
+        ];
+        let error = merge(&dirs, &inputs, |request| {
+            fs::copy(corpus("security/pdf/flate-bomb.pdf"), &request.output).unwrap();
+            finished(ServiceStatus::Transformed)
+        })
+        .unwrap_err();
+        assert_eq!(error.kind, BridgeErrorKind::EngineFailed);
+        assert!(!Path::new(&dirs.destination()).exists());
+        dirs.assert_no_workspace();
     }
 
     #[test]

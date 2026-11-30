@@ -109,3 +109,65 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_transform(
     };
     paperwarden_qpdf::service::serve(input, output, spec, &bounds).code()
 }
+
+/// `dev.paperwarden.paperwarden.RenderNative.merge`: qpdf merging several
+/// inputs (#84). `handoff` is a pipe the service filled with the number of
+/// inputs, each input's descriptor (detached for Rust to own), and the
+/// encoded transform ([`paperwarden_qpdf::service::split_handoff`]).
+#[no_mangle]
+pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_merge(
+    _env: *mut c_void,
+    _class: *mut c_void,
+    output: i32,
+    handoff: i32,
+    max_input_bytes: i64,
+    max_output_bytes: i64,
+    time_limit_ms: i64,
+    memory_budget_bytes: i64,
+) -> i32 {
+    use paperwarden_qpdf::service::{serve_many, split_handoff, MAX_HANDOFF_BYTES};
+    use std::io::Read;
+
+    let (output, handoff) = (take(output), take(handoff));
+    let Some(handoff) = handoff else {
+        return ServiceStatus::InvalidRequest.code();
+    };
+    let mut bytes = Vec::new();
+    let limit = u64::try_from(MAX_HANDOFF_BYTES).unwrap_or(u64::MAX);
+    if handoff
+        .take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .is_err()
+        || bytes.len() > MAX_HANDOFF_BYTES
+    {
+        bytes.fill(0);
+        return ServiceStatus::InvalidRequest.code();
+    }
+    // The service detached every listed descriptor for us, so each is owned
+    // from here on and closed on every path, even if the request is refused.
+    let Some((descriptors, spec)) = split_handoff(&bytes) else {
+        bytes.fill(0);
+        return ServiceStatus::InvalidRequest.code();
+    };
+    let inputs: Vec<File> = descriptors.iter().filter_map(|&fd| take(fd)).collect();
+    let spec = spec.to_vec();
+    bytes.fill(0);
+    let bounds = (|| {
+        Some(JobBounds {
+            max_input_bytes: unsigned(max_input_bytes)?,
+            max_output_bytes: unsigned(max_output_bytes)?,
+            time_limit: Duration::from_millis(unsigned(time_limit_ms)?),
+            memory_budget: unsigned(memory_budget_bytes)?,
+        })
+    })();
+    let (Some(output), Some(bounds)) = (output, bounds) else {
+        return ServiceStatus::InvalidRequest.code();
+    };
+    if inputs.len() != descriptors.len() {
+        return ServiceStatus::InvalidRequest.code();
+    }
+    let status = serve_many(inputs, output, &spec, &bounds).code();
+    let mut spec = spec;
+    spec.fill(0);
+    status
+}

@@ -1,2 +1,2 @@
-repairing 200000 objects: finished 18 in 2677 ms
-killed: timedOut after 1177 ms
+repairing 200000 objects: finished 18 in 2568 ms
+killed: timedOut after 1161 ms

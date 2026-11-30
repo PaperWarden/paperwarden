@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
 import 'render.dart';
 
-// These functions are ignored because they are not marked as `pub`: `outcome_result`, `to_transform`, `transform_with`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceTransform`, `TransformVerifier`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `verify`
+// These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_transform`, `transform_with`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceMerge`, `ServiceTransform`, `TransformVerifier`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
 
 /// Runs `transform` on the PDF at `path` through the job runner, with qpdf
 /// run by `engine`, and saves the result at `destination`, which must not
@@ -44,6 +44,88 @@ Future<TransformedPdf> transformPdf(
         transform: transform,
         cancel: cancel,
         engine: engine);
+
+/// Merges the PDFs at `paths`, in order, through the job runner, with qpdf
+/// run by `engine`, and saves the result at `destination`, which must not
+/// exist (#84). Every input is staged, validated by content and pre-checked
+/// in this process; only the merge leaves it. The result must pass the
+/// pre-check too.
+///
+/// # Errors
+///
+/// As [`transform_pdf`]; also `InvalidInput` for fewer than two paths or
+/// more than one job takes.
+Future<TransformedPdf> mergePdfs(
+        {required List<String> paths,
+        required String jobsDir,
+        required String destination,
+        required CancelHandle cancel,
+        required FutureOr<EngineOutcome> Function(MergeRequest) engine}) =>
+    RustLib.instance.api.crateApiTransformMergePdfs(
+        paths: paths,
+        jobsDir: jobsDir,
+        destination: destination,
+        cancel: cancel,
+        engine: engine);
+
+/// What the service is asked to do for a merge (#84). Paths are inside the
+/// job's workspace: the staged copies, in order, never the originals, and an
+/// output file that already exists and is empty.
+class MergeRequest {
+  /// The staged copies of the inputs, in the order to merge them.
+  final List<String> inputs;
+
+  /// The job's output file.
+  final String output;
+
+  /// The encoded transform: a merge of the inputs.
+  final Uint8List transform;
+
+  /// The job's input limit, shared by every input.
+  final BigInt maxInputBytes;
+
+  /// The job's output limit.
+  final BigInt maxOutputBytes;
+
+  /// The time left in the job, in milliseconds; at least 1.
+  final BigInt timeLimitMs;
+
+  /// Memory qpdf may use above the service's starting size.
+  final BigInt memoryBudgetBytes;
+
+  const MergeRequest({
+    required this.inputs,
+    required this.output,
+    required this.transform,
+    required this.maxInputBytes,
+    required this.maxOutputBytes,
+    required this.timeLimitMs,
+    required this.memoryBudgetBytes,
+  });
+
+  @override
+  int get hashCode =>
+      inputs.hashCode ^
+      output.hashCode ^
+      transform.hashCode ^
+      maxInputBytes.hashCode ^
+      maxOutputBytes.hashCode ^
+      timeLimitMs.hashCode ^
+      memoryBudgetBytes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is MergeRequest &&
+          runtimeType == other.runtimeType &&
+          inputs == other.inputs &&
+          output == other.output &&
+          transform == other.transform &&
+          maxInputBytes == other.maxInputBytes &&
+          maxOutputBytes == other.maxOutputBytes &&
+          timeLimitMs == other.timeLimitMs &&
+          memoryBudgetBytes == other.memoryBudgetBytes;
+}
 
 /// A structural transform of one PDF.
 class PdfTransform {

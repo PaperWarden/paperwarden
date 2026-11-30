@@ -80,6 +80,23 @@ bridge's job, status mapping and verification with stand-in services
 (`cargo test -p paperwarden_bridge`). Deliberately breaking rotation,
 extraction, the deadline, the verifier or the pre-check fails them.
 
+## Merge in the service (#84)
+
+`merge_pdfs` stages every input with `JobRunner::run_many` and pre-checks
+each in the app; only the merge goes to the service. The Binder call carries
+one descriptor per input, and `RenderService` writes a handoff into the
+job's in-memory pipe: the input count, each descriptor (detached for Rust to
+own), then the encoded transform. Rust parses it strictly (`split_handoff`)
+and merges with `merge_bytes` under the same confinement.
+
+Rerun on the emulator on 2026-11-29 with the corpus from #67 (22 PDFs): **7
+of 7 passed**, including a merge of 3 + 1 + 3 pages through the service (7
+pages) and a second input that is not a PDF, refused before the service was
+asked. All 22 corpus PDFs met their outcome, the encrypted ones included: the
+three that open without a password were rewritten, the one that needs a
+password was refused, and the encrypted bomb and encrypted JavaScript were
+caught by the pre-check (`android-x64-emulator.jsonl`).
+
 ## Findings
 
 1. **A page without `/Resources` is a repair.** qpdf warns about it, so a

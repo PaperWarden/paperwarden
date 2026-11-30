@@ -40,7 +40,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1593361945;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -114003348;
 
 // Section: executor
 
@@ -251,6 +251,70 @@ fn wire__crate__api__probe__core_version_impl(
                 let output_ok = Ok::<_, ()>(crate::api::probe::core_version())?;
                 std::result::Result::Ok(output_ok)
             })())
+        },
+    )
+}
+fn wire__crate__api__transform__merge_pdfs_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "merge_pdfs",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_paths = <Vec<String>>::sse_decode(&mut deserializer);
+            let api_jobs_dir = <String>::sse_decode(&mut deserializer);
+            let api_destination = <String>::sse_decode(&mut deserializer);
+            let api_cancel = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CancelHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_engine =
+                decode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
+                    <flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer),
+                );
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_cancel_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_cancel,
+                                0,
+                                false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_cancel_guard = Some(api_cancel.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_cancel_guard = api_cancel_guard.unwrap();
+                    let output_ok = crate::api::transform::merge_pdfs(
+                        api_paths,
+                        api_jobs_dir,
+                        api_destination,
+                        &*api_cancel_guard,
+                        api_engine,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
         },
     )
 }
@@ -518,6 +582,45 @@ fn decode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
         ))
     }
 }
+fn decode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
+    dart_opaque: flutter_rust_bridge::DartOpaque,
+) -> impl Fn(
+    crate::api::transform::MergeRequest,
+) -> flutter_rust_bridge::DartFnFuture<crate::api::render::EngineOutcome> {
+    use flutter_rust_bridge::IntoDart;
+
+    async fn body(
+        dart_opaque: flutter_rust_bridge::DartOpaque,
+        arg0: crate::api::transform::MergeRequest,
+    ) -> crate::api::render::EngineOutcome {
+        let args = vec![arg0.into_into_dart().into_dart()];
+        let message = FLUTTER_RUST_BRIDGE_HANDLER
+            .dart_fn_invoke(dart_opaque, args)
+            .await;
+
+        let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+        let action = deserializer.cursor.read_u8().unwrap();
+        let ans = match action {
+            0 => std::result::Result::Ok(<crate::api::render::EngineOutcome>::sse_decode(
+                &mut deserializer,
+            )),
+            1 => std::result::Result::Err(
+                <flutter_rust_bridge::for_generated::anyhow::Error>::sse_decode(&mut deserializer),
+            ),
+            _ => unreachable!(),
+        };
+        deserializer.end();
+        let ans = ans.expect("Dart throws exception but Rust side assume it is not failable");
+        ans
+    }
+
+    move |arg0: crate::api::transform::MergeRequest| {
+        flutter_rust_bridge::for_generated::convert_into_dart_fn_future(body(
+            dart_opaque.clone(),
+            arg0,
+        ))
+    }
+}
 fn decode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
     dart_opaque: flutter_rust_bridge::DartOpaque,
 ) -> impl Fn(
@@ -739,6 +842,18 @@ impl SseDecode for isize {
     }
 }
 
+impl SseDecode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<String>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::document::DocumentNotice> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -762,6 +877,28 @@ impl SseDecode for Vec<u8> {
             ans_.push(<u8>::sse_decode(deserializer));
         }
         return ans_;
+    }
+}
+
+impl SseDecode for crate::api::transform::MergeRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_inputs = <Vec<String>>::sse_decode(deserializer);
+        let mut var_output = <String>::sse_decode(deserializer);
+        let mut var_transform = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_maxInputBytes = <u64>::sse_decode(deserializer);
+        let mut var_maxOutputBytes = <u64>::sse_decode(deserializer);
+        let mut var_timeLimitMs = <u64>::sse_decode(deserializer);
+        let mut var_memoryBudgetBytes = <u64>::sse_decode(deserializer);
+        return crate::api::transform::MergeRequest {
+            inputs: var_inputs,
+            output: var_output,
+            transform: var_transform,
+            max_input_bytes: var_maxInputBytes,
+            max_output_bytes: var_maxOutputBytes,
+            time_limit_ms: var_timeLimitMs,
+            memory_budget_bytes: var_memoryBudgetBytes,
+        };
     }
 }
 
@@ -933,9 +1070,10 @@ fn pde_ffi_dispatcher_primary_impl(
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
         4 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -952,7 +1090,7 @@ fn pde_ffi_dispatcher_sync_impl(
         2 => wire__crate__api__probe__CancelHandle_is_cancelled_impl(ptr, rust_vec_len, data_len),
         3 => wire__crate__api__probe__CancelHandle_new_impl(ptr, rust_vec_len, data_len),
         5 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -1135,6 +1273,32 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::render::EngineRequest>
     for crate::api::render::EngineRequest
 {
     fn into_into_dart(self) -> crate::api::render::EngineRequest {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::transform::MergeRequest {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.inputs.into_into_dart().into_dart(),
+            self.output.into_into_dart().into_dart(),
+            self.transform.into_into_dart().into_dart(),
+            self.max_input_bytes.into_into_dart().into_dart(),
+            self.max_output_bytes.into_into_dart().into_dart(),
+            self.time_limit_ms.into_into_dart().into_dart(),
+            self.memory_budget_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::transform::MergeRequest
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::transform::MergeRequest>
+    for crate::api::transform::MergeRequest
+{
+    fn into_into_dart(self) -> crate::api::transform::MergeRequest {
         self
     }
 }
@@ -1448,6 +1612,16 @@ impl SseEncode for isize {
     }
 }
 
+impl SseEncode for Vec<String> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <String>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::document::DocumentNotice> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -1465,6 +1639,19 @@ impl SseEncode for Vec<u8> {
         for item in self {
             <u8>::sse_encode(item, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::transform::MergeRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<String>>::sse_encode(self.inputs, serializer);
+        <String>::sse_encode(self.output, serializer);
+        <Vec<u8>>::sse_encode(self.transform, serializer);
+        <u64>::sse_encode(self.max_input_bytes, serializer);
+        <u64>::sse_encode(self.max_output_bytes, serializer);
+        <u64>::sse_encode(self.time_limit_ms, serializer);
+        <u64>::sse_encode(self.memory_budget_bytes, serializer);
     }
 }
 

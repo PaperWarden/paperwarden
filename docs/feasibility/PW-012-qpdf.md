@@ -138,7 +138,7 @@ The `qpdf-ios` CI job (iOS 17 deployment target, macOS runner):
    - **Done in #82:** `JobRunner::run_many` stages an ordered list of inputs,
      and `QpdfProcessor` merges them in memory (`merge_bytes`), pre-checking
      each and checking the page count is their sum. In the Android service:
-     #84.
+     #84 (`merge_pdfs`).
 6. **No cancellation inside qpdf.** QPDFJob runs to completion; cancellation
    and the time limit take effect before and after it. Isolation (finding 1)
    would allow stopping it.
