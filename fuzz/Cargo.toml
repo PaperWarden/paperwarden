@@ -12,6 +12,7 @@ libfuzzer-sys = "0.4"
 paperwarden-core = { path = "../core" }
 paperwarden-store = { path = "../core/crates/store" }
 paperwarden-pdf-scan = { path = "../core/crates/pdf-scan" }
+paperwarden-qpdf = { path = "../core/crates/qpdf" }
 
 [[bin]]
 name = "job_id"
@@ -51,6 +52,20 @@ bench = false
 [[bin]]
 name = "pdf_scan"
 path = "fuzz_targets/pdf_scan.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "qpdf_transform"
+path = "fuzz_targets/qpdf_transform.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "transform_spec"
+path = "fuzz_targets/transform_spec.rs"
 test = false
 doc = false
 bench = false

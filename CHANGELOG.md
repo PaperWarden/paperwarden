@@ -117,3 +117,7 @@ All notable changes will be documented here after the first release baseline.
   `merge_pdfs` stages and pre-checks every input in the app, then hands the
   service one descriptor per input, in order, through the same in-memory
   pipe as the transform; qpdf merges them there under the same confinement.
+- Fuzzing now covers qpdf (#81): `qpdf_transform` runs hostile bytes through
+  `transform_bytes` and `merge_bytes` with PaperWarden's limits in effect,
+  with qpdf built for coverage in CI, and `transform_spec` fuzzes the
+  transform encoding the isolated service decodes.

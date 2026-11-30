@@ -14,19 +14,24 @@ fails when a rule is broken, not just on a panic.
 | `job_pipeline` | `JobRunner`, staging, limits, verification, export, cleanup | For any input file and any stub-engine behaviour (copy, no output, oversized output, engine error, cancellation, wrong output): invalid input never becomes exportable, export refuses to overwrite the original, an exported file holds exactly the verified output, the original is never modified, and no workspace remains afterwards. |
 | `store_search` | `paperwarden_store::Store::search`, `index_document`, `remove_document` | Any query is accepted as literal text and never errors, any text can be indexed and removed, and an unrelated indexed document stays findable. |
 | `pdf_scan` | `paperwarden_pdf_scan::scan`, with the default limits and with tight ones | Any input finishes without panicking, gives the same answer twice, reports no more objects or decoded bytes than its limits allow, and stops at the first checkpoint that asks it to. |
+| `transform_spec` | `paperwarden_qpdf::Transform::decode`, which the isolated Android service runs on bytes from the app (#80) | Never panics; accepts nothing over 4 KiB; whatever it accepts encodes back to exactly the same bytes, so each encoding has one meaning and no trailing data. |
+| `qpdf_transform` | qpdf itself, through `transform_bytes` and `merge_bytes` (ADR-0008), built from the fetched sources with coverage instrumentation | With PaperWarden's `LIMITS` in effect (checked on the first run), any input ends in a typed error or a result qpdf reads again with the same page count; extracting page 1 gives one page, rotating keeps every page, and merging the input with its rewrite gives twice the pages. qpdf's loggers discard everything, so nothing is printed. |
 
 The targets were checked against planted bugs: removing the backslash rule from
 `EntryPath` made `archive_entry_path` fail within about 1,500 runs without
 seeds, making export overwrite existing files made `job_pipeline` fail on
 its seeds, and letting NUL through to an FTS5 query made `store_search` fail
-within about 40 runs without seeds.
+within about 40 runs without seeds. For qpdf (#81): letting
+`Transform::decode` accept trailing bytes made `transform_spec` fail at once,
+and reporting one page too many for a repaired document made `qpdf_transform`
+fail within its seeds.
 
 ## Not covered yet
 
 The issue also names metadata, document containers and PDF boundaries. No code
 parses those yet; their fuzz targets are added with the engines that parse them
-(PDFium, qpdf, the archive engine). A target with nothing real to call would
-only give false assurance.
+(PDFium, the archive engine). A target with nothing real to call would only
+give false assurance.
 
 Other limits:
 
@@ -50,6 +55,12 @@ Locally, with the pinned nightly toolchain and `cargo install cargo-fuzz
 cargo +nightly-2026-08-26 fuzz run --fuzz-dir ../fuzz archive_entry_path \
   ../fuzz/corpus/archive_entry_path ../fuzz/seeds/archive_entry_path -- -max_total_time=60
 ```
+
+`qpdf_transform` needs the qpdf sources (`python scripts/fetch_qpdf.py`) and
+refuses to run without them. For coverage of qpdf itself, build with clang and
+`PAPERWARDEN_QPDF_CFLAGS=-fsanitize=fuzzer-no-link`, as CI does; without it
+the properties are still checked, but the fuzzer is guided only by the Rust
+around qpdf (on Windows, about 50 runs a second).
 
 On Windows, put the MSVC AddressSanitizer runtime
 (`clang_rt.asan_dynamic-x86_64.dll`, under
