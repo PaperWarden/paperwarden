@@ -15,8 +15,9 @@ in CI for iOS.
 ## Decision
 
 - The Rust core owns one SQLite database through `paperwarden-store`, using
-  `rusqlite` with SQLite compiled from source (`bundled`). Flutter reaches it
-  only through the bridge.
+  `rusqlite` with SQLite compiled from source (`bundled`) on every platform
+  but iOS (see the amendment below). Flutter reaches it only through the
+  bridge.
 - The search index is FTS5, contentless with deletes: it stores search terms,
   never document text. It is off until the user turns it on, and clearing it
   purges the terms from every database file.
@@ -44,3 +45,25 @@ in CI for iOS.
   above put that choice with the user.
 - Revisit encryption (for example SQLCipher) only if the threat model adds
   protection of an unlocked device.
+
+## Amendment (2026-11-30): the system SQLite on iOS
+
+On Apple platforms, SQLite's Unix VFS calls `fstatfs` on every database open
+to detect FAT and exFAT volumes, and no compile-time option removes it.
+Apple's privacy-manifest rules count `fstatfs` as a disk-space API that an
+app must declare with an approved reason, and none of those reasons
+describes this use. The maintainer chose to link iOS's own SQLite instead:
+API use inside a system library is Apple's to declare, so PaperWarden's
+manifest stays exact.
+
+Consequences:
+
+- On iOS, the SQLite version and compile options are Apple's and follow the
+  iOS release. The store needs SQLite 3.43 or later (FTS5 `contentless_delete`),
+  built-in JSON and the defensive pragmas.
+  `tests/store.rs` checks them, and CI runs the store's tests on an iOS
+  simulator (`store-ios` in `.github/workflows/ios.yml`). The oldest supported
+  iOS (17) must still be checked on a device (#91's Mac work).
+- iOS and Android can run different SQLite versions. The schema and queries
+  stay within what both support.
+- The app is smaller on iOS: no bundled SQLite.

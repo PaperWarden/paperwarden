@@ -11,6 +11,15 @@ description = "Local settings, job history, workflows and the optional search in
 workspace = true
 
 [dependencies]
-rusqlite = { version = "0.43.0", features = ["bundled"] }
 # Parses backup files (#64) in safe Rust; values only, no derive macros.
 serde_json = "1.0.145"
+
+# SQLite compiled from source everywhere except iOS, which uses the system's
+# own SQLite (ADR-0006, amended 2026-11-30): the bundled copy calls fstatfs on
+# every open, an API Apple's privacy manifest rules would make PaperWarden
+# declare, while a system library's API use is Apple's to declare.
+[target.'cfg(not(target_os = "ios"))'.dependencies]
+rusqlite = { version = "0.43.0", features = ["bundled"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+rusqlite = { version = "0.43.0" }
