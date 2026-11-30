@@ -1,0 +1,1 @@
+{"format":"paperwarden-backup","version":1,"settings":{"theme":"dark","ocr.language":"eng"},"workflows":[{"name":"Compress","steps":[{"op":"pdf.rewrite","options":{"linearize":true}}],"updated_at":1700000000},{"name":"Merge then lock","steps":[{"op":"pdf.merge"},{"op":"pdf.encrypt"}],"updated_at":1700000100}]}

@@ -50,6 +50,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "backup_parse"
+path = "fuzz_targets/backup_parse.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "pdf_scan"
 path = "fuzz_targets/pdf_scan.rs"
 test = false

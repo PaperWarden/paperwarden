@@ -102,6 +102,15 @@ All notable changes will be documented here after the first release baseline.
   `imageproc` (30 crates), ML Kit (Play services) and VisionKit (iOS only)
   are compared in `docs/feasibility/PW-016-scan-correction.md`. Real photos
   are the open question.
+- Settings and saved workflows can be backed up by hand (PW-040, #64; core
+  only). `Store::export_backup` writes one versioned JSON file, never job
+  history, the search index, its switch, or document content. Importing
+  treats the file as hostile. `parse_backup` refuses anything but the exact
+  format and version, within size, count and depth limits and the store's
+  own key and value rules. `import_changes` lists what would change before
+  anything is written, and `apply_backup` stores it in one transaction. It
+  never deletes, and never runs anything. A new fuzz target, `backup_parse`,
+  checks that any accepted file survives a round trip unchanged.
 - Added the iOS privacy manifest (`PrivacyInfo.xcprivacy`): no tracking, no
   collected data, and the file-timestamp reason PDFium and the core need. CI
   checks that the built app carries it and that it declares every

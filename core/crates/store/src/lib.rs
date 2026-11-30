@@ -1,5 +1,6 @@
 //! PaperWarden's local database: settings, job history, saved workflows and
-//! the optional search index (`ARCHITECTURE.md`, local data).
+//! the optional search index (`ARCHITECTURE.md`, local data), and the manual
+//! backup of settings and workflows ([`Store::export_backup`], #64).
 //!
 //! One SQLite file in app-private storage, opened with defensive settings:
 //! untrusted schema functions are refused, deleted content is overwritten
@@ -19,7 +20,13 @@
 //! not encrypted itself; `docs/feasibility/PW-017-sqlite-fts.md` states the
 //! assumptions.
 
+mod backup;
 mod migrations;
+
+pub use backup::{
+    parse_backup, Backup, BackupError, Change, BACKUP_FORMAT, BACKUP_VERSION, MAX_BACKUP_BYTES,
+    MAX_BACKUP_SETTINGS, MAX_BACKUP_WORKFLOWS,
+};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::fmt;
@@ -38,7 +45,7 @@ pub const MAX_HISTORY_ENTRIES: u32 = 1000;
 /// Most search terms used from one query.
 pub const MAX_QUERY_TERMS: usize = 16;
 
-const INDEX_ENABLED_KEY: &str = "index.enabled";
+pub(crate) const INDEX_ENABLED_KEY: &str = "index.enabled";
 
 /// Why a store operation failed.
 #[derive(Debug)]
@@ -346,14 +353,7 @@ impl Store {
     /// Returns [`StoreError::Invalid`] for a bad name, oversized or invalid
     /// JSON, or a database error.
     pub fn save_workflow(&self, name: &str, steps: &str, updated_at: i64) -> Result<()> {
-        if name.trim().is_empty() || name.len() > 100 || name.chars().any(char::is_control) {
-            return Err(StoreError::Invalid(
-                "workflow name is empty, too long or has control characters",
-            ));
-        }
-        if steps.len() > MAX_WORKFLOW_BYTES {
-            return Err(StoreError::Invalid("workflow is too large"));
-        }
+        check_workflow(name, steps)?;
         let valid: bool = self
             .connection
             .query_row("SELECT json_valid(?1)", [steps], |row| row.get(0))?;
@@ -554,6 +554,19 @@ impl Store {
         }
         Ok(())
     }
+}
+
+/// A workflow's name and size rules; `save_workflow` also checks the JSON.
+fn check_workflow(name: &str, steps: &str) -> Result<()> {
+    if name.trim().is_empty() || name.len() > 100 || name.chars().any(char::is_control) {
+        return Err(StoreError::Invalid(
+            "workflow name is empty, too long or has control characters",
+        ));
+    }
+    if steps.len() > MAX_WORKFLOW_BYTES {
+        return Err(StoreError::Invalid("workflow is too large"));
+    }
+    Ok(())
 }
 
 fn check_key(key: &str) -> Result<()> {

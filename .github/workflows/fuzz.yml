@@ -30,7 +30,7 @@ jobs:
       fail-fast: false
       matrix:
         target:
-          [job_id, archive_entry_path, magic_bytes, job_pipeline, store_search, pdf_scan, transform_spec, qpdf_transform]
+          [job_id, archive_entry_path, magic_bytes, job_pipeline, store_search, backup_parse, pdf_scan, transform_spec, qpdf_transform]
     # cargo-fuzz needs a Cargo project in the working directory; the fuzz
     # crate lives outside the core workspace, so point at it explicitly.
     defaults:

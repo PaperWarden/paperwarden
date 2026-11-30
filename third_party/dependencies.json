@@ -172,5 +172,11 @@
   {"ecosystem":"cargo","name":"miniz_oxide","version":"0.8.9","license":"MIT","declared":"MIT OR Zlib OR Apache-2.0","source":"https://crates.io/crates/miniz_oxide","scope":"runtime-transitive"},
   {"ecosystem":"cargo","name":"png","version":"0.18.1","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/png","scope":"runtime; OCR prototype only (paperwarden-ocr, PW-015): PNG decoding in safe Rust"},
   {"ecosystem":"cargo","name":"simd-adler32","version":"0.3.10","license":"MIT","source":"https://crates.io/crates/simd-adler32","scope":"runtime-transitive"},
-  {"ecosystem":"cargo","name":"zlib-rs","version":"0.6.9","license":"Zlib","source":"https://crates.io/crates/zlib-rs","scope":"locked only: an optional flate2 backend that PaperWarden never enables"}
+  {"ecosystem":"cargo","name":"zlib-rs","version":"0.6.9","license":"Zlib","source":"https://crates.io/crates/zlib-rs","scope":"locked only: an optional flate2 backend that PaperWarden never enables"},
+{"ecosystem":"cargo","name":"serde_json","version":"1.0.154","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/serde_json","scope":"runtime; parses settings backups in paperwarden-store (#64)"},
+{"ecosystem":"cargo","name":"serde_core","version":"1.0.229","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/serde_core","scope":"runtime-transitive"},
+{"ecosystem":"cargo","name":"itoa","version":"1.0.19","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/itoa","scope":"runtime-transitive"},
+{"ecosystem":"cargo","name":"zmij","version":"1.0.23","license":"MIT","source":"https://crates.io/crates/zmij","scope":"runtime-transitive"},
+{"ecosystem":"cargo","name":"serde","version":"1.0.229","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/serde","scope":"locked only: serde_json builds on serde_core"},
+{"ecosystem":"cargo","name":"serde_derive","version":"1.0.229","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/serde_derive","scope":"locked only: no derive macros are used"}
 ]
