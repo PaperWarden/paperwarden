@@ -135,6 +135,20 @@ pub fn render_pdf(
     )
 }
 
+/// Removes job workspaces a crash left in `jobs_dir`, and returns how many
+/// were removed. Run it at startup, before any job runs there (#90).
+///
+/// # Errors
+///
+/// - [`BridgeErrorKind::InvalidInput`] if `jobs_dir` is a link or a file, or
+///   cannot be read.
+pub fn recover_jobs(jobs_dir: String) -> Result<u32, BridgeError> {
+    let report = JobRunner::new(jobs_dir, JobLimits::default())
+        .recover()
+        .map_err(|error| BridgeError::invalid_input(format!("job recovery: {error}")))?;
+    Ok(u32::try_from(report.removed).unwrap_or(u32::MAX))
+}
+
 pub(crate) static NEXT_JOB: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) fn job_id(kind: &str) -> Result<JobId, BridgeError> {
@@ -631,5 +645,28 @@ mod tests {
             .unwrap_err();
             assert_eq!(error.kind, BridgeErrorKind::InvalidInput);
         }
+    }
+
+    #[test]
+    fn recovery_removes_workspaces_a_crash_left_and_nothing_else() {
+        let dirs = Dirs::new("recover");
+        let jobs = dirs.root.join("jobs");
+        fs::create_dir_all(jobs.join("pw-render-crashed").join("input")).unwrap();
+        fs::write(
+            jobs.join("pw-render-crashed").join("input").join("staged"),
+            b"%PDF-",
+        )
+        .unwrap();
+        fs::write(jobs.join("unrelated"), b"kept").unwrap();
+        assert_eq!(recover_jobs(dirs.jobs()).unwrap(), 1);
+        assert_eq!(recover_jobs(dirs.jobs()).unwrap(), 0);
+        assert!(jobs.join("unrelated").exists());
+        assert!(!jobs.join("pw-render-crashed").exists());
+    }
+
+    #[test]
+    fn recovery_of_jobs_never_run_removes_nothing() {
+        let dirs = Dirs::new("never");
+        assert_eq!(recover_jobs(dirs.jobs()).unwrap(), 0);
     }
 }

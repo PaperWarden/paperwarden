@@ -49,6 +49,16 @@ Future<RenderedPdf> renderPdf(
         cancel: cancel,
         engine: engine);
 
+/// Removes job workspaces a crash left in `jobs_dir`, and returns how many
+/// were removed. Run it at startup, before any job runs there (#90).
+///
+/// # Errors
+///
+/// - [`BridgeErrorKind::InvalidInput`] if `jobs_dir` is a link or a file, or
+///   cannot be read.
+Future<int> recoverJobs({required String jobsDir}) =>
+    RustLib.instance.api.crateApiRenderRecoverJobs(jobsDir: jobsDir);
+
 /// How the render service's work ended.
 enum EngineEnd {
   /// The service answered with a status.

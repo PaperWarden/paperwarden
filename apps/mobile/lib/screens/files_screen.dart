@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -6,6 +7,7 @@ import '../widgets/empty_state.dart';
 import '../widgets/page_scaffold.dart';
 import '../widgets/section_heading.dart';
 import '../widgets/trust_footer.dart';
+import 'viewer_screen.dart';
 
 /// The filters offered above the file list.
 enum FileFilter {
@@ -20,21 +22,34 @@ enum FileFilter {
   final String label;
 }
 
-/// Files tab: search, filters, folders and recent files.
+/// Files tab: open a PDF, search, filters, folders and recent files.
+///
+/// "Open a PDF" picks a file with the system picker and shows it (#90); the
+/// private copy is removed when the viewer closes.
 ///
 /// Layout only. It reads no files and keeps no library: how PaperWarden
 /// remembers documents without holding hidden copies of originals
 /// (`ARCHITECTURE.md`) is decided by ADR under #9. Until then both sections
 /// show empty states, and search and filters have nothing to act on.
-class FilesScreen extends StatefulWidget {
+class FilesScreen extends ConsumerStatefulWidget {
   const FilesScreen({super.key});
 
   @override
-  State<FilesScreen> createState() => _FilesScreenState();
+  ConsumerState<FilesScreen> createState() => _FilesScreenState();
 }
 
-class _FilesScreenState extends State<FilesScreen> {
+class _FilesScreenState extends ConsumerState<FilesScreen> {
   FileFilter _filter = FileFilter.all;
+  var _opening = false;
+
+  Future<void> _openPdf() async {
+    setState(() => _opening = true);
+    try {
+      await openPickedPdf(context, ref);
+    } finally {
+      if (mounted) setState(() => _opening = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -43,6 +58,12 @@ class _FilesScreenState extends State<FilesScreen> {
       title: 'Files',
       footer: const TrustFooter('Stored on this device'),
       children: [
+        FilledButton.icon(
+          onPressed: _opening ? null : _openPdf,
+          icon: const Icon(Icons.file_open_outlined),
+          label: const Text('Open a PDF'),
+        ),
+        const SizedBox(height: Space.lg),
         TextField(
           textInputAction: TextInputAction.search,
           decoration: InputDecoration(
