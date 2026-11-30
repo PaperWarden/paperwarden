@@ -1,0 +1,456 @@
+import 'dart:async';
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/documents/document_copy.dart';
+import 'package:paperwarden/documents/document_picker.dart';
+import 'package:paperwarden/documents/viewer_backend.dart';
+import 'package:paperwarden/screens/files_screen.dart';
+import 'package:paperwarden/screens/viewer_screen.dart';
+import 'package:paperwarden/src/rust/api/document.dart';
+import 'package:paperwarden/src/rust/api/probe.dart';
+import 'package:paperwarden/theme/app_theme.dart';
+import 'package:paperwarden/widgets/document_notices.dart';
+
+/// A rendered page that records its release.
+class FakePage extends PageImage {
+  FakePage(ui.Image image, {required super.pageCount, super.text = ''})
+      : super(image: image);
+
+  bool disposed = false;
+
+  @override
+  void dispose() {
+    disposed = true;
+    super.dispose();
+  }
+}
+
+BridgeError _error(BridgeErrorKind kind) =>
+    BridgeError(kind: kind, message: 'test');
+
+/// Waits for [cancel], then fails like the core does.
+Future<T> _untilCancelled<T>(ViewerCancel cancel) {
+  final stopped = Completer<T>();
+  cancel
+      .onCancel(() => stopped.completeError(_error(BridgeErrorKind.cancelled)));
+  return stopped.future;
+}
+
+class FakeBackend implements ViewerBackend {
+  FakeBackend({
+    DocumentCheck? check,
+    this.onCheck,
+    this.onRender,
+    this.pageCount = 3,
+  }) : _check = check ?? const DocumentCheck(notices: []);
+
+  final DocumentCheck _check;
+  final Future<DocumentCheck> Function(ViewerCancel cancel)? onCheck;
+  final Future<PageImage>? Function(int page, ViewerCancel cancel)? onRender;
+  final int pageCount;
+
+  late ui.Image image;
+  final rendered = <FakePage>[];
+  final requested = <int>[];
+  final cancels = <int, ViewerCancel>{};
+
+  @override
+  Future<DocumentCheck> check(String path, ViewerCancel cancel) =>
+      onCheck?.call(cancel) ?? Future.value(_check);
+
+  @override
+  Future<PageImage> render(
+    String path, {
+    required int page,
+    required int maxWidth,
+    required int maxHeight,
+    required ViewerCancel cancel,
+  }) {
+    expect(maxWidth * maxHeight, lessThanOrEqualTo(maxRenderPixels));
+    requested.add(page);
+    cancels[page] = cancel;
+    final custom = onRender?.call(page, cancel);
+    if (custom != null) return custom;
+    final result = FakePage(
+      image.clone(),
+      pageCount: pageCount,
+      text: 'Text of page ${page + 1}',
+    );
+    rendered.add(result);
+    return Future.value(result);
+  }
+}
+
+void main() {
+  late ui.Image image;
+
+  setUpAll(() async {
+    image = await createTestImage(width: 60, height: 80);
+  });
+
+  Future<FakeBackend> show(
+    WidgetTester tester,
+    FakeBackend backend, {
+    ThemeData? theme,
+  }) async {
+    backend.image = image;
+    await tester.pumpWidget(ProviderScope(
+      overrides: [viewerBackendProvider.overrideWithValue(backend)],
+      child: MaterialApp(
+        theme: theme ?? AppTheme.light(),
+        home: const ViewerScreen(path: '/private/copy.pdf', name: 'Report.pdf'),
+      ),
+    ));
+    return backend;
+  }
+
+  testWidgets('loading: the file is checked first, with a way to stop',
+      (tester) async {
+    final checking = Completer<DocumentCheck>();
+    final backend =
+        await show(tester, FakeBackend(onCheck: (_) => checking.future));
+
+    expect(find.text(openingLabel), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.widgetWithText(TextButton, 'Cancel'), findsOneWidget);
+    expect(backend.requested, isEmpty,
+        reason: 'nothing renders before the check');
+
+    checking.complete(const DocumentCheck(notices: []));
+    await tester.pumpAndSettle();
+    expect(backend.requested, [0]);
+  });
+
+  testWidgets('refused: the refusal shows and nothing renders', (tester) async {
+    final backend = await show(
+      tester,
+      FakeBackend(
+        check: const DocumentCheck(
+          refusal: RefusalReason.passwordRequired,
+          notices: [],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DocumentRefusal), findsOneWidget);
+    expect(find.text(refusedTitle), findsOneWidget);
+    expect(find.text(refusalReason(RefusalReason.passwordRequired)),
+        findsOneWidget);
+    expect(backend.requested, isEmpty);
+  });
+
+  testWidgets('notices: shown above the first page only', (tester) async {
+    await show(
+      tester,
+      FakeBackend(
+        check: const DocumentCheck(
+          notices: [DocumentNotice.repaired, DocumentNotice.scripts],
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(DocumentNotices), findsOneWidget);
+    expect(find.text(repairedTitle), findsOneWidget);
+    expect(find.text(notRunTitle), findsOneWidget);
+    final notices = tester.getRect(find.byType(DocumentNotices));
+    final page = tester.getRect(find.byType(RawImage));
+    expect(notices.bottom, lessThanOrEqualTo(page.top));
+
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DocumentNotices), findsNothing);
+  });
+
+  testWidgets('rendered: pages, a page count and navigation without gestures',
+      (tester) async {
+    final semantics = tester.ensureSemantics();
+    final backend = await show(tester, FakeBackend());
+    await tester.pumpAndSettle();
+
+    expect(find.text('Report.pdf'), findsOneWidget);
+    expect(find.text(pageLabel(1, 3)), findsOneWidget);
+    expect(find.byType(RawImage), findsOneWidget);
+    final first = tester.getSemantics(find.byType(RawImage));
+    expect(first.value, 'Text of page 1');
+
+    final previous = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.chevron_left),
+    );
+    expect(previous.onPressed, isNull);
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(pageLabel(3, 3)), findsOneWidget);
+    expect(backend.requested, [0, 1, 2]);
+    final next = tester.widget<IconButton>(
+      find.widgetWithIcon(IconButton, Icons.chevron_right),
+    );
+    expect(next.onPressed, isNull);
+    semantics.dispose();
+  });
+
+  testWidgets('a page without text says so to screen readers', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await show(
+      tester,
+      FakeBackend(
+        pageCount: 1,
+        onRender: (_, __) =>
+            Future.value(FakePage(image.clone(), pageCount: 1)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final page = tester.getSemantics(find.byType(RawImage));
+    expect(page.value, noPageText);
+    semantics.dispose();
+  });
+
+  testWidgets('pages off screen stop and release their pixels', (tester) async {
+    final backend = await show(tester, FakeBackend(pageCount: 5));
+    await tester.pumpAndSettle();
+    final first = backend.rendered.single;
+
+    for (var i = 0; i < 3; i++) {
+      await tester.tap(find.byTooltip('Next page'));
+      await tester.pumpAndSettle();
+    }
+
+    expect(find.text(pageLabel(4, 5)), findsOneWidget);
+    expect(first.disposed, isTrue);
+    final shown = backend.rendered.where((page) => !page.disposed);
+    expect(shown, hasLength(1), reason: 'only the page on screen keeps pixels');
+  });
+
+  testWidgets('cancelled: stopping while opening', (tester) async {
+    await show(tester, FakeBackend(onCheck: _untilCancelled));
+
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(find.text(cancelledTitle), findsOneWidget);
+    expect(find.text(cancelledBody), findsOneWidget);
+  });
+
+  testWidgets('a page can be stopped while drawing and shown again',
+      (tester) async {
+    var hold = true;
+    late FakeBackend backend;
+    backend = await show(
+      tester,
+      FakeBackend(
+        onRender: (page, cancel) =>
+            page == 1 && hold ? _untilCancelled<PageImage>(cancel) : null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next page'));
+    // The spinner never settles; let the page turn finish.
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    expect(find.text('Drawing page 2 of 3…'), findsOneWidget);
+    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.text(pageCancelled), findsOneWidget);
+    expect(backend.cancels[1]!.isCancelled, isTrue);
+
+    hold = false;
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Show page'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsOneWidget);
+  });
+
+  for (final kind in [
+    BridgeErrorKind.unreadable,
+    BridgeErrorKind.timedOut,
+    BridgeErrorKind.engineFailed,
+    BridgeErrorKind.refused,
+  ]) {
+    testWidgets('failed: ${kind.name} while drawing the first page',
+        (tester) async {
+      await show(
+        tester,
+        FakeBackend(onRender: (_, __) => Future.error(_error(kind))),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text(failedTitle), findsOneWidget);
+      expect(find.text(failureReason(kind)), findsOneWidget);
+      expect(find.byType(RawImage), findsNothing);
+    });
+  }
+
+  testWidgets('a later page that fails can be tried again', (tester) async {
+    var fail = true;
+    await show(
+      tester,
+      FakeBackend(
+        onRender: (page, _) => page == 1 && fail
+            ? Future.error(_error(BridgeErrorKind.engineFailed))
+            : null,
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Next page'));
+    await tester.pumpAndSettle();
+    expect(find.text(pageFailed), findsOneWidget);
+
+    fail = false;
+    await tester.tap(find.widgetWithText(OutlinedButton, 'Try again'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RawImage), findsOneWidget);
+  });
+
+  testWidgets('closing while opening stops the work', (tester) async {
+    late ViewerCancel seen;
+    await show(
+      tester,
+      FakeBackend(onCheck: (cancel) {
+        seen = cancel;
+        return _untilCancelled(cancel);
+      }),
+    );
+
+    await tester.pumpWidget(const SizedBox());
+    expect(seen.isCancelled, isTrue);
+  });
+
+  testWidgets('closing releases the page on screen', (tester) async {
+    final backend = await show(tester, FakeBackend());
+    await tester.pumpAndSettle();
+
+    await tester.pumpWidget(const SizedBox());
+    expect(backend.rendered.every((page) => page.disposed), isTrue);
+  });
+
+  for (final (name, theme) in [
+    ('light', AppTheme.light()),
+    ('dark', AppTheme.dark()),
+  ]) {
+    testWidgets('every state meets contrast and tap targets in $name theme',
+        (tester) async {
+      for (final backend in [
+        FakeBackend(onCheck: (_) => Completer<DocumentCheck>().future),
+        FakeBackend(
+          check: const DocumentCheck(
+            refusal: RefusalReason.notPdf,
+            notices: [],
+          ),
+        ),
+        FakeBackend(
+            onCheck: (_) => Future.error(_error(BridgeErrorKind.cancelled))),
+        FakeBackend(
+          onRender: (_, __) => Future.error(_error(BridgeErrorKind.timedOut)),
+        ),
+        FakeBackend(
+          check: const DocumentCheck(notices: [DocumentNotice.webLinks]),
+        ),
+      ]) {
+        await show(tester, backend, theme: theme);
+        await tester.pump();
+        await tester.pump();
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  }
+
+  group('opening from Files', () {
+    Future<void> showFiles(WidgetTester tester, PickResult result) async {
+      final backend = FakeBackend()..image = image;
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          viewerBackendProvider.overrideWithValue(backend),
+          documentPickerProvider.overrideWithValue(_FakePicker(result)),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const Scaffold(body: FilesScreen()),
+        ),
+      ));
+      await tester.tap(find.text('Open a PDF'));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a picked file opens, and its copy goes when it closes',
+        (tester) async {
+      final copy = _FakeCopy();
+      final picked = await _picked(copy);
+      await showFiles(tester, picked);
+
+      expect(find.byType(ViewerScreen), findsOneWidget);
+      expect(copy.closed, 0);
+
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ViewerScreen), findsNothing);
+      expect(copy.closed, 1);
+    });
+
+    testWidgets('a cancelled pick does nothing', (tester) async {
+      await showFiles(tester, const PickCancelled());
+
+      expect(find.byType(ViewerScreen), findsNothing);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('a failed pick says why', (tester) async {
+      await showFiles(tester, const PickFailed(PickFailure.tooLarge));
+
+      expect(find.byType(ViewerScreen), findsNothing);
+      expect(
+          find.text(pickFailureMessage(PickFailure.tooLarge)), findsOneWidget);
+    });
+  });
+}
+
+class _FakePicker extends DocumentPicker {
+  _FakePicker(this.result);
+
+  final PickResult result;
+
+  @override
+  Future<PickResult> pick() async => result;
+}
+
+class _FakeCopy implements PrivateCopy {
+  int closed = 0;
+
+  @override
+  String get destination => '/private/picked/pw-open-1/input/document.pdf';
+
+  @override
+  int get maxBytes => 1 << 20;
+
+  @override
+  Future<int> verify() async => 10;
+
+  @override
+  void close() => closed++;
+}
+
+/// A real [PickedPdf] around [copy], made the way the picker makes one.
+Future<PickedPdf> _picked(_FakeCopy copy) async {
+  final picker = DocumentPicker(prepare: (_) async => copy);
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(pickerChannel, (call) async {
+    return switch (call.method) {
+      'pickedDir' => '/private/picked',
+      _ => {'result': 'picked', 'name': 'Report.pdf'},
+    };
+  });
+  final result = await picker.pick();
+  TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+      .setMockMethodCallHandler(pickerChannel, null);
+  return result as PickedPdf;
+}

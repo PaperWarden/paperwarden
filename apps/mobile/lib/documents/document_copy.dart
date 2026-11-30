@@ -3,6 +3,8 @@
 library;
 
 import '../src/rust/api/document.dart';
+import '../src/rust/api/probe.dart';
+import 'document_picker.dart';
 
 /// Shown when a damaged file opened after repair.
 const repairedTitle = 'This file was damaged';
@@ -62,4 +64,50 @@ String refusalReason(RefusalReason reason) => switch (reason) {
             'hold, which is a common sign of an attack.',
       RefusalReason.imageTooLarge =>
         'This PDF contains an image too large to open safely.',
+    };
+
+// The viewer (#90).
+
+/// Shown while the file is checked and its first page drawn.
+const openingLabel = 'Opening this file safely…';
+
+/// Shown when the user stopped opening the file.
+const cancelledTitle = 'Opening stopped';
+const cancelledBody =
+    'Nothing was opened, and your original file was not changed.';
+
+/// Shown when the file passed the check but could not be shown.
+const failedTitle = "PaperWarden couldn't show this file";
+
+/// Why a file that passed the check could not be shown.
+String failureReason(BridgeErrorKind kind) => switch (kind) {
+      BridgeErrorKind.unreadable => "The file couldn't be read.",
+      BridgeErrorKind.timedOut =>
+        'It took too long to draw, so PaperWarden stopped.',
+      BridgeErrorKind.refused =>
+        'It is larger or more complex than PaperWarden can show safely.',
+      BridgeErrorKind.engineFailed =>
+        "Its pages couldn't be drawn. Nothing in the file was run.",
+      BridgeErrorKind.invalidInput ||
+      BridgeErrorKind.cancelled =>
+        'Something went wrong while opening it.',
+    };
+
+/// The label for page [number] (from 1) of [count], also read by screen
+/// readers.
+String pageLabel(int number, int count) => 'Page $number of $count';
+
+/// Read by screen readers for a page without text.
+const noPageText = 'This page has no text.';
+
+/// Shown in place of a page whose drawing was stopped or failed.
+const pageCancelled = 'Page not shown';
+const pageFailed = "This page couldn't be shown";
+
+/// Why picking a file failed.
+String pickFailureMessage(PickFailure failure) => switch (failure) {
+      PickFailure.tooLarge =>
+        'This file is larger than PaperWarden can open safely.',
+      PickFailure.unreadable => "That file couldn't be read.",
+      PickFailure.unavailable => "The file picker couldn't be opened.",
     };

@@ -134,3 +134,11 @@ All notable changes will be documented here after the first release baseline.
   stops past the job input limit, and the core checks the copy. The original
   is only read. The copy is removed when released, and copies a crash left
   behind are removed at startup. No permission or entitlement is added.
+- PDFs can be viewed (PW-050, #90): "Open a PDF" on the Files tab picks a
+  file and shows it. The viewer checks it first and shows the refusal, or the
+  pages with what the user must be told above the first. Pages draw one at a
+  time in the isolated service while on screen, can be stopped, and release
+  their pixels off screen. Each page is labelled with its number and carries
+  its text for screen readers; page buttons work without gestures; contrast
+  and tap targets are tested in both themes. Job workspaces and drawn pages a
+  crash left behind are removed at startup (`recover_jobs`).
