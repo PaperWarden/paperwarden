@@ -1,0 +1,20 @@
+[package]
+name = "paperwarden-scan"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "Scan correction in safe Rust: page detection, perspective, deskew, enhancement (feasibility, PW-016)"
+
+# No dependencies: every step is written here, in safe Rust (see the
+# feasibility notes for why imageproc and OpenCV were not used).
+[dependencies]
+
+[dev-dependencies]
+paperwarden-core = { path = "../.." }
+# Decodes the test photos and measures how much correction helps recognition.
+paperwarden-ocr = { path = "../ocr" }
+
+[lints]
+workspace = true

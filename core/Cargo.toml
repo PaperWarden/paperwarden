@@ -3,7 +3,7 @@
 # in `members`. Fuzz harnesses stay outside this workspace in `/fuzz`.
 [workspace]
 resolver = "2"
-members = [".", "crates/bridge", "crates/store", "crates/pdf", "crates/pdf-scan", "crates/qpdf", "crates/service", "crates/ocr"]
+members = [".", "crates/bridge", "crates/store", "crates/pdf", "crates/pdf-scan", "crates/qpdf", "crates/service", "crates/ocr", "crates/scan"]
 
 [workspace.package]
 edition = "2021"

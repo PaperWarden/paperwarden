@@ -252,6 +252,11 @@ impl GrayImage {
         self.height
     }
 
+    /// The pixels, rows top to bottom.
+    pub fn pixels(&self) -> &[u8] {
+        &self.pixels
+    }
+
     /// The image turned by `rotation`.
     pub fn rotated(&self, rotation: Rotation) -> Self {
         let (w, h) = (self.width as usize, self.height as usize);

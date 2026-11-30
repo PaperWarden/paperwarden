@@ -1,0 +1,8 @@
+{"case":"perspective, even light","corner_error_px":6.3,"skew":-0.05,"page":[1315,1700],"ms":2749}
+{"case":"perspective, shadow and noise","corner_error_px":12.6,"skew":-0.00,"page":[1314,1699],"ms":2951}
+{"case":"steep perspective, dim","corner_error_px":8.5,"skew":-0.00,"page":[1561,1985],"ms":3419}
+{"case":"flat scan, 4 degrees","corner_error_px":null,"skew":4.10,"page":[1236,1749],"ms":2762}
+{"case":"perspective, even light","cer_raw":0.000,"cer_corrected":0.000,"correct_ms":2903}
+{"case":"perspective, shadow and noise","cer_raw":0.000,"cer_corrected":0.000,"correct_ms":2697}
+{"case":"steep perspective, dim","cer_raw":0.004,"cer_corrected":0.000,"correct_ms":3283}
+{"case":"flat scan, 4 degrees","cer_raw":0.000,"cer_corrected":0.000,"correct_ms":2755}

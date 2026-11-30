@@ -83,6 +83,8 @@ jobs:
         run: cargo clippy -p paperwarden-ocr --all-targets --locked -- -D warnings
       - name: Tesseract reads the corpus's OCR fixtures
         run: cargo test -p paperwarden-ocr --locked -- --include-ignored --nocapture
+      - name: Scan correction flattens synthetic photos and Tesseract reads them
+        run: cargo test -p paperwarden-scan --locked -- --include-ignored --nocapture
       - name: Tesseract cross-builds for Android, with libc++ linked statically
         run: |
           bin="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"

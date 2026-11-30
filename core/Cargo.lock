@@ -756,6 +756,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "paperwarden-scan"
+version = "0.0.1"
+dependencies = [
+ "paperwarden-core",
+ "paperwarden-ocr",
+]
+
+[[package]]
 name = "paperwarden-service"
 version = "0.0.1"
 dependencies = [

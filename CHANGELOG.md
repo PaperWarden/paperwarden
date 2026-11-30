@@ -93,6 +93,15 @@ All notable changes will be documented here after the first release baseline.
   emulator, finds quarter-turned pages, and writes a searchable text layer.
   It adds about 6.8 MB per ABI with English. Its time limit only holds
   between words, so it needs the isolated service before it ships.
+- Compared scan-correction options (PW-016, #19; `paperwarden-scan`, not yet
+  in the app). It is a dependency-free, safe-Rust pipeline: it finds the page
+  by brightness, undoes the perspective with a homography, removes tilt by
+  projection profile, and evens out the lighting. On synthetic photos it
+  finds the corners within 6 to 13 px. It corrects a 12-megapixel photo in
+  under a second on the Android emulator and adds about 54 KB. OpenCV,
+  `imageproc` (30 crates), ML Kit (Play services) and VisionKit (iOS only)
+  are compared in `docs/feasibility/PW-016-scan-correction.md`. Real photos
+  are the open question.
 - Added the iOS privacy manifest (`PrivacyInfo.xcprivacy`): no tracking, no
   collected data, and the file-timestamp reason PDFium and the core need. CI
   checks that the built app carries it and that it declares every
