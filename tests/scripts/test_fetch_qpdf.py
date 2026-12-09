@@ -145,6 +145,50 @@ class Fetch(unittest.TestCase):
             fetch_qpdf.fetch(source, dest / "src")
         self.assertFalse((dest / "src").exists())
 
+    def test_a_mirror_is_used_only_when_the_host_is_unreachable(self) -> None:
+        dest = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, dest, True)
+        data = archive({"qpdf-1/LICENSE.txt": b"license"})
+        source = dataclasses.replace(
+            TEST_SOURCE,
+            sha256=hashlib.sha256(data).hexdigest(),
+            mirrors=("https://mirror.example/qpdf-1.tar.gz",),
+        )
+        calls = []
+
+        def answer(url: str) -> bytes:
+            calls.append(url)
+            if url == source.url:
+                raise urllib.error.URLError("unreachable")
+            return data
+
+        with mock.patch.object(fetch_qpdf, "download", side_effect=answer):
+            fetch_qpdf.fetch(source, dest / "src")
+        self.assertEqual(calls, [source.url, "https://mirror.example/qpdf-1.tar.gz"])
+        self.assertTrue((dest / "src" / "qpdf" / "LICENSE.txt").is_file())
+
+    def test_a_mirror_with_other_bytes_is_refused(self) -> None:
+        dest = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, dest, True)
+        source = dataclasses.replace(
+            TEST_SOURCE, mirrors=("https://mirror.example/qpdf-1.tar.gz",)
+        )
+
+        def answer(url: str) -> bytes:
+            if url == source.url:
+                raise urllib.error.URLError("unreachable")
+            return archive({"qpdf-1/LICENSE.txt": b"tampered"})
+
+        with mock.patch.object(fetch_qpdf, "download", side_effect=answer), self.assertRaises(SystemExit):
+            fetch_qpdf.fetch(source, dest / "src")
+        self.assertFalse((dest / "src").exists())
+
+    def test_every_mirror_is_https_and_allowed(self) -> None:
+        for source in fetch_qpdf.SOURCES:
+            for mirror in source.mirrors:
+                with self.subTest(mirror):
+                    self.assertTrue(mirror.startswith(fetch_qpdf.ALLOWED_PREFIXES))
+
     def test_traversal_and_absolute_paths_are_refused(self) -> None:
         for name in ("../escape", "qpdf-1/libqpdf/../../../escape", "/etc/passwd", "qpdf-1\\..\\x"):
             with self.subTest(name=name), self.assertRaises(SystemExit):
