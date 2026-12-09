@@ -1,6 +1,6 @@
 # ADR-0005: Use flutter_rust_bridge with Cargokit for the FFI bridge
 
-**Status:** Proposed  
+**Status:** Accepted (2026-12-09, on the PW-009 evidence; every bridge API since is built on it)  
 **Date:** 2026-11-26  
 **Deciders:** PaperWarden maintainers
 

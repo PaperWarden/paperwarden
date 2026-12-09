@@ -5,6 +5,7 @@ import 'app.dart';
 import 'documents/document_picker.dart';
 import 'documents/viewer_backend.dart';
 import 'history/history.dart';
+import 'legal/native_licenses.dart';
 import 'settings/settings_backend.dart';
 import 'src/rust/frb_generated.dart';
 
@@ -13,6 +14,8 @@ Future<void> main() async {
   // launch, rather than at the first document operation.
   await RustLib.init();
   WidgetsFlutterBinding.ensureInitialized();
+  // The native libraries' open-source notices (THIRD_PARTY_LICENSES.md).
+  registerNativeLicenses();
   // What a crash left behind: private copies of picked files (#89), job
   // workspaces and rendered pages (#90). Done before anything can be opened.
   final (settings, _) = await (

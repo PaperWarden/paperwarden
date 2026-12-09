@@ -8,23 +8,24 @@ verifiable outputs, portability, and reproducible releases.
 
 ## Layers
 
-| Layer | Technology | Responsibility |
-| --- | --- | --- |
-| UI | Flutter + Dart | Navigation, viewer controls, tools, settings, responsive UI |
-| State | Riverpod | Local feature and job state |
-| Core | Rust | Validation, job orchestration, metadata, security, conversion, search |
-| Bridge | flutter_rust_bridge / FFI | Narrow, generated Flutter-to-Rust contract |
-| PDF rendering | PDFium candidate | Pages, thumbnails, search/text where supported |
-| PDF structure | qpdf (ADR-0008) | Structural transforms, encryption, merge/split |
-| Office conversion | LibreOffice components candidate | Local preview/conversion where packaging is viable |
-| OCR | Tesseract candidate | Offline recognition |
-| Image processing | OpenCV/native/Rust candidates | Crop, perspective, deskew, cleanup |
-| Local data | SQLite + FTS candidate | Settings, job history, workflows, optional local index |
-| Android | Kotlin | SAF, share sheet, camera, platform integration |
-| iOS | Swift | Files, share sheet, camera, platform integration |
+| Layer | Technology | Responsibility | Status |
+| --- | --- | --- | --- |
+| UI | Flutter + Dart | Navigation, viewer, tools, settings, all user-facing wording | ADR-0001 |
+| State | Riverpod | Local feature and job state | ADR-0001 |
+| Core | Rust | Validation, job orchestration, limits, workspaces, export, metadata, security, search | ADR-0002 |
+| Bridge | flutter_rust_bridge / FFI | Narrow, generated Flutter-to-Rust contract | ADR-0005 |
+| PDF rendering | PDFium | Pages and page text | ADR-0007 |
+| PDF structure | qpdf | Rewrite, rotate, extract, merge, encrypt, decrypt | ADR-0008 |
+| Office conversion | none | LibreOffice studied and not adopted (PW-013, PW-014) | Research |
+| OCR | Tesseract (LSTM only) | Offline printed-text recognition | Prototype (PW-015); ships only in the isolated service |
+| Image processing | Safe Rust, no dependencies | Page detection, perspective, deskew, lighting | Prototype (PW-016) |
+| Local data | SQLite + contentless FTS5 | Settings, job history, workflows, optional local index | ADR-0006 (system SQLite on iOS) |
+| Android | Kotlin | SAF picking and saving, isolated render service transport | Thin adapters |
+| iOS | Swift | Files picking and saving, storage location | Thin adapters |
 
-Candidates remain provisional until the technical-feasibility milestone proves
-mobile packaging, licensing, performance, and binary-size impact.
+"Prototype" and "Research" engines stay out of the app until an ADR accepts
+them on evidence of mobile packaging, licensing, performance and binary-size
+impact (`docs/adr/README.md`).
 
 ## Processing boundary
 
@@ -64,6 +65,30 @@ output.
 - Kotlin there is transport only: binding, Binder, file descriptors, JNI.
 - iOS has no equivalent for apps (PW-011); there, the pre-check is the
   containment.
+
+## Who owns what (reviewed 2026-12-09, #9)
+
+- **Flutter** owns presentation and wording, and holds state in Riverpod. It
+  never parses document bytes. It passes paths and typed values across the
+  bridge, and words the typed results (`document_copy.dart`, `backup_flow.dart`).
+- **Rust** owns every decision about content: validation, limits, workspaces
+  and their cleanup, engine dispatch, output verification, export to a new
+  file, the database and its backup format. A rule that protects the user
+  lives here, so both platforms get it.
+- **The bridge** carries typed requests, results and errors. Errors carry
+  categories and numeric codes, never document text or SQLite messages.
+- **Kotlin and Swift adapters** only move bytes and handles. They show the
+  system pickers and copy a picked file into a destination the core
+  prepared (#89). They save exported bytes where the user picks (#64), report
+  app-private directories, and on Android transport a job to the isolated
+  service. They never interpret content.
+- **Engines** (PDFium, qpdf) are reached only through the job runner, behind
+  the pre-check, and on Android only in the isolated service process.
+- **Import:** a file enters as a private copy in a fresh workspace (#89), then
+  passes the pre-check before any engine sees it.
+- **Export:** the core writes verified output to a new path, never over an
+  existing file or the original. Saving that output elsewhere is the user's
+  explicit choice through the system's save dialog.
 
 ## Repository boundaries
 
