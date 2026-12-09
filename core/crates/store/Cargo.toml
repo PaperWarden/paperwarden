@@ -14,7 +14,7 @@ workspace = true
 # Parses backup files (#64) in safe Rust; values only, no derive macros.
 # float_roundtrip: numbers in a workflow must survive export and import
 # exactly (the backup_parse fuzz target found one drifting on each pass).
-serde_json = { version = "1.0.145", features = ["float_roundtrip"] }
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 
 # SQLite compiled from source everywhere except iOS, which uses the system's
 # own SQLite (ADR-0006, amended 2026-11-30): the bundled copy calls fstatfs on
