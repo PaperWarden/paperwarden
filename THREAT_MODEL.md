@@ -1,6 +1,7 @@
 # Threat Model
 
-**Status:** Initial Phase 0 model. Review after each feasibility spike.
+**Status:** Reviewed 2026-12-09 after the feasibility spikes (PW-009 to
+PW-017, #8). Review again when an engine or input type is added.
 
 ## Assets
 
@@ -13,7 +14,9 @@
 ## Adversaries and untrusted input
 
 Any document, archive, filename, metadata field, embedded object, link, font,
-image, OCR language pack, or imported workflow can be attacker-controlled.
+image, OCR language pack, imported workflow or settings backup file can be
+attacker-controlled. A document provider chosen in the system picker is
+untrusted too: it decides the bytes and the size it delivers.
 
 ## Trust boundaries
 
@@ -25,6 +28,17 @@ image, OCR language pack, or imported workflow can be attacker-controlled.
    and capped in memory (#59, #80).
 4. Isolated temporary workspace to explicit user export.
 5. Source repository and CI to signed release artifacts.
+6. A picked file to its private copy (#89): the platform adapter copies at
+   most the job input limit into a destination the core prepared, and the
+   core checks it before anything reads it.
+7. A settings backup file to the database (#64): parsed in safe Rust within
+   size, count and depth limits, previewed, and written in one transaction;
+   job history, the index and the privacy switches never travel in it.
+
+On iOS there is no process boundary for engines (ADR-0007). There, the
+pre-check is the containment, and an engine that cannot be pre-checked, such
+as LibreOffice for Office formats (PW-014) or Tesseract (PW-015), is not
+shipped.
 
 ## Required controls
 
@@ -57,8 +71,22 @@ contentless and history clearable limits what such an attacker can read
 
 ## Known unknowns
 
-Sandboxing strength, native engine packaging, engine update cadence, cryptographic
-signing, and user-supplied language packs remain unresolved until feasibility work.
+Resolved by the spikes: PDFium and qpdf containment on Android (isolated
+service), PDFium and qpdf packaging, SQLite storage, and the bridge.
+
+Still open:
+
+- **OCR containment.** Tesseract's deadline only holds between words, and its
+  C API does not catch C++ exceptions (PW-015). It needs the isolated service
+  before it ships, and has no answer yet on iOS.
+- **User-supplied OCR language packs** stay unsupported until they get the
+  same treatment as documents. Only pinned models are used.
+- **System SQLite on iOS** follows Apple's releases. The oldest supported
+  version (iOS 17) still has to be checked on a device.
+- **Engine update cadence.** Every native engine needs a release within days
+  of a security fix. The LibreOffice record (52 advisories in 2026, PW-013)
+  is why it was not adopted.
+- **Release signing** is not designed yet.
 
 The PDF pre-check (`docs/security/pdf-precheck.md`) does not yet bound inline
 images, sampled functions, Type 3 fonts or JBIG2 and CCITT codestreams beyond

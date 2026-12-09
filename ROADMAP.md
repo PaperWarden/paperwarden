@@ -5,16 +5,29 @@ editing is deferred until after 1.0.
 
 ## M0 - Technical feasibility
 
-- [ ] Generate and validate the Flutter Android/iOS workspace.
-- [ ] Validate the Flutter-Rust bridge on Android and iOS.
-- [ ] Prototype PDFium rendering on both platforms.
-- [ ] Prototype qpdf operations and packaging.
-- [ ] Investigate LibreOffice conversion feasibility separately for Android/iOS.
-- [ ] Prototype Tesseract OCR and language-pack handling.
-- [ ] Prototype scan correction with OpenCV/native/Rust options.
-- [ ] Validate SQLite/FTS and the isolated temporary-workspace model.
-- [ ] Measure binary size, memory, startup, and large-file behavior.
-- [ ] Complete exact-build license/distribution review.
+Status as of 2026-12-09. The decisions are in `docs/adr/`, and the evidence in
+`docs/feasibility/`.
+
+- [x] Generate and validate the Flutter Android/iOS workspace.
+- [x] Validate the Flutter-Rust bridge on Android and iOS (PW-009, ADR-0005).
+- [ ] Prototype PDFium rendering on both platforms. This is done on Android
+      (PW-010, isolated service PW-035, viewer #90). The iOS app is still
+      to come (#91), so the item stays open.
+- [x] Prototype qpdf operations and packaging (PW-012, ADR-0008, isolated
+      service PW-044).
+- [x] Investigate LibreOffice conversion feasibility separately for
+      Android/iOS: not adopted (PW-013, PW-014).
+- [x] Prototype Tesseract OCR and language-pack handling (PW-015). It must run
+      in the isolated service before it ships.
+- [x] Prototype scan correction with OpenCV/native/Rust options (PW-016):
+      safe Rust, with a real-photo corpus still to come.
+- [x] Validate SQLite/FTS and the isolated temporary-workspace model
+      (PW-017, ADR-0006, ADR-0004).
+- [ ] Measure binary size, memory, startup, and large-file behavior. Size is
+      measured on Android (PW-010, #69) and memory for PDFium, OCR and scans.
+      Startup and iOS are still open.
+- [x] Complete exact-build license/distribution review
+      (`THIRD_PARTY_LICENSES.md`, #7).
 
 ## Product phases
 

@@ -4,6 +4,17 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Reviewed the Phase 0 documents (#4, #5, #7, #8, #9).
+  - `ARCHITECTURE.md` gives each layer's status and who owns what.
+  - `docs/adr/README.md` defines the ADR process, including invariant
+    changes, and `docs/project/INVARIANT_ENFORCEMENT.md` maps each invariant
+    to its checks.
+  - `THREAT_MODEL.md` is refreshed after the spikes.
+  - `THIRD_PARTY_LICENSES.md` covers every engine adopted or rejected.
+  - `docs/project/OPEN_DECISIONS.md` lists what the maintainers still have to
+    decide. ADR-0005 is accepted.
+  - The app shows the native libraries' open-source notices under Settings →
+    About → Open-source licenses.
 - Established the Phase 0 repository constitution and feasibility scaffold.
 - Configured the Rust core as a Cargo workspace with a shared lint policy that
   forbids unsafe code, panics, network sockets and subprocesses in production

@@ -1,20 +1,33 @@
 # Third-Party Licenses
 
-No production processing engine has been selected or shipped yet.
+Reviewed 2026-12-09 (#7). PDFium, qpdf and SQLite are in the app; Tesseract
+is a prototype that is not linked into the app. No release has shipped yet.
 
 Before adopting a dependency, record its exact package/build, version, source,
 license/SPDX identifier, copyright notice, distribution obligations, platform,
 and whether it processes attacker-controlled content.
-
-Priority feasibility reviews: PDFium, qpdf, LibreOffice components, Tesseract,
-OpenCV, flutter_rust_bridge, SQLite, and their transitive/native dependencies.
 
 The machine-readable inventory is `third_party/dependencies.json`. CI requires
 every locked Cargo and Dart/Flutter package to have an exact version, source,
 scope, and approved SPDX license identifier in that inventory. Native engines
 must not be added until their redistribution obligations are reviewed here.
 
-## PDFium (feasibility review, PW-010; not yet shipped)
+## Summary for distribution
+
+- **Every component in the app is under a permissive licence or in the
+  public domain:** Apache-2.0, BSD, MIT, Zlib, IJG, FreeType, Unicode,
+  libpng. None is copyleft, so **no source offer is owed**. The project's
+  Apache-2.0 licence is compatible with all of them
+  (`docs/project/LICENSE_DECISION.md`).
+- **Notices are owed:** each section below lists the licence texts and
+  credits the app must show in its open-source notices. The app shows them
+  under Settings → About → Open-source licenses.
+- **App stores:** none of these licences restricts distribution through
+  Google Play, the App Store or F-Droid.
+- **Rejected for licence reasons:** the `pdfium` crate (GPL-3.0). FreeType's
+  GPL-2.0 alternative is not elected.
+
+## PDFium (in the app, ADR-0007)
 
 - **Build:** `bblanchon/pdfium-binaries` `chromium/8125` (PDFium 158.0.8125.0),
   non-V8, non-XFA; per-asset SHA-256 pinned in `scripts/fetch_pdfium.py`.
@@ -45,10 +58,10 @@ must not be added until their redistribution obligations are reviewed here.
   software are copyright The FreeType Project (www.freetype.org)") and the IJG
   statement ("This software is based in part on the work of the Independent
   JPEG Group").
-- **Rust binding:** `pdfium-render` 0.9.6 (MIT OR Apache-2.0) and its crates,
-  recorded in `third_party/dependencies.json`.
+- **Rust binding:** `pdfium-render` (MIT OR Apache-2.0) and its crates, at the
+  versions recorded in `third_party/dependencies.json`.
 
-## qpdf (feasibility review, PW-012; not yet shipped)
+## qpdf (in the app, ADR-0008)
 
 - **Build:** compiled from upstream source by `core/crates/qpdf/build.rs`,
   with qpdf's native crypto only (no OpenSSL or GnuTLS). The release archives
@@ -98,3 +111,26 @@ must not be added until their redistribution obligations are reviewed here.
 - **Rust binding:** none from crates.io. PaperWarden declares the C
   functions it calls (`core/crates/ocr/src/ffi.rs`). The crate adds `png`
   and its dependencies, recorded in `third_party/dependencies.json`.
+
+## SQLite (in the app, ADR-0006)
+
+- **Build:** on Android and the desktop builds, compiled from the amalgamation
+  that `libsqlite3-sys` bundles (version in the inventory). On iOS the
+  system's own SQLite is used (ADR-0006, amended 2026-11-30) and nothing is
+  bundled.
+- **Processes attacker-controlled content:** only through the settings
+  backup import, which is parsed in Rust before SQLite stores anything (#64).
+- **Licence:** public domain (SQLite's blessing); no notice is required. The
+  Rust crates `rusqlite` and `libsqlite3-sys` are MIT.
+
+## Studied and not adopted
+
+| Component | Licence | Why not | Record |
+| --- | --- | --- | --- |
+| LibreOffice (Android) | MPL-2.0, much also LGPLv3+ | Size, 52 advisories in 2026, isolation unproven | PW-013 |
+| LibreOffice (iOS) | as above | No process boundary on iOS; about 460–480 MB | PW-014 |
+| OpenCV | Apache-2.0 | Megabytes of C++ for what safe Rust does in about 54 KB | PW-016 |
+| `imageproc` | MIT, plus 30 crates | Supply chain out of proportion to its use | PW-016 |
+
+None of them is in any build. Adopting one needs an ADR and this review
+again.

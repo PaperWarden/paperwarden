@@ -90,6 +90,14 @@ class SettingsScreen extends ConsumerWidget {
             ),
           ),
           ListRow(
+            title: 'Open-source licenses',
+            onTap: () => showLicensePage(
+              context: context,
+              applicationName: 'PaperWarden',
+              applicationVersion: appVersion,
+            ),
+          ),
+          ListRow(
             title: 'Privacy policy',
             onTap: () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => const PrivacyPolicyScreen(),
