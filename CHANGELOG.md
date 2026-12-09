@@ -4,6 +4,10 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Moved to `pdfium-render` 0.9.7 (#62), which makes date support optional.
+  With default features off, `chrono`, `iana-time-zone` and ten other crates
+  left the lockfile, and `cargo audit`'s unmaintained warning for `chrono`
+  (RUSTSEC-2026-0543) no longer applies.
 - Reviewed the Phase 0 documents (#4, #5, #7, #8, #9).
   - `ARCHITECTURE.md` gives each layer's status and who owns what.
   - `docs/adr/README.md` defines the ADR process, including invariant

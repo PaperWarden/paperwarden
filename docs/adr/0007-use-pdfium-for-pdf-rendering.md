@@ -73,13 +73,13 @@ Android and handled every hostile one without a crash or hang. It also showed:
 
 ### Binding
 
-- **Keep `pdfium-render` for now** and move to 0.9.7 when it ships. Upstream
-  (ajrcarey/pdfium-render#289) gates all date functionality, and with it
-  `chrono`, behind an optional feature. PaperWarden already disables default
-  features, so 0.9.7 removes `chrono` here.
-- **Until then**, `cargo audit`'s unmaintained warning for `chrono`
-  (RUSTSEC-2026-0543, informational, no vulnerability) is accepted and tracked.
-- **If upstream stalls** before PDFium ships, write a minimal binding of our
+- **Keep `pdfium-render`**, now at 0.9.7 (#62, 2026-12-09). Upstream
+  (ajrcarey/pdfium-render#289) gated all date functionality, and with it
+  `chrono`, behind an optional feature. PaperWarden disables default
+  features, so `chrono`, `iana-time-zone` and ten other crates left the
+  lockfile, and `cargo audit`'s unmaintained warning (RUSTSEC-2026-0543) no
+  longer applies.
+- **If upstream stalls** in future, write a minimal binding of our
   own instead: about 20 functions, loaded with `libloading`, with its `unsafe`
   confined to one crate and tested like the bridge. That carries its own
   maintenance cost.

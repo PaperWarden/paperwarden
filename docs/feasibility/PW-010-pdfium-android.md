@@ -177,8 +177,9 @@ code. Ship ABI-split bundles, so each device gets only its own ABI.
    scripts, and PaperWarden never invokes actions, but `neutralize` also
    requires flagging. Detect document JavaScript and Launch/URI actions and
    tell the user.
-4. **`pdfium-render` brings an unmaintained crate.** *Investigated
-   (2026-11-27): upstream is making `chrono` optional; see ADR-0007.* It depends on `chrono`
+4. **`pdfium-render` brings an unmaintained crate.** *Resolved
+   (2026-12-09): 0.9.7 makes `chrono` optional and PaperWarden leaves it out
+   (#62, ADR-0007).* It depended on `chrono`
    (RUSTSEC-2026-0543, unmaintained, no fix). `cargo deny` did not report this
    because it is transitive; `cargo audit` did. It also brings about 25 crates
    for the roughly 20 PDFium functions PaperWarden needs. **Recommendation:**
