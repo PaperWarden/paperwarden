@@ -34,6 +34,7 @@ import io
 import pathlib
 import sys
 import tarfile
+import urllib.error
 import urllib.parse
 import urllib.request
 
@@ -52,6 +53,10 @@ class Source:
     # Paths kept, relative to `root`: a directory prefix ending in "/", or a
     # file name. "*" keeps every regular file directly inside `root`.
     keep: tuple[str, ...]
+    # Other HTTPS copies of the same archive, tried in order when `url`
+    # cannot be reached. The pinned digest is checked whichever answers, so
+    # a mirror can never change what is built.
+    mirrors: tuple[str, ...] = ()
 
 
 SOURCES = (
@@ -78,10 +83,14 @@ SOURCES = (
         sha256="04705c110cb2469caa79fb71fba3d7bf834914706e9641a4589485c1f832565b",
         root="jpeg-9f",
         keep=("*",),
+        # IJG's only host is sometimes unreachable (2026-12-09). Debian's
+        # source archive serves the identical file (same SHA-256).
+        mirrors=("https://deb.debian.org/debian/pool/main/libj/libjpeg9/libjpeg9_9f.orig.tar.gz",),
     ),
 )
 
 ALLOWED_PREFIXES = (
+    "https://deb.debian.org/debian/pool/main/libj/libjpeg9/",
     "https://github.com/qpdf/qpdf/releases/download/",
     "https://github.com/madler/zlib/releases/download/",
     "https://www.ijg.org/files/",
@@ -150,9 +159,24 @@ def safe_members(archive: tarfile.TarFile, source: Source) -> list[tarfile.TarIn
     return members
 
 
+def download_any(source: Source) -> bytes:
+    """The archive from `source.url`, or else from each mirror in turn.
+
+    Only an unreachable host moves on to the next copy. Whatever arrives is
+    then checked against the pinned digest by the caller.
+    """
+    failures = []
+    for url in (source.url, *source.mirrors):
+        try:
+            return download(url)
+        except (urllib.error.URLError, TimeoutError, ConnectionError) as error:
+            failures.append(f"{url}: {error}")
+    raise SystemExit(f"no copy of {source.name} could be downloaded: " + "; ".join(failures))
+
+
 def fetch(source: Source, dest: pathlib.Path, archives: pathlib.Path | None = None) -> int:
     if archives is None:
-        data = download(source.url)
+        data = download_any(source)
     else:
         local = archives / urllib.parse.urlsplit(source.url).path.rsplit("/", 1)[-1]
         if local.stat().st_size > MAX_DOWNLOAD_BYTES:
