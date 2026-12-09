@@ -625,6 +625,33 @@ mod tests {
     }
 
     #[test]
+    fn numbers_survive_a_round_trip_exactly() {
+        // The backup_parse fuzz target found a number drifting on each round
+        // trip without exact float parsing; these drift the same way (6e274
+        // becomes 5.999999999999999e274, then 5.999999999999998e274).
+        for number in [
+            "6e274",
+            "9806255173e-226",
+            "710327946479e219",
+            "2.5514999999999997e+111",
+            "2.5515e+111",
+            "0.1",
+            "1e-300",
+            "1.7976931348623157e308",
+            "-0.0",
+        ] {
+            let json = format!(
+                r#"{{{HEADER},"settings":{{}},"workflows":[{{"name":"n","steps":[{number}],"updated_at":0}}]}}"#
+            );
+            let backup = parse_backup(json.as_bytes()).unwrap();
+            let mut store = Store::open_in_memory().unwrap();
+            store.apply_backup(&backup).unwrap();
+            let again = parse_backup(&store.export_backup().unwrap()).unwrap();
+            assert_eq!(again, backup, "{number}");
+        }
+    }
+
+    #[test]
     fn a_failed_apply_leaves_nothing_behind() {
         let mut target = Store::open_in_memory().unwrap();
         let mut backup = Backup::default();
