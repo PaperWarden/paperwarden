@@ -4,6 +4,10 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Moved to `pdfium-render` 0.9.7 (#62), which makes date support optional.
+  With default features off, `chrono`, `iana-time-zone` and ten other crates
+  left the lockfile, and `cargo audit`'s unmaintained warning for `chrono`
+  (RUSTSEC-2026-0543) no longer applies.
 - Established the Phase 0 repository constitution and feasibility scaffold.
 - Configured the Rust core as a Cargo workspace with a shared lint policy that
   forbids unsafe code, panics, network sockets and subprocesses in production
