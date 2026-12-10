@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/app.dart';
 import 'package:paperwarden/screens/files_screen.dart';
 import 'package:paperwarden/screens/home_screen.dart';
+import 'package:paperwarden/screens/merge_screen.dart';
 import 'package:paperwarden/screens/tools_screen.dart';
 import 'package:paperwarden/widgets/grouped_list.dart';
 import 'package:paperwarden/widgets/quick_action.dart';
@@ -74,6 +75,7 @@ void main() {
   });
 
   group('Tools', () {
+    const built = ['Merge PDFs'];
     const tools = ['Convert', 'PDF Tools', 'Scan & OCR', 'Privacy', 'Sign'];
 
     testWidgets('shows the privacy banner and every tool', (tester) async {
@@ -82,7 +84,7 @@ void main() {
 
       expect(find.text('Everything you need for documents.'), findsOneWidget);
       expect(find.text('Private by design.'), findsOneWidget);
-      for (final tool in tools) {
+      for (final tool in [...built, ...tools]) {
         expect(
           find.descendant(
             of: find.byType(ToolsScreen),
@@ -103,8 +105,8 @@ void main() {
         of: find.byType(ToolsScreen),
         matching: find.byType(ListRow),
       ));
-      expect(rows.map((row) => row.title), tools);
-      expect(rows.every((row) => row.comingSoon), isTrue);
+      expect(rows.map((row) => row.title), [...built, ...tools]);
+      expect(rows.skip(built.length).every((row) => row.comingSoon), isTrue);
 
       for (final tool in tools) {
         final row = find.descendant(
@@ -125,6 +127,19 @@ void main() {
         ),
         findsNWidgets(tools.length),
       );
+    });
+
+    testWidgets('Merge PDFs opens the merge screen', (tester) async {
+      await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+      await _openTools(tester);
+
+      await tester.tap(find.text('Merge PDFs'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(MergeScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ToolsScreen), findsOneWidget);
     });
   });
 }

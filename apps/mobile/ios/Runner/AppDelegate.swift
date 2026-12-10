@@ -226,10 +226,16 @@ final class BackupFiles: NSObject, UIDocumentPickerDelegate {
       result(FlutterError(code: "busy", message: "a file dialog is already open", details: nil))
       return
     }
-    guard let arguments = call.arguments as? [String: Any],
-      let bytes = arguments["bytes"] as? FlutterStandardTypedData
-    else {
-      result(FlutterError(code: "invalid", message: "no bytes", details: nil))
+    // Either the bytes to save, or `path`: a finished file in this app's
+    // temporary directory (a merged PDF, #111), copied without loading it.
+    guard let arguments = call.arguments as? [String: Any] else {
+      result(FlutterError(code: "invalid", message: "no bytes or file", details: nil))
+      return
+    }
+    let bytes = arguments["bytes"] as? FlutterStandardTypedData
+    let source = (arguments["path"] as? String).flatMap(Self.temporaryFile)
+    guard (bytes == nil) != (source == nil) else {
+      result(FlutterError(code: "invalid", message: "no bytes or file", details: nil))
       return
     }
     let name = (arguments["name"] as? String) ?? "PaperWarden settings.json"
@@ -238,13 +244,30 @@ final class BackupFiles: NSObject, UIDocumentPickerDelegate {
     let file = temporary.appendingPathComponent((name as NSString).lastPathComponent)
     do {
       try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: true)
-      try bytes.data.write(to: file, options: .completeFileProtection)
+      if let source {
+        try FileManager.default.copyItem(at: source, to: file)
+      } else if let bytes {
+        try bytes.data.write(to: file, options: .completeFileProtection)
+      }
     } catch {
       result("failed")
       return
     }
     let controller = UIDocumentPickerViewController(forExporting: [file], asCopy: true)
     present(controller, Pending(kind: .save, result: result, maxBytes: 0, temporary: temporary))
+  }
+
+  /// `path` if it is an existing file inside this app's temporary directory.
+  private static func temporaryFile(_ path: String) -> URL? {
+    let file = URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+    let root = FileManager.default.temporaryDirectory.standardizedFileURL
+      .resolvingSymlinksInPath().path
+    var isDirectory: ObjCBool = false
+    guard file.path.hasPrefix(root.hasSuffix("/") ? root : root + "/"),
+      FileManager.default.fileExists(atPath: file.path, isDirectory: &isDirectory),
+      !isDirectory.boolValue
+    else { return nil }
+    return file
   }
 
   private func open(_ call: FlutterMethodCall, result: @escaping FlutterResult) {

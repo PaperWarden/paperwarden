@@ -4,6 +4,13 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added the Merge PDFs screen (Tools → Merge PDFs, #111).
+  - Pick PDFs, put them in order, and merge them into one.
+  - Every file is checked first, and qpdf runs in the isolated service.
+  - The result can be viewed and saved where the user chooses. It is
+    deleted when the screen closes.
+  - The save dialog now also writes PDFs, copied from the app's cache
+    without loading them whole.
 - Moved to `pdfium-render` 0.9.7 (#62), which makes date support optional.
   With default features off, `chrono`, `iana-time-zone` and ten other crates
   left the lockfile, and `cargo audit`'s unmaintained warning for `chrono`

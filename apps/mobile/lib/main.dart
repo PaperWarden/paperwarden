@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'documents/document_picker.dart';
+import 'documents/merge_backend.dart';
 import 'documents/viewer_backend.dart';
 import 'history/history.dart';
 import 'legal/native_licenses.dart';
@@ -17,10 +18,15 @@ Future<void> main() async {
   // The native libraries' open-source notices (THIRD_PARTY_LICENSES.md).
   registerNativeLicenses();
   // What a crash left behind: private copies of picked files (#89), job
-  // workspaces and rendered pages (#90). Done before anything can be opened.
+  // workspaces and rendered pages (#90), merged PDFs not saved (#111). Done
+  // before anything can be opened.
   final (settings, _) = await (
     openSettingsBackend(),
-    Future.wait([DocumentPicker().recover(), CoreViewerBackend().recover()]),
+    Future.wait([
+      DocumentPicker().recover(),
+      CoreViewerBackend().recover(),
+      CoreMergeBackend().recover(),
+    ]),
   ).wait;
   runApp(ProviderScope(
     overrides: [

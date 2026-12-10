@@ -9,6 +9,7 @@ import android.os.Looper
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.util.concurrent.Executors
 
@@ -19,13 +20,22 @@ import java.util.concurrent.Executors
  *   (`noBackupFilesDir`, ADR-0006).
  * - `save`: the Storage Access Framework's "create document", then the
  *   bytes the core exported are written to the document the user chose.
+ *   Instead of bytes, `path` names a finished file in this app's caches
+ *   (a merged PDF, #111), which is copied without loading it whole.
+ *   `mimeType` is one of [SAVE_TYPES].
  * - `open`: "open document", then at most `maxBytes` are read and handed to
  *   the core, which checks them. Nothing here reads the content.
  *
  * No permission is needed for either.
  */
 class BackupFiles(private val activity: Activity) {
-    private class Pending(val request: Int, val result: MethodChannel.Result, val bytes: ByteArray?, val maxBytes: Long)
+    private class Pending(
+        val request: Int,
+        val result: MethodChannel.Result,
+        val bytes: ByteArray?,
+        val maxBytes: Long,
+        val source: File? = null,
+    )
 
     private var pending: Pending? = null
     private val io = Executors.newSingleThreadExecutor()
@@ -42,13 +52,27 @@ class BackupFiles(private val activity: Activity) {
 
     private fun save(call: MethodCall, result: MethodChannel.Result) {
         if (pending != null) return result.error("busy", "a file dialog is already open", null)
-        val bytes = call.argument<ByteArray>("bytes") ?: return result.error("invalid", "no bytes", null)
+        val bytes = call.argument<ByteArray>("bytes")
+        val source = call.argument<String>("path")?.let(::cachedFile)
+        if ((bytes == null) == (source == null)) return result.error("invalid", "no bytes or file", null)
+        val type = call.argument<String>("mimeType") ?: "application/json"
+        if (type !in SAVE_TYPES) return result.error("invalid", "unsupported type", null)
         val name = call.argument<String>("name") ?: "PaperWarden settings.json"
         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/json")
+            .setType(type)
             .putExtra(Intent.EXTRA_TITLE, name)
-        start(Pending(SAVE, result, bytes, 0), intent)
+        start(Pending(SAVE, result, bytes, 0, source), intent)
+    }
+
+    /**
+     * [path] if it is an existing file inside this app's caches, else null.
+     * Dart's `Directory.systemTemp` is `codeCacheDir` on Android.
+     */
+    private fun cachedFile(path: String): File? {
+        val file = File(path).canonicalFile
+        val roots = listOf(activity.cacheDir, activity.codeCacheDir).map { it.canonicalPath + File.separator }
+        return file.takeIf { it.isFile && roots.any(it.path::startsWith) }
     }
 
     private fun open(call: MethodCall, result: MethodChannel.Result) {
@@ -84,7 +108,7 @@ class BackupFiles(private val activity: Activity) {
             return true
         }
         io.execute {
-            val answer: Any = if (requestCode == SAVE) write(uri, request.bytes ?: ByteArray(0)) else read(uri, request.maxBytes)
+            val answer: Any = if (requestCode == SAVE) write(uri, request) else read(uri, request.maxBytes)
             main.post { request.result.success(answer) }
         }
         return true
@@ -97,10 +121,12 @@ class BackupFiles(private val activity: Activity) {
         io.shutdown()
     }
 
-    private fun write(uri: Uri, bytes: ByteArray): String = try {
+    private fun write(uri: Uri, request: Pending): String = try {
         // "wt": truncate, so a shorter file never keeps an old tail.
-        activity.contentResolver.openOutputStream(uri, "wt")?.use { it.write(bytes) }
-            ?.let { "saved" } ?: "failed"
+        activity.contentResolver.openOutputStream(uri, "wt")?.use { output ->
+            val source = request.source
+            if (source != null) source.inputStream().use { it.copyTo(output) } else output.write(request.bytes ?: ByteArray(0))
+        }?.let { "saved" } ?: "failed"
     } catch (error: IOException) {
         "failed"
     } catch (error: SecurityException) {
@@ -130,5 +156,8 @@ class BackupFiles(private val activity: Activity) {
     companion object {
         private const val SAVE = 0x5058
         private const val OPEN = 0x5059
+
+        /** What `save` may be asked to create. */
+        private val SAVE_TYPES = setOf("application/json", "application/pdf", "text/plain")
     }
 }
