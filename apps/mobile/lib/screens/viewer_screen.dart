@@ -1,4 +1,5 @@
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -96,18 +97,21 @@ final class _Failed extends _Phase {
 }
 
 final class _Open extends _Phase {
-  _Open(this.notices, this.pageCount, this.firstPage);
+  _Open(this.notices, this.store);
   final List<DocumentNotice> notices;
-  final int pageCount;
 
-  /// Page 1, rendered while opening; the page view takes it.
-  PageImage? firstPage;
+  /// The rendered pages; it starts with page 1, rendered while opening.
+  final PageStore store;
 }
 
 class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   _Phase? _phase;
-  final _pages = PageController();
+  final _scroll = ScrollController();
+  final _header = GlobalKey();
   var _current = 0;
+
+  /// Each page's height in the list, with the gap below it.
+  double? _extent;
 
   ViewerBackend get _backend => ref.read(viewerBackendProvider);
 
@@ -135,7 +139,16 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           maxHeight: box.$2,
           cancel: cancel,
         );
-        next = _Open(check.notices, first.pageCount, first);
+        next = _Open(
+          check.notices,
+          PageStore(
+            backend: _backend,
+            path: widget.path,
+            box: box,
+            pageCount: first.pageCount,
+            first: first,
+          ),
+        );
       }
     } on BridgeError catch (error) {
       next = error.kind == BridgeErrorKind.cancelled
@@ -143,10 +156,17 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           : _Failed(error.kind);
     }
     if (!mounted) {
-      if (next is _Open) next.firstPage?.dispose();
+      if (next is _Open) next.store.dispose();
       return;
     }
     setState(() => _phase = next);
+    // Once laid out, render what fits on the screen.
+    if (next case final _Open open) {
+      open.store.focus(0);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _phase == open) _onScroll(open.store);
+      });
+    }
   }
 
   @override
@@ -154,20 +174,46 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     switch (_phase) {
       case _Opening(:final cancel):
         cancel.cancel();
-      case _Open(:final firstPage):
-        firstPage?.dispose();
+      case _Open(:final store):
+        store.dispose();
       default:
         break;
     }
-    _pages.dispose();
+    _scroll.dispose();
     super.dispose();
   }
 
-  void _goTo(int page) => _pages.animateToPage(
-        page,
-        duration: const Duration(milliseconds: 250),
-        curve: Curves.easeOut,
-      );
+  double get _headerHeight {
+    final box = _header.currentContext?.findRenderObject();
+    return box is RenderBox && box.hasSize ? box.size.height : 0;
+  }
+
+  /// The page at the top third of the screen is the current one.
+  void _onScroll(PageStore store) {
+    final extent = _extent;
+    if (extent == null || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    final offset =
+        position.pixels - _headerHeight + position.viewportDimension * 0.3;
+    final page = (offset / extent).floor().clamp(0, store.pageCount - 1);
+    final bottom = position.pixels - _headerHeight + position.viewportDimension;
+    final last = (bottom / extent).floor().clamp(page, store.pageCount - 1);
+    if (page != _current) setState(() => _current = page);
+    store.focus(page, lastVisible: last);
+  }
+
+  void _goTo(int page) {
+    final extent = _extent;
+    if (extent == null || !_scroll.hasClients) return;
+    _scroll.animateTo(
+      (_headerHeight + page * extent).clamp(
+        0,
+        _scroll.position.maxScrollExtent,
+      ),
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -206,22 +252,52 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
 
   Widget _pagesView(_Open open) {
     final palette = context.palette;
-    final count = open.pageCount;
+    final store = open.store;
+    final count = store.pageCount;
     return Column(
       children: [
         Expanded(
-          child: PageView.builder(
-            controller: _pages,
-            itemCount: count,
-            onPageChanged: (page) => setState(() => _current = page),
-            itemBuilder: (context, index) => _PageView(
-              key: ValueKey(index),
-              path: widget.path,
-              page: index,
-              pageCount: count,
-              notices: index == 0 ? open.notices : const [],
-              initial: index == 0 ? _take(open) : null,
-            ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth - 2 * Space.lg;
+              final extent = width / store.aspectRatio + Space.md;
+              _extent = extent;
+              return NotificationListener<ScrollNotification>(
+                onNotification: (_) {
+                  _onScroll(store);
+                  return false;
+                },
+                child: CustomScrollView(
+                  controller: _scroll,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Padding(
+                        key: _header,
+                        padding: const EdgeInsets.all(Space.lg),
+                        child: open.notices.isEmpty
+                            ? const SizedBox.shrink()
+                            : DocumentNotices(open.notices),
+                      ),
+                    ),
+                    SliverFixedExtentList(
+                      itemExtent: extent,
+                      delegate: SliverChildBuilderDelegate(
+                        (context, index) => Padding(
+                          padding: const EdgeInsets.fromLTRB(
+                              Space.lg, 0, Space.lg, Space.md),
+                          child: _PageTile(
+                            key: ValueKey(index),
+                            store: store,
+                            page: index,
+                          ),
+                        ),
+                        childCount: count,
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
         ),
         DecoratedBox(
@@ -264,12 +340,6 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       ],
     );
   }
-
-  PageImage? _take(_Open open) {
-    final page = open.firstPage;
-    open.firstPage = null;
-    return page;
-  }
 }
 
 /// The render box for a page shown at the screen's width: physical pixels,
@@ -283,149 +353,253 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   return (width, height);
 }
 
-sealed class _PageState {
-  const _PageState();
-}
-
-final class _Rendering extends _PageState {
-  _Rendering(this.cancel);
-  final ViewerCancel cancel;
-}
-
-final class _Shown extends _PageState {
-  const _Shown(this.image);
-  final PageImage image;
-}
-
-final class _NotShown extends _PageState {
-  const _NotShown({required this.failed});
-  final bool failed;
-}
-
-/// One page. It renders when built and stops, releasing its pixels, when
-/// it leaves the screen.
-class _PageView extends ConsumerStatefulWidget {
-  const _PageView({
-    super.key,
+/// The pages of an open document, rendered for the scroll view.
+///
+/// Each render runs in a fresh isolated process, so it takes a moment.
+/// Pages are rendered one at a time, nearest first: the page being read,
+/// then the next few, then the one before. Pages near the one being read
+/// keep their pixels, so scrolling back shows them at once; pages further
+/// away release them. A render that falls far behind the reader is stopped
+/// and asked for again when it is needed.
+class PageStore extends ChangeNotifier {
+  PageStore({
+    required this.backend,
     required this.path,
-    required this.page,
+    required this.box,
     required this.pageCount,
-    required this.notices,
-    this.initial,
-  });
+    required PageImage first,
+  }) : aspectRatio = first.image.width / first.image.height {
+    _images[0] = first;
+  }
 
+  final ViewerBackend backend;
   final String path;
-  final int page;
+
+  /// The render box, in physical pixels.
+  final (int, int) box;
   final int pageCount;
-  final List<DocumentNotice> notices;
-  final PageImage? initial;
 
-  @override
-  ConsumerState<_PageView> createState() => _PageViewState();
-}
+  /// Page 1's width over its height; every page is laid out at it.
+  final double aspectRatio;
 
-class _PageViewState extends ConsumerState<_PageView> {
-  _PageState? _state;
+  /// How many pages ahead of and behind the current one are rendered early.
+  static const renderAhead = 3;
+  static const renderBehind = 1;
 
-  @override
-  void initState() {
-    super.initState();
-    final initial = widget.initial;
-    if (initial != null) _state = _Shown(initial);
+  /// How many pages ahead of and behind the current one keep their pixels.
+  static const keepAhead = 5;
+  static const keepBehind = 3;
+
+  final _images = <int, PageImage>{};
+  final _failed = <int>{};
+  final _stopped = <int>{};
+  var _focus = 0;
+  var _lastVisible = 0;
+  int? _active;
+  ViewerCancel? _activeCancel;
+  var _userStopped = false;
+  var _disposed = false;
+
+  PageImage? image(int page) => _images[page];
+  bool isFailed(int page) => _failed.contains(page);
+  bool isStopped(int page) => _stopped.contains(page);
+  bool isRendering(int page) => _active == page;
+
+  /// The page being read, and the last page on screen, changed: render
+  /// what is on screen and around it, release far pages.
+  void focus(int page, {int? lastVisible}) {
+    _focus = page;
+    _lastVisible = math.max(page, lastVisible ?? page);
+    _release();
+    _next();
   }
 
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_state == null) _render(firstBuild: true);
+  /// Stops drawing [page]; it stays blank until [retry].
+  void stop(int page) {
+    if (_active != page) return;
+    _userStopped = true;
+    _activeCancel?.cancel();
   }
 
-  Future<void> _render({bool firstBuild = false}) async {
-    final cancel = ViewerCancel();
-    final box = renderBox(context);
-    _state = _Rendering(cancel);
-    if (!firstBuild) setState(() {});
-    _PageState next;
-    try {
-      next = _Shown(await ref.read(viewerBackendProvider).render(
-            widget.path,
-            page: widget.page,
-            maxWidth: box.$1,
-            maxHeight: box.$2,
-            cancel: cancel,
-          ));
-    } on BridgeError catch (error) {
-      next = _NotShown(failed: error.kind != BridgeErrorKind.cancelled);
+  /// Draws [page] again after it failed or was stopped.
+  void retry(int page) {
+    _failed.remove(page);
+    _stopped.remove(page);
+    notifyListeners();
+    _next();
+  }
+
+  Iterable<int> get _wanted sync* {
+    final order = [
+      for (var page = _focus; page <= _lastVisible; page++) page,
+      for (var i = 1; i <= renderAhead; i++) _lastVisible + i,
+      for (var i = 1; i <= renderBehind; i++) _focus - i,
+    ];
+    for (final page in order) {
+      if (page < 0 || page >= pageCount) continue;
+      if (_images.containsKey(page) || _failed.contains(page)) continue;
+      if (_stopped.contains(page)) continue;
+      yield page;
     }
-    if (!mounted) {
-      if (next is _Shown) next.image.dispose();
+  }
+
+  void _next() {
+    if (_disposed) return;
+    final active = _active;
+    if (active != null) {
+      final far =
+          active < _focus - keepBehind || active > _lastVisible + keepAhead;
+      if (far) {
+        _userStopped = false;
+        _activeCancel?.cancel();
+      }
       return;
     }
-    setState(() => _state = next);
+    final page = _wanted.firstOrNull;
+    if (page != null) _render(page);
+  }
+
+  Future<void> _render(int page) async {
+    final cancel = ViewerCancel();
+    _active = page;
+    _activeCancel = cancel;
+    _userStopped = false;
+    notifyListeners();
+    try {
+      final image = await backend.render(
+        path,
+        page: page,
+        maxWidth: box.$1,
+        maxHeight: box.$2,
+        cancel: cancel,
+      );
+      if (_disposed) {
+        image.dispose();
+        return;
+      }
+      _images[page] = image;
+    } on BridgeError catch (error) {
+      if (_disposed) return;
+      if (error.kind != BridgeErrorKind.cancelled) {
+        _failed.add(page);
+      } else if (_userStopped) {
+        _stopped.add(page);
+      }
+    }
+    _active = null;
+    _activeCancel = null;
+    _release();
+    notifyListeners();
+    _next();
+  }
+
+  void _release() {
+    final far = _images.keys
+        .where((page) =>
+            page < _focus - keepBehind || page > _lastVisible + keepAhead)
+        .toList();
+    for (final page in far) {
+      _images.remove(page)?.dispose();
+    }
   }
 
   @override
   void dispose() {
-    switch (_state) {
-      case _Rendering(:final cancel):
-        cancel.cancel();
-      case _Shown(:final image):
-        image.dispose();
-      default:
-        break;
+    _disposed = true;
+    _activeCancel?.cancel();
+    for (final image in _images.values) {
+      image.dispose();
     }
+    _images.clear();
+    super.dispose();
+  }
+}
+
+/// One page in the list: its image, or what is happening to it. It holds
+/// its own handle to the image, so the store can release a page at any
+/// time without pulling pixels from under the screen.
+class _PageTile extends StatefulWidget {
+  const _PageTile({super.key, required this.store, required this.page});
+
+  final PageStore store;
+  final int page;
+
+  @override
+  State<_PageTile> createState() => _PageTileState();
+}
+
+class _PageTileState extends State<_PageTile> {
+  PageImage? _source;
+  ui.Image? _image;
+
+  @override
+  void initState() {
+    super.initState();
+    widget.store.addListener(_changed);
+    _sync();
+  }
+
+  void _sync() {
+    final source = widget.store.image(widget.page);
+    if (identical(source, _source)) return;
+    _image?.dispose();
+    _source = source;
+    _image = source?.image.clone();
+  }
+
+  void _changed() {
+    if (mounted) setState(_sync);
+  }
+
+  @override
+  void dispose() {
+    widget.store.removeListener(_changed);
+    _image?.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    final label = pageLabel(widget.page + 1, widget.pageCount);
-    final page = switch (_state) {
-      null || _Rendering() => _Message(
-          busy: true,
-          title: 'Drawing ${label.toLowerCase()}…',
-          action: _state is _Rendering
-              ? _CancelButton(onPressed: (_state! as _Rendering).cancel.cancel)
-              : null,
+    final store = widget.store;
+    final page = widget.page;
+    final label = pageLabel(page + 1, store.pageCount);
+    final image = _image;
+    final source = _source;
+    if (image != null && source != null) {
+      return Semantics(
+        container: true,
+        image: true,
+        label: label,
+        value: source.text.isEmpty ? noPageText : source.text,
+        child: ExcludeSemantics(
+          child: RawImage(image: image, fit: BoxFit.contain),
         ),
-      _Shown(:final image) => Semantics(
-          container: true,
-          image: true,
-          label: label,
-          value: image.text.isEmpty ? noPageText : image.text,
-          child: ExcludeSemantics(
-            child: AspectRatio(
-              aspectRatio: image.image.width / image.image.height,
-              child: RawImage(image: image.image, fit: BoxFit.contain),
-            ),
+      );
+    }
+    final failed = store.isFailed(page);
+    if (failed || store.isStopped(page)) {
+      return _Message(
+        inPage: true,
+        icon: failed ? Icons.error_outline : Icons.stop_circle_outlined,
+        title: failed ? pageFailed : pageCancelled,
+        body: label,
+        action: OutlinedButton(
+          style: OutlinedButton.styleFrom(
+            foregroundColor: context.palette.text,
+            side: BorderSide(color: context.palette.outline),
           ),
+          onPressed: () => store.retry(page),
+          child: Text(failed ? 'Try again' : 'Show page'),
         ),
-      _NotShown(:final failed) => _Message(
-          icon: failed ? Icons.error_outline : Icons.stop_circle_outlined,
-          title: failed ? pageFailed : pageCancelled,
-          body: label,
-          action: OutlinedButton(
-            style: OutlinedButton.styleFrom(
-              foregroundColor: context.palette.text,
-              side: BorderSide(color: context.palette.outline),
-            ),
-            onPressed: _render,
-            child: Text(failed ? 'Try again' : 'Show page'),
-          ),
-        ),
-    };
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(Space.lg),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.notices.isNotEmpty) ...[
-            DocumentNotices(widget.notices),
-            const SizedBox(height: Space.lg),
-          ],
-          page,
-        ],
-      ),
+      );
+    }
+    return _Message(
+      inPage: true,
+      busy: true,
+      title: 'Drawing ${label.toLowerCase()}…',
+      action: store.isRendering(page)
+          ? _CancelButton(onPressed: () => store.stop(page))
+          : null,
     );
   }
 }
@@ -467,6 +641,7 @@ class _Message extends StatelessWidget {
     this.icon,
     this.busy = false,
     this.action,
+    this.inPage = false,
   });
 
   final String title;
@@ -475,42 +650,56 @@ class _Message extends StatelessWidget {
   final bool busy;
   final Widget? action;
 
+  /// Shown in place of a page in the list: on a page-coloured placeholder,
+  /// near its top, so it is in view as soon as the page starts to be.
+  final bool inPage;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    return _Centered(
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          if (busy)
-            const CircularProgressIndicator()
-          else if (icon != null)
-            ExcludeSemantics(
-              child: Icon(icon, size: 40, color: palette.textSecondary),
-            ),
-          const SizedBox(height: Space.lg),
-          Semantics(
-            liveRegion: true,
-            child: Text(
-              title,
-              textAlign: TextAlign.center,
-              style: text.titleMedium?.copyWith(color: palette.text),
-            ),
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (busy)
+          const CircularProgressIndicator()
+        else if (icon != null)
+          ExcludeSemantics(
+            child: Icon(icon, size: 40, color: palette.textSecondary),
           ),
-          if (body != null) ...[
-            const SizedBox(height: Space.sm),
-            Text(
-              body!,
-              textAlign: TextAlign.center,
-              style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-            ),
-          ],
-          if (action != null) ...[
-            const SizedBox(height: Space.lg),
-            action!,
-          ],
+        const SizedBox(height: Space.lg),
+        Semantics(
+          liveRegion: true,
+          child: Text(
+            title,
+            textAlign: TextAlign.center,
+            style: text.titleMedium?.copyWith(color: palette.text),
+          ),
+        ),
+        if (body != null) ...[
+          const SizedBox(height: Space.sm),
+          Text(
+            body!,
+            textAlign: TextAlign.center,
+            style: text.bodyMedium?.copyWith(color: palette.textSecondary),
+          ),
         ],
+        if (action != null) ...[
+          const SizedBox(height: Space.lg),
+          action!,
+        ],
+      ],
+    );
+    if (!inPage) return _Centered(child: content);
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: palette.surface,
+        border: Border.all(color: palette.outline),
+      ),
+      child: SingleChildScrollView(
+        padding:
+            const EdgeInsets.fromLTRB(Space.lg, Space.xxxl, Space.lg, Space.lg),
+        child: Center(child: content),
       ),
     );
   }
