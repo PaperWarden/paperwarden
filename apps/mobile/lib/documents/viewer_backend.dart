@@ -80,7 +80,8 @@ abstract interface class ViewerBackend {
   });
 }
 
-/// The real backend: the Rust core, with PDFium in the isolated service.
+/// The real backend: the Rust core, with PDFium in the isolated service on
+/// Android and in the app, behind the pre-check, on iOS ([renderEngine]).
 ///
 /// Jobs run in `<temp>/jobs`; a rendered page is written to `<temp>/pages`,
 /// read into memory and deleted at once. Both are app-private and excluded
@@ -133,7 +134,7 @@ class CoreViewerBackend implements ViewerBackend {
           maxWidth: maxWidth,
           maxHeight: maxHeight,
           cancel: handle,
-          engine: renderInService,
+          engine: renderEngine(),
         ),
       );
       final image = await decodePpm(await destination.readAsBytes());

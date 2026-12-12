@@ -8,6 +8,7 @@ on:
       - ".github/workflows/ios.yml"
       - "scripts/fetch_pdfium.py"
       - "scripts/fetch_qpdf.py"
+      - "scripts/make_pdfium_xcframework.sh"
       - "tests/corpus/**"
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - ".github/workflows/ios.yml"
       - "scripts/fetch_pdfium.py"
       - "scripts/fetch_qpdf.py"
+      - "scripts/make_pdfium_xcframework.sh"
       - "tests/corpus/**"
 
 permissions:
@@ -46,7 +48,18 @@ jobs:
               exit 1
             fi
           done < <(find ios -name '*.entitlements' -type f)
+      # PDFium in the app (#91, ADR-0007): packed from the pinned, verified
+      # builds before the build, so CocoaPods embeds and signs it and the
+      # privacy check below covers it.
+      - name: Pack PDFium for the app
+        run: ../../scripts/make_pdfium_xcframework.sh
       - run: flutter build ios --simulator --no-codesign
+      - name: The app embeds PDFium
+        run: |
+          framework=build/ios/iphonesimulator/Runner.app/Frameworks/pdfium.framework
+          # The core loads it at run time from here (AppDelegate.swift).
+          test -f "$framework/pdfium" || { echo "PDFium is not embedded in Runner.app" >&2; exit 1; }
+          codesign --verify --verbose "$framework"
       # Apple requires reasons for required-reason APIs (PW-041): the built
       # app must carry the manifest, and it must declare every category its
       # binaries use.
@@ -61,6 +74,19 @@ jobs:
             echo 'Rust bridge symbols missing from Runner.app' >&2
             exit 1
           fi
+      # The app-size cost of PDFium (#91): a release build, unsigned, with the
+      # framework embedded. The increase is the embedded framework's size; the
+      # Rust core is linked with or without it.
+      - name: Measure the release app with PDFium
+        run: |
+          flutter build ios --release --no-codesign
+          app=build/ios/iphoneos/Runner.app
+          {
+            echo "## Runner.app, KiB (du -sk)"; du -sk "$app" | cut -f1
+            echo "## pdfium.framework in the app, KiB (du -sk)"; du -sk "$app/Frameworks/pdfium.framework" | cut -f1
+            echo "## pdfium binary, bytes; gzip -9"; stat -f %z "$app/Frameworks/pdfium.framework/pdfium"; gzip -9 -c "$app/Frameworks/pdfium.framework/pdfium" | wc -c
+          } | tee "$RUNNER_TEMP/app-size.txt"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; cat "$RUNNER_TEMP/app-size.txt" >> "$GITHUB_STEP_SUMMARY"; echo '```' >> "$GITHUB_STEP_SUMMARY"
       # The local database (PW-017): its tests pass on Apple's platform and the
       # bundled SQLite compiles for iOS devices with Xcode's toolchain.
       - name: Store passes its tests on macOS and builds for iOS
@@ -68,6 +94,55 @@ jobs:
         run: |
           cargo test -p paperwarden-store --locked
           cargo build -p paperwarden-store --release --locked --target aarch64-apple-ios
+
+  # The viewer on iOS (#91): every corpus PDF opens in the real app on a
+  # simulator, with PDFium in the app process behind the pre-check, and
+  # shows the outcome the corpus expects. The simulator reads the corpus
+  # from the runner's disk. render_service_test.dart is Android's isolated
+  # service and does not run here.
+  viewer-ios:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run: {working-directory: apps/mobile, shell: bash}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable action
+        with:
+          toolchain: "1.98.0"
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+      - name: Install verified Flutter SDK
+        run: .github/scripts/setup_flutter.sh
+        working-directory: ${{ github.workspace }}
+      - run: flutter pub get
+      - name: Pack PDFium for the app
+        run: ../../scripts/make_pdfium_xcframework.sh
+      - name: Boot an iOS simulator
+        run: |
+          udid=$(xcrun simctl list devices available --json | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          print(next(d["udid"] for runtime, ds in sorted(devices.items(), reverse=True)
+                     if "iOS" in runtime for d in ds if d["name"].startswith("iPhone")))')
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          xcrun simctl list devices booted
+          echo "UDID=$udid" >> "$GITHUB_ENV"
+      - name: Every corpus PDF shows its outcome in the viewer
+        run: |
+          flutter test integration_test/viewer_test.dart -d "$UDID" \
+            --dart-define=PW_CORPUS="$GITHUB_WORKSPACE/tests/corpus" 2>&1 | tee "$RUNNER_TEMP/viewer-ios.txt"
+          # The corpus test ran, not skipped: one line per PDF in the manifest.
+          expected=$(python3 -c 'import json, sys; print(sum(f["path"].endswith(".pdf") for f in json.load(open(sys.argv[1]))["fixtures"]))' "$GITHUB_WORKSPACE/tests/corpus/manifest.json")
+          test "$expected" -gt 0
+          test "$(grep -c '"fixture":' "$RUNNER_TEMP/viewer-ios.txt")" -eq "$expected"
+          grep -q 'All tests passed' "$RUNNER_TEMP/viewer-ios.txt"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: viewer-ios-evidence
+          path: ${{ runner.temp }}/viewer-ios.txt
+          retention-days: 14
 
   # PDFium on iOS (PW-011): the pinned, verified builds are checked as an app
   # would ship them, and the PDFium tests and probe run on an iOS simulator.
@@ -152,7 +227,7 @@ jobs:
           export SIMCTL_CHILD_PAPERWARDEN_PDFIUM_LIB="$SIM_LIB/pdfium.framework/pdfium"
           cargo test -p paperwarden-pdf --locked --target aarch64-apple-ios-sim --tests -- --ignored 2>&1             | tee "$EVIDENCE/ios-simulator-tests.txt"
           # Belt and braces: the spawned tests must have run and passed.
-          grep -q 'test result: ok. 5 passed' "$EVIDENCE/ios-simulator-tests.txt"
+          grep -q 'test result: ok. 6 passed' "$EVIDENCE/ios-simulator-tests.txt"
       - name: Probe every corpus PDF on the iOS simulator
         run: |
           cargo build -p paperwarden-pdf --release --locked --target aarch64-apple-ios-sim --example pdf_probe

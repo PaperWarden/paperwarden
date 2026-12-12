@@ -272,6 +272,51 @@ fn renders_through_the_isolated_job_runner() {
 }
 
 #[test]
+#[ignore = "needs PAPERWARDEN_PDFIUM_LIB; see the module docs"]
+fn renders_in_process_like_the_service_for_ios() {
+    use paperwarden_pdf::service::{
+        render_in_process, split_rendered, ServiceRequest, ServiceStatus, DEFAULT_MEMORY_BUDGET,
+    };
+    let library = std::env::var_os("PAPERWARDEN_PDFIUM_LIB")
+        .expect("set PAPERWARDEN_PDFIUM_LIB to a PDFium library (scripts/fetch_pdfium.py)");
+    let request = |page| ServiceRequest {
+        page,
+        max_width: 600,
+        max_height: 600,
+        max_input_bytes: 64 << 20,
+        max_output_bytes: 64 << 20,
+        time_limit: Duration::from_secs(30),
+        memory_budget: DEFAULT_MEMORY_BUDGET,
+    };
+    // The same process renders job after job: nothing is confined.
+    let input = corpus("valid/pdf/two-pages-flate.pdf");
+    for (page, text) in [(0, "Page one"), (1, "Page two")] {
+        let mut answer = Vec::new();
+        let status =
+            render_in_process(Path::new(&library), &input[..], &mut answer, &request(page));
+        assert_eq!(status, ServiceStatus::Rendered);
+        let rendered = split_rendered(&answer).expect("a well-formed answer");
+        assert_eq!(rendered.page_count, 2);
+        assert_eq!(rendered.text.trim(), text);
+        assert!(rendered.ppm.starts_with(b"P6\n"));
+    }
+    let mut answer = Vec::new();
+    assert_eq!(
+        render_in_process(Path::new(&library), &input[..], &mut answer, &request(2)),
+        ServiceStatus::OutsideDocument
+    );
+    // The output limit holds in process too.
+    let small = ServiceRequest {
+        max_output_bytes: 64,
+        ..request(0)
+    };
+    assert_eq!(
+        render_in_process(Path::new(&library), &input[..], &mut Vec::new(), &small),
+        ServiceStatus::OutputTooLarge
+    );
+}
+
+#[test]
 fn missing_library_is_reported_not_panicked() {
     // Only meaningful before any test bound PDFium in this process; binding
     // succeeds once and is then shared, so skip when already loaded.
