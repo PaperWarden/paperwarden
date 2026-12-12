@@ -19,6 +19,40 @@ import UniformTypeIdentifiers
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "BackupFiles") {
       BackupFiles.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PdfiumLibrary") {
+      PdfiumLibrary.register(with: registrar)
+    }
+  }
+}
+
+/// Where the app's PDFium is (#91, ADR-0007).
+///
+/// iOS has no isolated process, so the Rust core renders in this process,
+/// behind its pre-check, with the `pdfium.framework` embedded and signed in
+/// the app (`paperwarden_bridge.podspec`). This only answers the framework's
+/// path inside the app bundle; it never loads PDFium or sees a document.
+final class PdfiumLibrary: NSObject {
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: "dev.paperwarden/render", binaryMessenger: registrar.messenger())
+    channel.setMethodCallHandler { call, result in
+      switch call.method {
+      case "pdfiumPath": result(path())
+      default: result(FlutterMethodNotImplemented)
+      }
+    }
+  }
+
+  /// The embedded framework's binary, or an error if the app has none.
+  private static func path() -> Any {
+    guard let frameworks = Bundle.main.privateFrameworksPath else {
+      return FlutterError(code: "unavailable", message: "no frameworks directory", details: nil)
+    }
+    let binary = (frameworks as NSString).appendingPathComponent("pdfium.framework/pdfium")
+    guard FileManager.default.isReadableFile(atPath: binary) else {
+      return FlutterError(code: "unavailable", message: "PDFium is not in the app", details: nil)
+    }
+    return binary
   }
 }
 

@@ -45,4 +45,10 @@ Builds the PaperWarden Rust bridge crate with Cargokit and links it statically.
     'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libpaperwarden_bridge.a -lsqlite3',
   }
   s.libraries = 'sqlite3'
+  # PDFium (#91, ADR-0007): iOS has no isolated process, so the core loads
+  # it in the app, behind its pre-check. CocoaPods embeds and signs the
+  # framework in Runner.app/Frameworks. It is built, from the pinned and
+  # verified downloads, by scripts/make_pdfium_xcframework.sh; without it the
+  # app builds with no PDFium and the viewer says it cannot show the file.
+  s.vendored_frameworks = 'Frameworks/pdfium.xcframework'
 end

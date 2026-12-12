@@ -10,9 +10,9 @@ Status as of 2026-12-09. The decisions are in `docs/adr/`, and the evidence in
 
 - [x] Generate and validate the Flutter Android/iOS workspace.
 - [x] Validate the Flutter-Rust bridge on Android and iOS (PW-009, ADR-0005).
-- [ ] Prototype PDFium rendering on both platforms. This is done on Android
-      (PW-010, isolated service PW-035, viewer #90). The iOS app is still
-      to come (#91), so the item stays open.
+- [x] Prototype PDFium rendering on both platforms: Android (PW-010,
+      isolated service PW-035, viewer #90) and the iOS app, in process
+      behind the pre-check (#91).
 - [x] Prototype qpdf operations and packaging (PW-012, ADR-0008, isolated
       service PW-044).
 - [x] Investigate LibreOffice conversion feasibility separately for
