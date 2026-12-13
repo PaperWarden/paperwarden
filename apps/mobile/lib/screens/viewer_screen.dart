@@ -57,9 +57,11 @@ Future<void> openPickedPdf(BuildContext context, WidgetRef ref) async {
 /// Shows a PDF (#90): checks it first, then shows the refusal, or the pages
 /// with what the user must be told above the first.
 ///
-/// Pages render one at a time in the isolated service, each only while it
-/// is on screen; a page that leaves the screen stops rendering and releases
-/// its pixels.
+/// The pages form one continuous scroll. They render one at a time in the
+/// isolated service, nearest first: those on screen, then a few ahead and
+/// one behind. Pages near the reader keep their pixels; far ones release
+/// them, and a render that falls far behind the reader is stopped
+/// ([PageStore]).
 class ViewerScreen extends ConsumerStatefulWidget {
   const ViewerScreen({super.key, required this.path, this.name});
 
@@ -188,28 +190,48 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     return box is RenderBox && box.hasSize ? box.size.height : 0;
   }
 
-  /// The page at the top third of the screen is the current one.
+  /// The page whose top is nearest the top of the screen, at [pixels].
+  int _topPage(double pixels, double extent, int count) =>
+      ((pixels - _headerHeight) / extent).round().clamp(0, count - 1);
+
+  /// Scrolled as far as the list goes, so no later page can come to the top.
+  bool get _atEnd {
+    final position = _scroll.position;
+    return position.pixels >= position.maxScrollExtent - 0.5;
+  }
+
+  /// The page nearest the top of the screen is the current one; at the end
+  /// of the list, the last page is, since it can't scroll any higher.
   void _onScroll(PageStore store) {
     final extent = _extent;
     if (extent == null || !_scroll.hasClients) return;
     final position = _scroll.position;
-    final offset =
-        position.pixels - _headerHeight + position.viewportDimension * 0.3;
-    final page = (offset / extent).floor().clamp(0, store.pageCount - 1);
+    final count = store.pageCount;
+    final page = _atEnd && position.maxScrollExtent > 0
+        ? count - 1
+        : _topPage(position.pixels, extent, count);
+    final first = _topPage(position.pixels, extent, count);
     final bottom = position.pixels - _headerHeight + position.viewportDimension;
-    final last = (bottom / extent).floor().clamp(page, store.pageCount - 1);
+    final last = (bottom / extent).floor().clamp(first, count - 1);
     if (page != _current) setState(() => _current = page);
-    store.focus(page, lastVisible: last);
+    store.focus(first, lastVisible: last);
   }
 
   void _goTo(int page) {
     final extent = _extent;
     if (extent == null || !_scroll.hasClients) return;
+    final max = _scroll.position.maxScrollExtent;
+    var target = page;
+    // At the end the counter shows the last page, though earlier ones may
+    // still be at the top; going back must leave the end, or nothing moves.
+    if (page < _current && _atEnd) {
+      final count = (_phase as _Open).store.pageCount;
+      target = math.min(page, _topPage(max, extent, count));
+      if (_headerHeight + target * extent >= max - 0.5) target -= 1;
+      target = math.max(target, 0);
+    }
     _scroll.animateTo(
-      (_headerHeight + page * extent).clamp(
-        0,
-        _scroll.position.maxScrollExtent,
-      ),
+      (_headerHeight + target * extent).clamp(0, max),
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeOut,
     );

@@ -86,9 +86,11 @@ class FakeBackend implements ViewerBackend {
 
 void main() {
   late ui.Image image;
+  late ui.Image landscape;
 
   setUpAll(() async {
     image = await createTestImage(width: 60, height: 80);
+    landscape = await createTestImage(width: 160, height: 90);
   });
 
   Future<FakeBackend> show(
@@ -238,6 +240,52 @@ void main() {
     expect(find.text(pageLabel(8, 12)), findsOneWidget);
     expect(backend.requested, hasLength(drawn));
   });
+
+  for (final name in ['portrait', 'landscape']) {
+    testWidgets(
+        '$name pages: Next reaches page N of N, then Previous leaves it',
+        (tester) async {
+      // A phone screen: 360x780 dp.
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final backend = FakeBackend(pageCount: 12);
+      backend.image = name == 'portrait' ? image : landscape;
+      await tester.pumpWidget(ProviderScope(
+        overrides: [viewerBackendProvider.overrideWithValue(backend)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home:
+              const ViewerScreen(path: '/private/copy.pdf', name: 'Report.pdf'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      IconButton button(String tooltip) =>
+          tester.widget<IconButton>(find.ancestor(
+              of: find.byTooltip(tooltip), matching: find.byType(IconButton)));
+
+      // Each tap moves the counter on by one, up to the last page.
+      for (var page = 2; page <= 12; page++) {
+        await tester.tap(find.byTooltip('Next page'));
+        await tester.pumpAndSettle();
+        final counter = tester
+            .widget<Text>(find.textContaining(RegExp(r'^Page \d+ of 12$')))
+            .data!;
+        final shown = int.parse(counter.split(' ')[1]);
+        expect(shown, anyOf(page, 12));
+        if (shown == 12) break;
+      }
+      expect(find.text(pageLabel(12, 12)), findsWidgets);
+      expect(button('Next page').onPressed, isNull);
+
+      // Going back from the end moves the list and the counter.
+      await tester.tap(find.byTooltip('Previous page'));
+      await tester.pumpAndSettle();
+      expect(button('Next page').onPressed, isNotNull);
+      expect(find.text(pageLabel(12, 12)), findsNothing);
+    });
+  }
 
   testWidgets('pages are one continuous scroll', (tester) async {
     final backend = await show(tester, FakeBackend(pageCount: 4));
