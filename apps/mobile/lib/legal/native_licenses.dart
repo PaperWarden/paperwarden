@@ -33,8 +33,11 @@ const nativeLicenses = <String, List<String>>{
   'PDFium: simdutf': ['pdfium-simdutf.txt'],
   'PDFium: zlib': ['pdfium-zlib.txt'],
   'qpdf': ['qpdf-LICENSE.txt', 'qpdf-NOTICE.txt'],
-  'zlib (qpdf)': ['zlib.txt'],
+  'zlib (qpdf, Tesseract)': ['zlib.txt'],
   'IJG libjpeg (qpdf)': ['libjpeg-ijg.txt'],
+  // Tesseract and its English model (tessdata_fast) are both Apache-2.0.
+  'Tesseract OCR and its English model': ['tesseract-LICENSE.txt'],
+  'Leptonica (Tesseract)': ['leptonica-license.txt'],
 };
 
 /// Credits the licences require to appear as written.

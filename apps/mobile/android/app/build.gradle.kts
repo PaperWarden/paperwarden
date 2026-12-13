@@ -9,6 +9,12 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    // The OCR model is stored uncompressed, so RenderClient can read its
+    // length from the APK without inflating it (#116).
+    androidResources {
+        noCompress += listOf("traineddata")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -62,6 +68,22 @@ val stagePdfium by tasks.registering(Sync::class) {
 }
 android.sourceSets.getByName("main").jniLibs.srcDir(pdfiumJniLibs)
 tasks.named("preBuild") { dependsOn(stagePdfium) }
+
+// Tesseract's English model for the isolated OCR service (#116), fetched and
+// verified by scripts/fetch_tesseract.py into third_party/tesseract/tessdata.
+// It ships as an asset; RenderClient copies it out once and hands the service
+// a read-only descriptor. Without it, recognising text reports the engine as
+// unavailable; CI fetches it and checks the APK carries it.
+val tessdataAssets: File = layout.buildDirectory.dir("tessdata/assets").get().asFile
+val stageTessdata by tasks.registering(Sync::class) {
+    from(rootProject.file("../../../third_party/tesseract/tessdata")) {
+        include("eng.traineddata")
+        into("tessdata")
+    }
+    into(tessdataAssets)
+}
+android.sourceSets.getByName("main").assets.srcDir(tessdataAssets)
+tasks.named("preBuild") { dependsOn(stageTessdata) }
 
 kotlin {
     compilerOptions {

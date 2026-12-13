@@ -10,6 +10,7 @@
 
 import 'package:flutter/services.dart';
 
+import '../src/rust/api/ocr.dart';
 import '../src/rust/api/render.dart';
 import '../src/rust/api/transform.dart';
 
@@ -141,6 +142,30 @@ Future<ServiceAnswer> callTransformService(TransformRequest request) async {
   }
 }
 
+/// Sends a recognition of [request]'s image to the platform service (#116)
+/// and returns its answer. The platform supplies the model. Never throws,
+/// like [callRenderService].
+Future<ServiceAnswer> callOcrService(OcrServiceRequest request) async {
+  try {
+    final answer = await renderChannel.invokeMapMethod<String, Object?>(
+      'ocr',
+      {
+        'input': request.input,
+        'output': request.output,
+        'maxInputBytes': request.maxInputBytes.toInt(),
+        'maxOutputBytes': request.maxOutputBytes.toInt(),
+        'timeLimitMs': request.timeLimitMs.toInt(),
+        'memoryBudgetBytes': request.memoryBudgetBytes.toInt(),
+      },
+    );
+    return ServiceAnswer.fromMap(answer);
+  } on MissingPluginException {
+    return ServiceAnswer.unavailable;
+  } on PlatformException {
+    return ServiceAnswer.unavailable;
+  }
+}
+
 /// Sends a qpdf merge of [request]'s inputs, in order, to the platform
 /// service (#84) and returns its answer. Never throws, like
 /// [callRenderService].
@@ -173,3 +198,7 @@ Future<EngineOutcome> mergeInService(MergeRequest request) async =>
 /// The engine callback for `transformPdf`.
 Future<EngineOutcome> transformInService(TransformRequest request) async =>
     (await callTransformService(request)).outcome;
+
+/// The engine callback for `recognizeImage`.
+Future<EngineOutcome> ocrInService(OcrServiceRequest request) async =>
+    (await callOcrService(request)).outcome;

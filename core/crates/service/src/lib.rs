@@ -101,9 +101,11 @@ pub enum ServiceStatus {
     NotVerified,
     /// The engine could not transform the document.
     TransformFailed,
+    /// Text was recognised and written to the output (#112).
+    Recognized,
 }
 
-const STATUSES: [ServiceStatus; 19] = [
+const STATUSES: [ServiceStatus; 20] = [
     ServiceStatus::Rendered,
     ServiceStatus::InvalidRequest,
     ServiceStatus::AlreadyUsed,
@@ -123,6 +125,7 @@ const STATUSES: [ServiceStatus; 19] = [
     ServiceStatus::OutsideDocument,
     ServiceStatus::NotVerified,
     ServiceStatus::TransformFailed,
+    ServiceStatus::Recognized,
 ];
 
 impl ServiceStatus {
@@ -148,6 +151,7 @@ impl ServiceStatus {
             Self::OutsideDocument => 16,
             Self::NotVerified => 17,
             Self::TransformFailed => 18,
+            Self::Recognized => 19,
         }
     }
 

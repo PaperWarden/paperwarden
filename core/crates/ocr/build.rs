@@ -15,7 +15,16 @@
 //! - Graphics, OpenMP, libcurl, libarchive and training tools.
 //!
 //! zlib is compiled with `Z_PREFIX`, so its symbols never clash with the zlib
-//! that `paperwarden-qpdf` links.
+//! that `paperwarden-qpdf` links. `Z_PREFIX` leaves `z_errmsg` alone (it
+//! already starts with `z_`), so that one is renamed here; both libraries
+//! link into the same bridge library (#116).
+//!
+//! `TESSERACT_IMAGEDATA_AS_PIX` keeps each text line's image in memory.
+//! Without it Tesseract re-encodes every line to PNM and reads it back, and
+//! with no codecs and no `fmemopen` Leptonica does that through `tmpfile()`.
+//! Android's isolated service may not create files, so that fails, and
+//! Tesseract aborts on the missing image (#116). The encoded copy only serves
+//! training data, which this build leaves out.
 
 #![allow(
     clippy::panic,
@@ -96,6 +105,7 @@ fn main() {
     build
         .include(&zlib)
         .define("Z_PREFIX", None)
+        .define("z_errmsg", "pw_ocr_z_errmsg")
         .files(ZLIB.iter().map(|file| zlib.join(file)));
     build.compile("pw_ocr_zlib");
 
@@ -111,6 +121,7 @@ fn main() {
         .include(&zlib)
         .define("HAVE_CONFIG_H", None)
         .define("Z_PREFIX", None)
+        .define("z_errmsg", "pw_ocr_z_errmsg")
         // No messages on stderr: they can name files and data, and
         // PaperWarden reports through return values only.
         .define("MINIMUM_SEVERITY", "L_SEVERITY_NONE")
@@ -200,6 +211,10 @@ fn cpp_build(msvc: bool, tess: &Path, config: &Path, lept: &Path, lept_config: &
         .cpp(true)
         .warnings(false)
         .define("HAVE_CONFIG_H", None)
+        // On the command line, not in config_auto.h: it changes the layout of
+        // `ImageData`, so every file must see it, also those that include
+        // imagedata.h without the config.
+        .define("TESSERACT_IMAGEDATA_AS_PIX", None)
         .include(config)
         .include(tess.join("include"))
         .include(lept)
