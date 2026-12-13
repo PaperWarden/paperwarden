@@ -3,7 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
 import 'documents/document_picker.dart';
-import 'documents/merge_backend.dart';
+import 'documents/result_files.dart';
 import 'documents/viewer_backend.dart';
 import 'history/history.dart';
 import 'legal/native_licenses.dart';
@@ -25,7 +25,7 @@ Future<void> main() async {
     Future.wait([
       DocumentPicker().recover(),
       CoreViewerBackend().recover(),
-      CoreMergeBackend().recover(),
+      ResultFiles().recover(),
     ]),
   ).wait;
   runApp(ProviderScope(

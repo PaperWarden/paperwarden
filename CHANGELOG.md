@@ -4,6 +4,15 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added five PDF tools under Tools, each one qpdf transform in the isolated
+  service: Rotate pages, Extract pages, Add password (AES-256), Remove
+  password and Repair PDF.
+  - Rotate and Extract draw page 1 first to show the page count, and check
+    the page range before running.
+  - Passwords are typed twice when added, and are cleared once used.
+  - As with Merge, the result can be viewed and saved, and is deleted when
+    the screen closes. Results from every tool now live in `<temp>/results`,
+    cleared at startup.
 - Added the Merge PDFs screen (Tools → Merge PDFs, #111).
   - Pick PDFs, put them in order, and merge them into one.
   - Every file is checked first, and qpdf runs in the isolated service.
