@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
                     "render" -> parse(call)?.let { request -> { client.render(request) } }
                     "transform" -> parseTransform(call)?.let { request -> { client.transform(request) } }
                     "merge" -> parseMerge(call)?.let { request -> { client.merge(request) } }
+                    "ocr" -> parseOcr(call)?.let { request -> { client.ocr(request) } }
                     else -> return@setMethodCallHandler result.notImplemented()
                 } ?: return@setMethodCallHandler result.error("invalid", "missing argument", null)
                 renders.execute {
@@ -76,6 +77,18 @@ class MainActivity : FlutterActivity() {
             inputs = inputs,
             output = call.argument<String>("output") ?: return null,
             transform = call.argument<ByteArray>("transform") ?: return null,
+            maxInputBytes = long("maxInputBytes") ?: return null,
+            maxOutputBytes = long("maxOutputBytes") ?: return null,
+            timeLimitMs = long("timeLimitMs") ?: return null,
+            memoryBudgetBytes = long("memoryBudgetBytes") ?: return null,
+        )
+    }
+
+    private fun parseOcr(call: MethodCall): RenderClient.OcrRequest? {
+        fun long(name: String): Long? = (call.argument<Any>(name) as? Number)?.toLong()
+        return RenderClient.OcrRequest(
+            input = call.argument<String>("input") ?: return null,
+            output = call.argument<String>("output") ?: return null,
             maxInputBytes = long("maxInputBytes") ?: return null,
             maxOutputBytes = long("maxOutputBytes") ?: return null,
             timeLimitMs = long("timeLimitMs") ?: return null,

@@ -50,10 +50,15 @@ class PdfPicker(private val activity: Activity) {
         if (destination == null || maxBytes == null || maxBytes <= 0 || !isPrepared(destination)) {
             return result.error("invalid", "not a prepared destination", null)
         }
+        // Hints for the picker only; the core checks what the file is.
+        val types = call.argument<List<String>>("mimeTypes") ?: listOf("application/pdf")
+        if (types.isEmpty() || !PICKABLE.containsAll(types)) {
+            return result.error("invalid", "not a type PaperWarden opens", null)
+        }
         val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            // A hint for the picker only; the core checks what the file is.
-            .setType("application/pdf")
+            .setType(types.singleOrNull() ?: "*/*")
+        if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
         pending = Pending(destination, maxBytes, result)
         try {
             activity.startActivityForResult(intent, REQUEST)
@@ -119,6 +124,8 @@ class PdfPicker(private val activity: Activity) {
     }
 
     companion object {
+        /** PDFs, and images for OCR (#116). */
+        private val PICKABLE = setOf("application/pdf", "image/png", "image/jpeg")
         private const val REQUEST = 0x5057
         private const val UNREADABLE = "unreadable"
 

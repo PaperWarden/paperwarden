@@ -41,6 +41,12 @@ jobs:
       - name: Fetch verified qpdf sources
         working-directory: ${{ github.workspace }}
         run: python3 scripts/fetch_qpdf.py
+      # Tesseract, Leptonica and the English model for OCR in the same service
+      # (#116): pinned, digest-checked upstream sources built into the Rust
+      # bridge, and the model shipped as an asset.
+      - name: Fetch verified Tesseract sources and model
+        working-directory: ${{ github.workspace }}
+        run: python3 scripts/fetch_tesseract.py
       - name: Verify production manifest has no Internet permission
         run: |
           if grep -q 'android.permission.INTERNET' android/app/src/main/AndroidManifest.xml; then
@@ -50,7 +56,7 @@ jobs:
       - run: flutter build apk --debug
       # Cargokit skips a missing library without failing the build, so check
       # the APK really carries the Rust core for each ABI.
-      - name: APK contains the Rust bridge
+      - name: APK contains the Rust bridge and the OCR model
         run: |
           apk=build/app/outputs/flutter-apk/app-debug.apk
           for abi in arm64-v8a armeabi-v7a x86_64; do
@@ -64,7 +70,19 @@ jobs:
               echo "libpaperwarden_bridge.so for $abi has no qpdf" >&2
               exit 1
             fi
+            # Likewise Tesseract: without its sources, OCR is "unavailable".
+            # Its symbols are stripped, so look for one of its parameter
+            # names, a string only Tesseract's own code holds.
+            if ! unzip -p "$apk" "lib/$abi/libpaperwarden_bridge.so" | grep -aq tessedit_pageseg_mode; then
+              echo "libpaperwarden_bridge.so for $abi has no Tesseract" >&2
+              exit 1
+            fi
           done
+          # The OCR model ships uncompressed, so the service can read it.
+          if ! unzip -v "$apk" assets/tessdata/eng.traineddata | grep -q ' Stored '; then
+            echo "the APK has no stored assets/tessdata/eng.traineddata" >&2
+            exit 1
+          fi
       # PDFium stays in RenderService: isolated, unexported, alone in its
       # process, and the release app requests no permissions (#59).
       - name: Release manifest keeps PDFium isolated

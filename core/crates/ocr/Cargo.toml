@@ -11,8 +11,10 @@ links = "pw_tesseract"
 
 [dependencies]
 paperwarden-core = { path = "../.." }
+paperwarden-service = { version = "0.0.1", path = "../service" }
 # Images are decoded in safe Rust, never by a C codec (build.rs).
 png = "0.18"
+zune-jpeg = { version = "0.5.15", default-features = false }
 
 [build-dependencies]
 cc = "1.11.3"

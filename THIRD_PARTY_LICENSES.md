@@ -1,7 +1,7 @@
 # Third-Party Licenses
 
-Reviewed 2026-12-09 (#7). PDFium, qpdf and SQLite are in the app; Tesseract
-is a prototype that is not linked into the app. No release has shipped yet.
+Reviewed 2026-12-09 (#7). PDFium, qpdf, Tesseract (from #116) and SQLite are
+in the app. No release has shipped yet.
 
 Before adopting a dependency, record its exact package/build, version, source,
 license/SPDX identifier, copyright notice, distribution obligations, platform,
@@ -85,16 +85,17 @@ must not be added until their redistribution obligations are reviewed here.
   C functions it calls (`core/crates/qpdf/src/ffi.rs`); the crate's only
   dependency beyond the workspace is `cc` (build-only, already inventoried).
 
-## Tesseract OCR (feasibility review, PW-015; not yet shipped)
+## Tesseract OCR (PW-015; in the app's isolated service from #116)
 
 - **Build:** compiled from upstream source by `core/crates/ocr/build.rs`:
   the LSTM engine only (legacy engine, graphics, OpenMP, libcurl, libarchive
   and training tools left out), and Leptonica with no image codecs, only
   zlib. Archives, model and SHA-256 digests are pinned in
   `scripts/fetch_tesseract.py`.
-- **Processes attacker-controlled content:** pixels only. Images are decoded
-  by the `png` crate in safe Rust; no C code parses an image file. The model
-  is a pinned file, never one a user supplies.
+- **Processes attacker-controlled content:** pixels only, and only in the
+  Android `isolatedProcess` service. Images are decoded by the `png` and
+  `zune-jpeg` crates in safe Rust; no C code parses an image file. The model
+  is a pinned file shipped in the APK, never one a user supplies.
 
   | Component | Version | License | Source |
   | --- | --- | --- | --- |
@@ -105,12 +106,15 @@ must not be added until their redistribution obligations are reviewed here.
 
 - **Obligations:** ship Tesseract's `LICENSE` (Apache-2.0, section 4),
   Leptonica's `leptonica-license.txt`, and the zlib license in the app's
-  open-source notices. Tesseract's sources carry no `NOTICE` file. A
+  open-source notices. Done in #116: `apps/mobile/assets/licenses/` and
+  `lib/legal/native_licenses.dart`. Tesseract's sources carry no `NOTICE`
+  file. A
   file-by-file review of bundled third-party code in this exact build is
   part of #7.
 - **Rust binding:** none from crates.io. PaperWarden declares the C
-  functions it calls (`core/crates/ocr/src/ffi.rs`). The crate adds `png`
-  and its dependencies, recorded in `third_party/dependencies.json`.
+  functions it calls (`core/crates/ocr/src/ffi.rs`). The crate adds `png`,
+  `zune-jpeg` and their dependencies, recorded in
+  `third_party/dependencies.json`.
 
 ## SQLite (in the app, ADR-0006)
 

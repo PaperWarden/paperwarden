@@ -19,10 +19,10 @@ import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * Runs one render or transform in a fresh [RenderService] process and waits
- * for it (#59, #80).
+ * Runs one render, transform or recognition in a fresh [RenderService]
+ * process and waits for it (#59, #80, #116).
  *
- * The app process never loads PDFium or runs qpdf. For each job this binds the isolated
+ * The app process never loads PDFium or runs qpdf or Tesseract. For each job this binds the isolated
  * service, passes the staged input and the job's output as file descriptors,
  * and waits at most the job's time limit plus [GRACE_MS]. Then it unbinds,
  * which makes Android discard the process, and waits for the process to die,
@@ -67,6 +67,21 @@ class RenderClient(private val context: Context) {
         val timeLimitMs: Long,
         val memoryBudgetBytes: Long,
     )
+
+    /** Tesseract recognising the image at [input] (#116). */
+    class OcrRequest(
+        val input: String,
+        val output: String,
+        val maxInputBytes: Long,
+        val maxOutputBytes: Long,
+        val timeLimitMs: Long,
+        val memoryBudgetBytes: Long,
+    )
+
+    fun ocr(request: OcrRequest): Map<String, Any> {
+        val model = model() ?: return ended("unavailable")
+        return call(request.timeLimitMs) { binder -> transactOcr(binder, request, model) }
+    }
 
     fun merge(request: MergeRequest): Map<String, Any> =
         try {
@@ -193,6 +208,60 @@ class RenderClient(private val context: Context) {
         }
     }
 
+    /**
+     * The OCR model, copied out of the APK's assets into no-backup storage
+     * the first time (the service needs a plain file to read from the start),
+     * and again whenever its size no longer matches the asset's. Null if the
+     * APK carries no model.
+     */
+    @Synchronized
+    private fun model(): File? {
+        val file = File(context.noBackupFilesDir, "tessdata/$MODEL")
+        return try {
+            val expected = context.assets.openFd("tessdata/$MODEL").use { it.length }
+            if (file.length() != expected) {
+                file.parentFile?.mkdirs()
+                val partial = File(file.parentFile, "$MODEL.partial")
+                context.assets.open("tessdata/$MODEL").use { from ->
+                    partial.outputStream().use { to -> from.copyTo(to) }
+                }
+                if (!partial.renameTo(file)) return null
+            }
+            file
+        } catch (_: java.io.IOException) {
+            null
+        }
+    }
+
+    private fun transactOcr(binder: IBinder, request: OcrRequest, model: File): Map<String, Any> {
+        val input = ParcelFileDescriptor.open(File(request.input), ParcelFileDescriptor.MODE_READ_ONLY)
+        val modelFd = ParcelFileDescriptor.open(model, ParcelFileDescriptor.MODE_READ_ONLY)
+        val output = ParcelFileDescriptor.open(
+            File(request.output),
+            ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+        )
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(RenderProtocol.DESCRIPTOR)
+            data.writeFileDescriptor(input.fileDescriptor)
+            data.writeFileDescriptor(modelFd.fileDescriptor)
+            data.writeFileDescriptor(output.fileDescriptor)
+            data.writeLong(request.maxInputBytes)
+            data.writeLong(request.maxOutputBytes)
+            data.writeLong(request.timeLimitMs)
+            data.writeLong(request.memoryBudgetBytes)
+            binder.transact(RenderProtocol.OCR, data, reply, 0)
+            return answer(reply)
+        } finally {
+            data.recycle()
+            reply.recycle()
+            input.close()
+            modelFd.close()
+            output.close()
+        }
+    }
+
     private fun transactMerge(binder: IBinder, request: MergeRequest): Map<String, Any> {
         val inputs = request.inputs.map {
             ParcelFileDescriptor.open(File(it), ParcelFileDescriptor.MODE_READ_ONLY)
@@ -246,5 +315,8 @@ class RenderClient(private val context: Context) {
         const val GRACE_MS = 2_000L
         const val START_TIMEOUT_MS = 10_000L
         const val DEATH_TIMEOUT_MS = 2_000L
+
+        /** Tesseract's English "fast" model (scripts/fetch_tesseract.py). */
+        const val MODEL = "eng.traineddata"
     }
 }

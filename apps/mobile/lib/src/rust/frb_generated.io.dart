@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/document.dart';
+import 'api/ocr.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
 import 'api/render.dart';
@@ -80,6 +81,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   FutureOr<EngineOutcome> Function(MergeRequest)
       dco_decode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
+          dynamic raw);
+
+  @protected
+  FutureOr<EngineOutcome> Function(OcrServiceRequest)
+      dco_decode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
           dynamic raw);
 
   @protected
@@ -184,6 +190,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergeRequest dco_decode_merge_request(dynamic raw);
 
   @protected
+  OcrServiceRequest dco_decode_ocr_service_request(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -200,6 +209,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PdfTransformKind dco_decode_pdf_transform_kind(dynamic raw);
+
+  @protected
+  RecognizedText dco_decode_recognized_text(dynamic raw);
 
   @protected
   RefusalReason dco_decode_refusal_reason(dynamic raw);
@@ -368,6 +380,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergeRequest sse_decode_merge_request(SseDeserializer deserializer);
 
   @protected
+  OcrServiceRequest sse_decode_ocr_service_request(
+      SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -386,6 +402,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PdfTransformKind sse_decode_pdf_transform_kind(SseDeserializer deserializer);
+
+  @protected
+  RecognizedText sse_decode_recognized_text(SseDeserializer deserializer);
 
   @protected
   RefusalReason sse_decode_refusal_reason(SseDeserializer deserializer);
@@ -463,6 +482,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
       sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
           FutureOr<EngineOutcome> Function(MergeRequest) self,
+          SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
+          FutureOr<EngineOutcome> Function(OcrServiceRequest) self,
           SseSerializer serializer);
 
   @protected
@@ -577,6 +602,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_merge_request(MergeRequest self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ocr_service_request(
+      OcrServiceRequest self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -596,6 +625,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_pdf_transform_kind(
       PdfTransformKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_recognized_text(
+      RecognizedText self, SseSerializer serializer);
 
   @protected
   void sse_encode_refusal_reason(RefusalReason self, SseSerializer serializer);

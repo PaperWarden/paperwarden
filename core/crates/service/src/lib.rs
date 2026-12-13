@@ -101,9 +101,11 @@ pub enum ServiceStatus {
     NotVerified,
     /// The engine could not transform the document.
     TransformFailed,
+    /// Text was recognised and written to the output (#112).
+    Recognized,
 }
 
-const STATUSES: [ServiceStatus; 19] = [
+const STATUSES: [ServiceStatus; 20] = [
     ServiceStatus::Rendered,
     ServiceStatus::InvalidRequest,
     ServiceStatus::AlreadyUsed,
@@ -123,6 +125,7 @@ const STATUSES: [ServiceStatus; 19] = [
     ServiceStatus::OutsideDocument,
     ServiceStatus::NotVerified,
     ServiceStatus::TransformFailed,
+    ServiceStatus::Recognized,
 ];
 
 impl ServiceStatus {
@@ -148,6 +151,7 @@ impl ServiceStatus {
             Self::OutsideDocument => 16,
             Self::NotVerified => 17,
             Self::TransformFailed => 18,
+            Self::Recognized => 19,
         }
     }
 
@@ -302,8 +306,8 @@ mod tests {
             assert_eq!(ServiceStatus::from_code(status.code()), Some(status));
         }
         let codes: Vec<_> = STATUSES.iter().map(|status| status.code()).collect();
-        assert_eq!(codes, (0..19).collect::<Vec<_>>());
-        assert_eq!(ServiceStatus::from_code(19), None);
+        assert_eq!(codes, (0..20).collect::<Vec<_>>());
+        assert_eq!(ServiceStatus::from_code(20), None);
         assert_eq!(ServiceStatus::from_code(-1), None);
     }
 

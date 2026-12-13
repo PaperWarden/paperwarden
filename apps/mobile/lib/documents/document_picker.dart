@@ -80,13 +80,24 @@ final class PickFailed extends PickResult {
   final PickFailure reason;
 }
 
-/// Picks a PDF into app-private storage.
+/// The types the PDF tools pick.
+const pdfTypes = ['application/pdf'];
+
+/// The types OCR reads (#116): decoded in Rust, never by a C codec.
+const imageTypes = ['image/png', 'image/jpeg'];
+
+/// Picks a file of [types] (a PDF by default) into app-private storage.
 class DocumentPicker {
   DocumentPicker({
     Future<PrivateCopy> Function(String pickedDir)? prepare,
     Future<int> Function(String pickedDir)? recover,
+    this.types = pdfTypes,
   })  : _prepare = prepare ?? _prepareInCore,
         _recover = recover ?? _recoverInCore;
+
+  /// MIME types the system picker offers: a hint only, since the core
+  /// checks what each file is.
+  final List<String> types;
 
   final Future<PrivateCopy> Function(String pickedDir) _prepare;
   final Future<int> Function(String pickedDir) _recover;
@@ -126,6 +137,7 @@ class DocumentPicker {
       answer = await pickerChannel.invokeMethod<Object?>('pickPdf', {
         'destination': copy.destination,
         'maxBytes': copy.maxBytes,
+        'mimeTypes': types,
       });
     } on Object {
       return const PickFailed(PickFailure.unavailable);
