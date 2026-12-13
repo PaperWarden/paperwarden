@@ -30,6 +30,9 @@ paperwarden-qpdf = { path = "../qpdf" }
 # Tesseract runs only in the Android service process (#116); the app process
 # only reads its answer.
 paperwarden-ocr = { path = "../ocr" }
+# Scan correction, likewise only in the service process (#117); the app
+# process pre-checks the PDF it writes.
+paperwarden-scan = { path = "../scan" }
 paperwarden-service = { path = "../service" }
 # Settings and their manual backup (#64, ADR-0006).
 paperwarden-store = { path = "../store" }

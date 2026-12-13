@@ -6,10 +6,12 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -24,6 +26,10 @@ import java.util.concurrent.Executors
  * it reads the picked file once, through the read-only grant the picker
  * gives, stops past `maxBytes`, and never writes the original, keeps a
  * persistent grant, or looks at the content. No permission is needed.
+ *
+ * A photo from the camera (#117) takes the same path: the system camera app
+ * writes it to [CaptureProvider]'s file, and it is copied from there into
+ * the prepared destination under the same limit, then deleted.
  */
 class PdfPicker(private val activity: Activity) {
     private class Pending(val destination: File, val maxBytes: Long, val result: MethodChannel.Result)
@@ -39,6 +45,7 @@ class PdfPicker(private val activity: Activity) {
         when (call.method) {
             "pickedDir" -> result.success(pickedDir.absolutePath)
             "pickPdf" -> pick(call, result)
+            "capturePhoto" -> capture(call, result)
             else -> result.notImplemented()
         }
     }
@@ -68,6 +75,30 @@ class PdfPicker(private val activity: Activity) {
         }
     }
 
+    private fun capture(call: MethodCall, result: MethodChannel.Result) {
+        if (pending != null) return result.error("busy", "the picker is already open", null)
+        val destination = call.argument<String>("destination")?.let(::File)
+        val maxBytes = (call.argument<Any>("maxBytes") as? Number)?.toLong()
+        if (destination == null || maxBytes == null || maxBytes <= 0 || !isPrepared(destination)) {
+            return result.error("invalid", "not a prepared destination", null)
+        }
+        val photo = CaptureProvider.file(activity)
+        photo.parentFile?.mkdirs()
+        photo.delete()
+        // The camera app may write the photo, and only the photo; the grant
+        // ends with the capture.
+        val intent = Intent(MediaStore.ACTION_IMAGE_CAPTURE)
+            .putExtra(MediaStore.EXTRA_OUTPUT, CaptureProvider.uri(activity))
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        pending = Pending(destination, maxBytes, result)
+        try {
+            activity.startActivityForResult(intent, CAPTURE)
+        } catch (error: ActivityNotFoundException) {
+            pending = null
+            result.error("unavailable", "no camera app", null)
+        }
+    }
+
     /** The destination is an existing, empty file inside [pickedDir]. */
     private fun isPrepared(destination: File): Boolean {
         val root = pickedDir.canonicalFile
@@ -77,6 +108,7 @@ class PdfPicker(private val activity: Activity) {
 
     /** From [MainActivity.onActivityResult]; true if the result was the picker's. */
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
+        if (requestCode == CAPTURE) return onCaptured(resultCode)
         if (requestCode != REQUEST) return false
         val request = pending ?: return true
         pending = null
@@ -88,6 +120,36 @@ class PdfPicker(private val activity: Activity) {
         copies.execute {
             val answer = copy(uri, request)
             main.post { request.result.success(answer) }
+        }
+        return true
+    }
+
+    private fun onCaptured(resultCode: Int): Boolean {
+        val request = pending ?: return true
+        pending = null
+        val photo = CaptureProvider.file(activity)
+        if (resultCode != Activity.RESULT_OK) {
+            photo.delete()
+            request.result.success(mapOf("result" to "cancelled"))
+            return true
+        }
+        copies.execute {
+            val outcome = try {
+                if (photo.length() == 0L) {
+                    UNREADABLE
+                } else {
+                    FileInputStream(photo).use { input ->
+                        FileOutputStream(request.destination).use { output ->
+                            copyBounded(input, output, request.maxBytes)
+                        }
+                    }
+                }
+            } catch (error: IOException) {
+                UNREADABLE
+            } finally {
+                photo.delete()
+            }
+            main.post { request.result.success(mapOf("result" to outcome)) }
         }
         return true
     }
@@ -126,7 +188,11 @@ class PdfPicker(private val activity: Activity) {
     companion object {
         /** PDFs, and images for OCR (#116). */
         private val PICKABLE = setOf("application/pdf", "image/png", "image/jpeg")
+        // Activity request codes are app-wide, and MainActivity offers each
+        // result to the picker first: keep them distinct from BackupFiles'
+        // 0x5058 and 0x5059, or the picker swallows their results.
         private const val REQUEST = 0x5057
+        private const val CAPTURE = 0x505A
         private const val UNREADABLE = "unreadable"
 
         /**

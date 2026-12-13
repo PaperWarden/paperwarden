@@ -6,6 +6,7 @@ import 'package:paperwarden/screens/files_screen.dart';
 import 'package:paperwarden/screens/home_screen.dart';
 import 'package:paperwarden/screens/merge_screen.dart';
 import 'package:paperwarden/screens/pdf_tool_screen.dart';
+import 'package:paperwarden/screens/scan_screen.dart';
 import 'package:paperwarden/screens/tools_screen.dart';
 import 'package:paperwarden/widgets/grouped_list.dart';
 import 'package:paperwarden/widgets/quick_action.dart';
@@ -44,12 +45,23 @@ void main() {
       expect(find.byType(HomeScreen), findsNothing);
     });
 
-    testWidgets('Scan and Convert are coming soon and cannot be opened',
-        (tester) async {
+    testWidgets('the Scan quick action opens the scanner', (tester) async {
+      await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+
+      await tester.tap(_quickAction('Scan'));
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ScanScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
+    });
+
+    testWidgets('Convert is coming soon and cannot be opened', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
       final navigator = tester.state<NavigatorState>(find.byType(Navigator));
 
-      for (final label in ['Scan', 'Convert']) {
+      for (final label in ['Convert']) {
         await tester.tap(_quickAction(label), warnIfMissed: false);
         await tester.pumpAndSettle();
 
@@ -78,6 +90,7 @@ void main() {
   group('Tools', () {
     const built = [
       'Merge PDFs',
+      'Scan',
       'Recognize text',
       'Rotate pages',
       'Extract pages',
@@ -85,7 +98,7 @@ void main() {
       'Remove password',
       'Repair PDF',
     ];
-    const tools = ['Convert', 'Compress', 'Scan', 'Privacy', 'Sign'];
+    const tools = ['Convert', 'Compress', 'Privacy', 'Sign'];
 
     testWidgets('shows the privacy banner and every tool', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
@@ -147,7 +160,9 @@ void main() {
           of: find.byType(ToolsScreen),
           matching: find.text(tool.title),
         );
-        await tester.ensureVisible(row);
+        // To the middle, clear of the navigation bar at the bottom.
+        await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+        await tester.pumpAndSettle();
         await tester.tap(row);
         await tester.pumpAndSettle();
         expect(

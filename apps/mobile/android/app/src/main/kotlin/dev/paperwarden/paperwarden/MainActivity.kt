@@ -25,7 +25,8 @@ class MainActivity : FlutterActivity() {
                     "render" -> parse(call)?.let { request -> { client.render(request) } }
                     "transform" -> parseTransform(call)?.let { request -> { client.transform(request) } }
                     "merge" -> parseMerge(call)?.let { request -> { client.merge(request) } }
-                    "ocr" -> parseOcr(call)?.let { request -> { client.ocr(request) } }
+                    "ocr" -> parseImage(call)?.let { request -> { client.ocr(request) } }
+                    "scan" -> parseImage(call)?.let { request -> { client.scan(request) } }
                     else -> return@setMethodCallHandler result.notImplemented()
                 } ?: return@setMethodCallHandler result.error("invalid", "missing argument", null)
                 renders.execute {
@@ -84,9 +85,9 @@ class MainActivity : FlutterActivity() {
         )
     }
 
-    private fun parseOcr(call: MethodCall): RenderClient.OcrRequest? {
+    private fun parseImage(call: MethodCall): RenderClient.ImageRequest? {
         fun long(name: String): Long? = (call.argument<Any>(name) as? Number)?.toLong()
-        return RenderClient.OcrRequest(
+        return RenderClient.ImageRequest(
             input = call.argument<String>("input") ?: return null,
             output = call.argument<String>("output") ?: return null,
             maxInputBytes = long("maxInputBytes") ?: return null,

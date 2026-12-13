@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
 import 'pdf_tool_screen.dart';
+import 'scan_screen.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -28,6 +29,12 @@ class ToolsScreen extends StatelessWidget {
       (BuildContext context) => const MergeScreen(),
     ),
     (
+      Icons.photo_camera_outlined,
+      'Scan',
+      'Photograph pages into a PDF',
+      (BuildContext context) => const ScanScreen(),
+    ),
+    (
       Icons.document_scanner_outlined,
       'Recognize text',
       'Copy the text from a photo or scan',
@@ -45,7 +52,6 @@ class ToolsScreen extends StatelessWidget {
   static const _tools = [
     (Icons.sync, 'Convert', 'Export between formats'),
     (Icons.compress, 'Compress', 'Make PDFs smaller'),
-    (Icons.photo_camera_outlined, 'Scan', 'Scan documents with the camera'),
     (Icons.privacy_tip_outlined, 'Privacy', 'Sanitize, redact, inspect'),
     (Icons.draw_outlined, 'Sign', 'Add and place signatures'),
   ];

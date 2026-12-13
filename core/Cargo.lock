@@ -700,8 +700,11 @@ dependencies = [
 name = "paperwarden-scan"
 version = "0.0.1"
 dependencies = [
+ "miniz_oxide 0.9.1",
  "paperwarden-core",
  "paperwarden-ocr",
+ "paperwarden-service",
+ "png",
 ]
 
 [[package]]
@@ -730,6 +733,7 @@ dependencies = [
  "paperwarden-pdf",
  "paperwarden-pdf-scan",
  "paperwarden-qpdf",
+ "paperwarden-scan",
  "paperwarden-service",
  "paperwarden-store",
 ]

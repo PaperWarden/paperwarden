@@ -7,5 +7,6 @@ pub mod ocr;
 pub mod picked;
 pub mod probe;
 pub mod render;
+pub mod scan;
 pub mod settings;
 pub mod transform;
