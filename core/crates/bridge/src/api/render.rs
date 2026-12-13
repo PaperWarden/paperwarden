@@ -320,13 +320,14 @@ fn outcome_result(outcome: EngineOutcome) -> Result<(), EngineError> {
             | ServiceStatus::Unreadable
             | ServiceStatus::WriteFailed,
         ) => EngineError::Failed("the PDF engine could not run"),
-        // Transform and OCR answers are never valid for a render.
+        // Transform, OCR and scan answers are never valid for a render.
         Some(
             ServiceStatus::Transformed
             | ServiceStatus::TransformedRepaired
             | ServiceStatus::NotVerified
             | ServiceStatus::TransformFailed
-            | ServiceStatus::Recognized,
+            | ServiceStatus::Recognized
+            | ServiceStatus::Scanned,
         )
         | None => EngineError::Failed("the PDF engine gave an unknown answer"),
     })

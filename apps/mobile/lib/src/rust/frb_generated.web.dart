@@ -11,6 +11,7 @@ import 'api/ocr.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
 import 'api/render.dart';
+import 'api/scan.dart';
 import 'api/settings.dart';
 import 'api/transform.dart';
 import 'dart:async';
@@ -88,6 +89,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   FutureOr<EngineOutcome> Function(OcrServiceRequest)
       dco_decode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
+          dynamic raw);
+
+  @protected
+  FutureOr<EngineOutcome> Function(ScanServiceRequest)
+      dco_decode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
           dynamic raw);
 
   @protected
@@ -220,6 +226,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RenderedPdf dco_decode_rendered_pdf(dynamic raw);
+
+  @protected
+  ScanServiceRequest dco_decode_scan_service_request(dynamic raw);
+
+  @protected
+  ScannedPage dco_decode_scanned_page(dynamic raw);
 
   @protected
   TransformRequest dco_decode_transform_request(dynamic raw);
@@ -415,6 +427,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RenderedPdf sse_decode_rendered_pdf(SseDeserializer deserializer);
 
   @protected
+  ScanServiceRequest sse_decode_scan_service_request(
+      SseDeserializer deserializer);
+
+  @protected
+  ScannedPage sse_decode_scanned_page(SseDeserializer deserializer);
+
+  @protected
   TransformRequest sse_decode_transform_request(SseDeserializer deserializer);
 
   @protected
@@ -490,6 +509,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
       sse_encode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
           FutureOr<EngineOutcome> Function(OcrServiceRequest) self,
+          SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
+          FutureOr<EngineOutcome> Function(ScanServiceRequest) self,
           SseSerializer serializer);
 
   @protected
@@ -637,6 +662,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rendered_pdf(RenderedPdf self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_scan_service_request(
+      ScanServiceRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_scanned_page(ScannedPage self, SseSerializer serializer);
 
   @protected
   void sse_encode_transform_request(

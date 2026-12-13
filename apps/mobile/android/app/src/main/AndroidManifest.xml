@@ -39,6 +39,13 @@
             android:process=":pdfium"
             android:isolatedProcess="true"
             android:exported="false" />
+        <!-- Lends the camera app the one file it writes a scanned photo to
+             (#117), through the capture intent's one-time grant only. -->
+        <provider
+            android:name=".CaptureProvider"
+            android:authorities="${applicationId}.capture"
+            android:exported="false"
+            android:grantUriPermissions="true" />
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->
         <meta-data

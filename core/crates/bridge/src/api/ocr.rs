@@ -118,7 +118,7 @@ const PNG: &[u8] = &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
 const JPEG: &[u8] = &[0xff, 0xd8, 0xff];
 
 /// Accepts PNG and JPEG images, the formats decoded in Rust in the service.
-struct ImageType;
+pub(crate) struct ImageType;
 
 impl InputValidator for ImageType {
     fn validate(&self, input: &StagedInput<'_>) -> Result<(), Rejection> {
@@ -227,7 +227,7 @@ fn outcome_result(outcome: EngineOutcome) -> Result<(), EngineError> {
             | ServiceStatus::Unreadable
             | ServiceStatus::WriteFailed,
         ) => EngineError::Failed("the OCR engine could not run"),
-        // Render and transform answers are never valid for recognition.
+        // Render, transform and scan answers are never valid for recognition.
         Some(
             ServiceStatus::Rendered
             | ServiceStatus::TooManyPages
@@ -236,7 +236,8 @@ fn outcome_result(outcome: EngineOutcome) -> Result<(), EngineError> {
             | ServiceStatus::Transformed
             | ServiceStatus::TransformedRepaired
             | ServiceStatus::NotVerified
-            | ServiceStatus::TransformFailed,
+            | ServiceStatus::TransformFailed
+            | ServiceStatus::Scanned,
         )
         | None => EngineError::Failed("the OCR engine gave an unknown answer"),
     })

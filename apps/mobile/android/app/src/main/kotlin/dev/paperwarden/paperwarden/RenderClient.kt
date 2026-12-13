@@ -68,8 +68,11 @@ class RenderClient(private val context: Context) {
         val memoryBudgetBytes: Long,
     )
 
-    /** Tesseract recognising the image at [input] (#116). */
-    class OcrRequest(
+    /**
+     * A job on the image at [input]: Tesseract recognising its text (#116),
+     * or scan correction writing it as a one-page PDF (#117).
+     */
+    class ImageRequest(
         val input: String,
         val output: String,
         val maxInputBytes: Long,
@@ -78,10 +81,13 @@ class RenderClient(private val context: Context) {
         val memoryBudgetBytes: Long,
     )
 
-    fun ocr(request: OcrRequest): Map<String, Any> {
+    fun ocr(request: ImageRequest): Map<String, Any> {
         val model = model() ?: return ended("unavailable")
         return call(request.timeLimitMs) { binder -> transactOcr(binder, request, model) }
     }
+
+    fun scan(request: ImageRequest): Map<String, Any> =
+        call(request.timeLimitMs) { binder -> transactScan(binder, request) }
 
     fun merge(request: MergeRequest): Map<String, Any> =
         try {
@@ -233,7 +239,33 @@ class RenderClient(private val context: Context) {
         }
     }
 
-    private fun transactOcr(binder: IBinder, request: OcrRequest, model: File): Map<String, Any> {
+    private fun transactScan(binder: IBinder, request: ImageRequest): Map<String, Any> {
+        val input = ParcelFileDescriptor.open(File(request.input), ParcelFileDescriptor.MODE_READ_ONLY)
+        val output = ParcelFileDescriptor.open(
+            File(request.output),
+            ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_TRUNCATE,
+        )
+        val data = Parcel.obtain()
+        val reply = Parcel.obtain()
+        try {
+            data.writeInterfaceToken(RenderProtocol.DESCRIPTOR)
+            data.writeFileDescriptor(input.fileDescriptor)
+            data.writeFileDescriptor(output.fileDescriptor)
+            data.writeLong(request.maxInputBytes)
+            data.writeLong(request.maxOutputBytes)
+            data.writeLong(request.timeLimitMs)
+            data.writeLong(request.memoryBudgetBytes)
+            binder.transact(RenderProtocol.SCAN, data, reply, 0)
+            return answer(reply)
+        } finally {
+            data.recycle()
+            reply.recycle()
+            input.close()
+            output.close()
+        }
+    }
+
+    private fun transactOcr(binder: IBinder, request: ImageRequest, model: File): Map<String, Any> {
         val input = ParcelFileDescriptor.open(File(request.input), ParcelFileDescriptor.MODE_READ_ONLY)
         val modelFd = ParcelFileDescriptor.open(model, ParcelFileDescriptor.MODE_READ_ONLY)
         val output = ParcelFileDescriptor.open(

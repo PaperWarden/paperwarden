@@ -29,7 +29,8 @@ use std::time::{Duration, Instant};
 
 use paperwarden_core::CancellationToken;
 use paperwarden_ocr::{recognize, Bounds, GrayImage, Model};
-use paperwarden_scan::{correct, project, rotate, Gray, Point, Quad};
+use paperwarden_scan::pdf::write_page_pdf;
+use paperwarden_scan::{correct, project, rotate, whiten, Gray, Point, Quad};
 
 fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../..")
@@ -239,11 +240,45 @@ fn correction_makes_photos_readable() {
         let corrected = correct(&case.photo).unwrap();
         let correct_ms = started.elapsed().as_millis();
         let fixed = cer(&read(&corrected.page), &truth);
+        let saved = cer(&read(&whiten(&corrected.page)), &truth);
         println!(
-            "{{\"case\":{:?},\"cer_raw\":{raw:.3},\"cer_corrected\":{fixed:.3},\"correct_ms\":{correct_ms}}}",
+            "{{\"case\":{:?},\"cer_raw\":{raw:.3},\"cer_corrected\":{fixed:.3},\"cer_saved\":{saved:.3},\"correct_ms\":{correct_ms}}}",
             case.name
         );
         assert!(fixed <= 0.02, "{}: corrected page CER {fixed}", case.name);
+        assert!(saved <= 0.02, "{}: saved page CER {saved}", case.name);
         assert!(fixed <= raw, "{}: correction made it worse", case.name);
+    }
+}
+
+/// The page as saved (#117): whitened paper compresses to a small PDF even
+/// for a dim, noisy photo, and no text is lost.
+#[test]
+fn saved_pages_are_white_and_small() {
+    for case in cases() {
+        let page = whiten(&correct(&case.photo).unwrap().page);
+        let pixels = page.pixels();
+        let white = pixels.iter().filter(|&&p| p == 255).count() as f64 / pixels.len() as f64;
+        let dark = pixels.iter().filter(|&&p| p < 100).count();
+        let mut pdf = Vec::new();
+        write_page_pdf(&page, &mut pdf).unwrap();
+        println!(
+            "{{\"case\":{:?},\"white\":{white:.2},\"pdf_kb\":{}}}",
+            case.name,
+            pdf.len() / 1024
+        );
+        assert!(white > 0.9, "{}: {white:.2} white", case.name);
+        assert!(
+            dark > 10_000,
+            "{}: the text faded ({dark} dark pixels)",
+            case.name
+        );
+        // Two to three megapixels each; a noisy page was 2 MB unwhitened.
+        assert!(
+            pdf.len() < 300 << 10,
+            "{}: {} KB",
+            case.name,
+            pdf.len() >> 10
+        );
     }
 }
