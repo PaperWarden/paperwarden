@@ -71,7 +71,9 @@ jobs:
               exit 1
             fi
             # Likewise Tesseract: without its sources, OCR is "unavailable".
-            if ! unzip -p "$apk" "lib/$abi/libpaperwarden_bridge.so" | grep -aq TessBaseAPIRecognize; then
+            # Its symbols are stripped, so look for one of its parameter
+            # names, a string only Tesseract's own code holds.
+            if ! unzip -p "$apk" "lib/$abi/libpaperwarden_bridge.so" | grep -aq tessedit_pageseg_mode; then
               echo "libpaperwarden_bridge.so for $abi has no Tesseract" >&2
               exit 1
             fi

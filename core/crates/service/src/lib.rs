@@ -306,8 +306,8 @@ mod tests {
             assert_eq!(ServiceStatus::from_code(status.code()), Some(status));
         }
         let codes: Vec<_> = STATUSES.iter().map(|status| status.code()).collect();
-        assert_eq!(codes, (0..19).collect::<Vec<_>>());
-        assert_eq!(ServiceStatus::from_code(19), None);
+        assert_eq!(codes, (0..20).collect::<Vec<_>>());
+        assert_eq!(ServiceStatus::from_code(20), None);
         assert_eq!(ServiceStatus::from_code(-1), None);
     }
 
