@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'merge_screen.dart';
+import 'pdf_tool_screen.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -25,11 +26,18 @@ class ToolsScreen extends StatelessWidget {
       'Combine PDFs into one',
       (BuildContext context) => const MergeScreen(),
     ),
+    for (final tool in PdfTool.values)
+      (
+        tool.icon,
+        tool.title,
+        tool.subtitle,
+        (BuildContext context) => PdfToolScreen(tool: tool),
+      ),
   ];
 
   static const _tools = [
     (Icons.sync, 'Convert', 'Export between formats'),
-    (Icons.picture_as_pdf_outlined, 'PDF Tools', 'Split, compress'),
+    (Icons.compress, 'Compress', 'Make PDFs smaller'),
     (Icons.document_scanner_outlined, 'Scan & OCR', 'Scan and recognize text'),
     (Icons.privacy_tip_outlined, 'Privacy', 'Sanitize, redact, inspect'),
     (Icons.draw_outlined, 'Sign', 'Add and place signatures'),

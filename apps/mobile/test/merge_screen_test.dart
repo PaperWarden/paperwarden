@@ -63,11 +63,11 @@ class _FakeBackend implements MergeBackend {
   BridgeErrorKind? failWith;
   Completer<void>? hold;
   final saved = <String>[];
-  final discarded = <MergedPdf>[];
+  final discarded = <ResultPdf>[];
   Object saveAnswer = true;
 
   @override
-  Future<MergedPdf> merge(List<String> paths, ViewerCancel cancel) async {
+  Future<ResultPdf> merge(List<String> paths, ViewerCancel cancel) async {
     merged = paths;
     final wait = hold;
     if (wait != null) {
@@ -82,7 +82,7 @@ class _FakeBackend implements MergeBackend {
     }
     final kind = failWith;
     if (kind != null) throw BridgeError(kind: kind, message: 'test');
-    return const MergedPdf(
+    return const ResultPdf(
       path: '/private/merged/merged-1.pdf',
       bytes: 3 * 1024 * 1024,
       notices: [DocumentNotice.repaired],
@@ -90,7 +90,7 @@ class _FakeBackend implements MergeBackend {
   }
 
   @override
-  Future<bool> save(MergedPdf merged, String name) async {
+  Future<bool> save(ResultPdf merged, String name) async {
     saved.add(name);
     final answer = saveAnswer;
     if (answer is PlatformException) throw answer;
@@ -98,7 +98,7 @@ class _FakeBackend implements MergeBackend {
   }
 
   @override
-  void discard(MergedPdf merged) => discarded.add(merged);
+  void discard(ResultPdf merged) => discarded.add(merged);
 }
 
 /// The viewer's core is not under test here: every check fails.
