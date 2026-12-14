@@ -145,6 +145,8 @@ class RenderService : Service() {
         val maxOutputBytes = data.readLong()
         val timeLimitMs = data.readLong()
         val memoryBudgetBytes = data.readLong()
+        // Scan correction or Images to PDF (#121); Rust refuses unknown modes.
+        val mode = data.readInt()
         if (input == null || output == null) {
             input?.close()
             output?.close()
@@ -153,7 +155,7 @@ class RenderService : Service() {
         // Ownership of both descriptors passes to Rust, which closes them.
         return RenderNative.scan(
             input.detachFd(), output.detachFd(),
-            maxInputBytes, maxOutputBytes, timeLimitMs, memoryBudgetBytes,
+            maxInputBytes, maxOutputBytes, timeLimitMs, memoryBudgetBytes, mode,
         )
     }
 
@@ -291,6 +293,7 @@ internal object RenderNative {
         maxOutputBytes: Long,
         timeLimitMs: Long,
         memoryBudgetBytes: Long,
+        mode: Int,
     ): Int
 
     @JvmStatic

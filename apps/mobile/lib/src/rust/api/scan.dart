@@ -10,7 +10,7 @@ import 'render.dart';
 
 // These functions are ignored because they are not marked as `pub`: `outcome_result`, `scan_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `PageVerifier`, `ServiceScan`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `eq`, `eq`, `fmt`, `fmt`, `process`, `verify`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `process`, `verify`
 
 /// Corrects the PNG or JPEG photo at `path` through the job runner, with the
 /// correction run by `engine`, and saves the page as a one-page PDF at
@@ -32,6 +32,7 @@ Future<ScannedPage> scanPhoto(
         {required String path,
         required String jobsDir,
         required String destination,
+        required ScanMode mode,
         required CancelHandle cancel,
         required FutureOr<EngineOutcome> Function(ScanServiceRequest)
             engine}) =>
@@ -39,8 +40,31 @@ Future<ScannedPage> scanPhoto(
         path: path,
         jobsDir: jobsDir,
         destination: destination,
+        mode: mode,
         cancel: cancel,
         engine: engine);
+
+/// What the service makes of a photo: a corrected scan (#117), or the
+/// picture kept as it is on a page (Images to PDF, #121).
+enum ScanMode {
+  /// Find, flatten, straighten and whiten the page in the photo.
+  correct,
+
+  /// Keep the picture, on a page the shape of the image.
+  fitImage,
+
+  /// Keep the picture, on A4 paper with a margin.
+  a4,
+
+  /// Keep the picture, on US Letter paper with a margin.
+  letter,
+  ;
+
+  /// The code the service reads (`paperwarden_scan::service::ScanMode`).
+  Future<int> code() => RustLib.instance.api.crateApiScanScanModeCode(
+        that: this,
+      );
+}
 
 /// What the scan service is asked to do. Paths are inside the job's
 /// workspace: the staged copy, never the original, and an output file that
@@ -64,6 +88,9 @@ class ScanServiceRequest {
   /// Memory the correction may use above the service's starting size.
   final BigInt memoryBudgetBytes;
 
+  /// What to make of the photo, as [`ScanMode::code`].
+  final int mode;
+
   const ScanServiceRequest({
     required this.input,
     required this.output,
@@ -71,6 +98,7 @@ class ScanServiceRequest {
     required this.maxOutputBytes,
     required this.timeLimitMs,
     required this.memoryBudgetBytes,
+    required this.mode,
   });
 
   @override
@@ -80,7 +108,8 @@ class ScanServiceRequest {
       maxInputBytes.hashCode ^
       maxOutputBytes.hashCode ^
       timeLimitMs.hashCode ^
-      memoryBudgetBytes.hashCode;
+      memoryBudgetBytes.hashCode ^
+      mode.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -92,7 +121,8 @@ class ScanServiceRequest {
           maxInputBytes == other.maxInputBytes &&
           maxOutputBytes == other.maxOutputBytes &&
           timeLimitMs == other.timeLimitMs &&
-          memoryBudgetBytes == other.memoryBudgetBytes;
+          memoryBudgetBytes == other.memoryBudgetBytes &&
+          mode == other.mode;
 }
 
 /// A scanned page, saved at the destination as a one-page PDF.

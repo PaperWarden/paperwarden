@@ -19,6 +19,7 @@
 use std::fmt;
 
 pub mod pdf;
+pub mod photo;
 pub mod service;
 
 /// The most pixels an input or output image may have: an A4 page at 600 dpi

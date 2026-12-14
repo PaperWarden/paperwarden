@@ -99,7 +99,12 @@ class _FakeBackend implements ScanBackend {
   }
 
   @override
-  Future<ResultPdf> scan(String path, ViewerCancel cancel) async {
+  Future<ResultPdf> scan(
+    String path,
+    ViewerCancel cancel, {
+    ScanMode mode = ScanMode.correct,
+  }) async {
+    expect(mode, ScanMode.correct, reason: 'Scan always corrects');
     scanned.add(path);
     await _wait(cancel);
     final kind = scanFails;

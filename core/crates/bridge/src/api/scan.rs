@@ -23,6 +23,32 @@ use super::ocr::ImageType;
 use super::probe::{BridgeError, CancelHandle};
 use super::render::{job_error, job_id, report_error, EngineEnd, EngineOutcome};
 
+/// What the service makes of a photo: a corrected scan (#117), or the
+/// picture kept as it is on a page (Images to PDF, #121).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ScanMode {
+    /// Find, flatten, straighten and whiten the page in the photo.
+    Correct,
+    /// Keep the picture, on a page the shape of the image.
+    FitImage,
+    /// Keep the picture, on A4 paper with a margin.
+    A4,
+    /// Keep the picture, on US Letter paper with a margin.
+    Letter,
+}
+
+impl ScanMode {
+    /// The code the service reads (`paperwarden_scan::service::ScanMode`).
+    pub fn code(self) -> i32 {
+        match self {
+            Self::Correct => 0,
+            Self::FitImage => 1,
+            Self::A4 => 2,
+            Self::Letter => 3,
+        }
+    }
+}
+
 /// What the scan service is asked to do. Paths are inside the job's
 /// workspace: the staged copy, never the original, and an output file that
 /// already exists and is empty.
@@ -40,6 +66,8 @@ pub struct ScanServiceRequest {
     pub time_limit_ms: u64,
     /// Memory the correction may use above the service's starting size.
     pub memory_budget_bytes: u64,
+    /// What to make of the photo, as [`ScanMode::code`].
+    pub mode: i32,
 }
 
 /// A scanned page, saved at the destination as a one-page PDF.
@@ -69,6 +97,7 @@ pub fn scan_photo(
     path: String,
     jobs_dir: String,
     destination: String,
+    mode: ScanMode,
     cancel: &CancelHandle,
     engine: impl Fn(ScanServiceRequest) -> DartFnFuture<EngineOutcome>,
 ) -> Result<ScannedPage, BridgeError> {
@@ -76,6 +105,7 @@ pub fn scan_photo(
         &path,
         &jobs_dir,
         &destination,
+        mode,
         cancel,
         JobLimits::default(),
         |request| futures_executor::block_on(engine(request)),
@@ -86,11 +116,16 @@ fn scan_with(
     path: &str,
     jobs_dir: &str,
     destination: &str,
+    mode: ScanMode,
     cancel: &CancelHandle,
     limits: JobLimits,
     engine: impl Fn(ScanServiceRequest) -> EngineOutcome,
 ) -> Result<ScannedPage, BridgeError> {
-    let processor = ServiceScan { engine, limits };
+    let processor = ServiceScan {
+        engine,
+        limits,
+        mode,
+    };
     let operation = Operation {
         validator: &ImageType,
         processor: &processor,
@@ -122,6 +157,7 @@ impl OutputVerifier for PageVerifier {
 struct ServiceScan<F> {
     engine: F,
     limits: JobLimits,
+    mode: ScanMode,
 }
 
 impl<F: Fn(ScanServiceRequest) -> EngineOutcome> Processor for ServiceScan<F> {
@@ -151,6 +187,7 @@ impl<F: Fn(ScanServiceRequest) -> EngineOutcome> Processor for ServiceScan<F> {
                 .unwrap_or(u64::MAX)
                 .max(1),
             memory_budget_bytes: DEFAULT_MEMORY_BUDGET,
+            mode: self.mode.code(),
         };
         outcome_result((self.engine)(request))?;
         context.checkpoint()?;
@@ -295,6 +332,7 @@ mod tests {
             input,
             &dirs.jobs(),
             destination,
+            ScanMode::Correct,
             &CancelHandle::new(),
             limits(),
             engine,
@@ -396,6 +434,40 @@ mod tests {
         let destination = dirs.file("page.pdf", b"mine");
         assert!(scan(&dirs, &input, &destination, writing(page_pdf())).is_err());
         assert_eq!(fs::read(&destination).unwrap(), b"mine");
+        dirs.assert_no_workspace();
+    }
+
+    #[test]
+    fn each_mode_reaches_the_service_as_the_code_it_reads() {
+        use paperwarden_scan::pdf::Layout;
+        use paperwarden_scan::service::ScanMode as Service;
+        for (mode, service) in [
+            (ScanMode::Correct, Service::Correct),
+            (ScanMode::FitImage, Service::Keep(Layout::Fit)),
+            (ScanMode::A4, Service::Keep(Layout::A4)),
+            (ScanMode::Letter, Service::Keep(Layout::LETTER)),
+        ] {
+            assert_eq!(Service::from_code(mode.code()), Some(service), "{mode:?}");
+        }
+
+        let dirs = Dirs::new("mode");
+        let input = dirs.file("photo.jpg", JPEG_FILE);
+        let destination = dirs.path("page.pdf");
+        let seen = RefCell::new(None);
+        scan_with(
+            &input,
+            &dirs.jobs(),
+            &destination,
+            ScanMode::Letter,
+            &CancelHandle::new(),
+            limits(),
+            |request| {
+                *seen.borrow_mut() = Some(request.mode);
+                writing(page_pdf())(request)
+            },
+        )
+        .unwrap();
+        assert_eq!(*seen.borrow(), Some(3));
         dirs.assert_no_workspace();
     }
 }

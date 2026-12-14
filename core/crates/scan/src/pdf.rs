@@ -1,13 +1,16 @@
-//! A one-page PDF holding a scanned page as a greyscale image (#117).
+//! A one-page PDF holding one image: a scanned page (#117) or a photo
+//! (Images to PDF, #121).
 //!
 //! The writer is small enough to read in full: five objects (catalog, page
 //! tree, page, image, content stream), a cross-reference table and a trailer.
-//! The image is compressed with Flate after PNG "Up" prediction, which suits
-//! scanned pages: rows repeat their neighbours wherever the paper is plain.
-//! Nothing here reads a PDF; the app's pre-check and qpdf check the result.
+//! Raw samples are compressed with Flate after PNG "Up" prediction, which
+//! suits scanned pages and screenshots: rows repeat their neighbours wherever
+//! the picture is plain. JPEG data is stored as it is. Nothing here reads a
+//! PDF; the app's pre-check and qpdf check the result.
 
 use std::io::{self, Write};
 
+use crate::photo::{Encoded, Photo};
 use crate::Gray;
 
 /// The longer side of A4 in points. A scan carries no physical size, so its
@@ -15,17 +18,131 @@ use crate::Gray;
 /// paper prints and views at about the size it was.
 const LONG_SIDE_POINTS: f64 = 841.89;
 
+/// The blank border around an image placed on a paper size: 1 cm.
+pub const MARGIN_POINTS: f64 = 28.35;
+
+/// The page an image is placed on.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Layout {
+    /// A page the shape of the image, its longer side as long as A4's.
+    Fit,
+    /// A sheet of paper, `width` x `height` points upright, turned to
+    /// landscape for a landscape image. The image is centred within a
+    /// [`MARGIN_POINTS`] border, as large as fits, its proportions kept.
+    Paper {
+        /// Upright width in points.
+        width: f64,
+        /// Upright height in points.
+        height: f64,
+    },
+}
+
+impl Layout {
+    /// A4: 210 x 297 mm.
+    pub const A4: Self = Self::Paper {
+        width: 595.28,
+        height: 841.89,
+    };
+    /// US Letter: 8.5 x 11 inches.
+    pub const LETTER: Self = Self::Paper {
+        width: 612.0,
+        height: 792.0,
+    };
+
+    /// The page size, and where the image goes on it (x, y, width, height),
+    /// all in points, for an image of `width` x `height` pixels.
+    pub fn place(self, width: u32, height: u32) -> ((f64, f64), (f64, f64, f64, f64)) {
+        let (w, h) = (f64::from(width.max(1)), f64::from(height.max(1)));
+        match self {
+            Self::Fit => {
+                let scale = LONG_SIDE_POINTS / w.max(h);
+                let (pw, ph) = (w * scale, h * scale);
+                ((pw, ph), (0.0, 0.0, pw, ph))
+            }
+            Self::Paper { width, height } => {
+                let (pw, ph) = if w > h {
+                    (width.max(height), width.min(height))
+                } else {
+                    (width.min(height), width.max(height))
+                };
+                let (room_w, room_h) = (pw - 2.0 * MARGIN_POINTS, ph - 2.0 * MARGIN_POINTS);
+                let scale = (room_w / w).min(room_h / h);
+                let (iw, ih) = (w * scale, h * scale);
+                ((pw, ph), ((pw - iw) / 2.0, (ph - ih) / 2.0, iw, ih))
+            }
+        }
+    }
+}
+
 /// Writes `page` as a one-page PDF to `output`.
 ///
 /// # Errors
 ///
 /// Any error from `output`.
 pub fn write_page_pdf(page: &Gray, output: &mut impl Write) -> io::Result<()> {
-    let (width, height) = (page.width(), page.height());
-    let scale = LONG_SIDE_POINTS / f64::from(width.max(height));
-    let (points_w, points_h) = (f64::from(width) * scale, f64::from(height) * scale);
-    let image = compress(page);
-    let content = format!("q {points_w:.2} 0 0 {points_h:.2} 0 0 cm /Im0 Do Q\n");
+    let image = compress(page.pixels(), page.width(), 1);
+    let dictionary = format!(
+        "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode \
+         /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns {} >>",
+        page.width()
+    );
+    write_pdf(
+        page.width(),
+        page.height(),
+        &dictionary,
+        &image,
+        Layout::Fit,
+        output,
+    )
+}
+
+/// Writes `photo` as a one-page PDF on a `layout` page to `output`: Flate
+/// for a PNG's samples, JPEG for a JPEG ([`Photo::encode`]).
+///
+/// # Errors
+///
+/// [`io::ErrorKind::InvalidData`] if the photo cannot be encoded; any error
+/// from `output`.
+pub fn write_photo_pdf(photo: Photo, layout: Layout, output: &mut impl Write) -> io::Result<()> {
+    let (width, height, components) = (photo.width(), photo.height(), photo.components());
+    let space = if components == 1 {
+        "/DeviceGray"
+    } else {
+        "/DeviceRGB"
+    };
+    let encoded = photo
+        .encode()
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let (dictionary, data) = match encoded {
+        Encoded::Samples(samples) => (
+            format!(
+                "/ColorSpace {space} /BitsPerComponent 8 /Filter /FlateDecode \
+                 /DecodeParms << /Predictor 15 /Colors {components} /BitsPerComponent 8 \
+                 /Columns {width} >>"
+            ),
+            compress(&samples, width, components),
+        ),
+        Encoded::Jpeg(jpeg) => (
+            format!("/ColorSpace {space} /BitsPerComponent 8 /Filter /DCTDecode"),
+            jpeg,
+        ),
+    };
+    write_pdf(width, height, &dictionary, &data, layout, output)
+}
+
+/// Writes the PDF: an image of `width` x `height` pixels whose dictionary
+/// entries (beyond type, size and length) are `dictionary` and whose stream
+/// is `image`, placed by `layout`.
+fn write_pdf(
+    width: u32,
+    height: u32,
+    dictionary: &str,
+    image: &[u8],
+    layout: Layout,
+    output: &mut impl Write,
+) -> io::Result<()> {
+    let ((points_w, points_h), (x, y, image_w, image_h)) = layout.place(width, height);
+    let content = format!("q {image_w:.2} 0 0 {image_h:.2} {x:.2} {y:.2} cm /Im0 Do Q\n");
 
     let mut pdf = Counting::new(output);
     let mut offsets = Vec::with_capacity(5);
@@ -49,13 +166,11 @@ pub fn write_page_pdf(page: &Gray, output: &mut impl Write) -> io::Result<()> {
     )?;
     let mut image_object = format!(
         "<< /Type /XObject /Subtype /Image /Width {width} /Height {height} \
-         /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /FlateDecode \
-         /DecodeParms << /Predictor 15 /Colors 1 /BitsPerComponent 8 /Columns {width} >> \
-         /Length {} >>\nstream\n",
+         {dictionary} /Length {} >>\nstream\n",
         image.len()
     )
     .into_bytes();
-    image_object.extend_from_slice(&image);
+    image_object.extend_from_slice(image);
     image_object.extend_from_slice(b"\nendstream");
     object(&mut pdf, &image_object)?;
     object(
@@ -80,13 +195,14 @@ pub fn write_page_pdf(page: &Gray, output: &mut impl Write) -> io::Result<()> {
     pdf.flush()
 }
 
-/// The pixels with a PNG "Up" filter byte before each row (the first row has
-/// nothing above it, so "None"), compressed with zlib.
-fn compress(page: &Gray) -> Vec<u8> {
-    let width = page.width() as usize;
-    let mut filtered = Vec::with_capacity(page.pixels().len() + page.height() as usize);
+/// The samples of an image `width` pixels wide with `components` per pixel,
+/// with a PNG "Up" filter byte before each row (the first row has nothing
+/// above it, so "None"), compressed with zlib.
+fn compress(samples: &[u8], width: u32, components: u8) -> Vec<u8> {
+    let row_len = (width as usize * usize::from(components)).max(1);
+    let mut filtered = Vec::with_capacity(samples.len() + samples.len() / row_len + 1);
     let mut previous: Option<&[u8]> = None;
-    for row in page.pixels().chunks_exact(width) {
+    for row in samples.chunks_exact(row_len) {
         match previous {
             None => {
                 filtered.push(0);
@@ -192,7 +308,7 @@ mod tests {
         let mut pdf = Vec::new();
         write_page_pdf(&original, &mut pdf).unwrap();
         let start = find(&pdf, b"stream\n") + b"stream\n".len();
-        let length = compress(&original).len();
+        let length = compress(original.pixels(), 33, 1).len();
         let filtered =
             miniz_oxide::inflate::decompress_to_vec_zlib(&pdf[start..start + length]).unwrap();
         let mut pixels = Vec::new();
@@ -225,5 +341,46 @@ mod tests {
         let mut landscape = Vec::new();
         write_page_pdf(&page(400, 300), &mut landscape).unwrap();
         assert!(String::from_utf8_lossy(&landscape).contains("/MediaBox [0 0 841.89 631.42]"));
+    }
+
+    #[test]
+    fn a_photo_is_placed_on_paper_within_a_margin() {
+        // A landscape photo on A4 turns the sheet; a portrait one does not.
+        let ((pw, ph), (x, y, w, h)) = Layout::A4.place(4000, 3000);
+        assert_eq!((pw, ph), (841.89, 595.28));
+        assert!((h - (595.28 - 2.0 * MARGIN_POINTS)).abs() < 0.01, "{h}");
+        assert!((w / h - 4.0 / 3.0).abs() < 1e-9);
+        assert!((x - (pw - w) / 2.0).abs() < 1e-9 && (y - MARGIN_POINTS).abs() < 0.01);
+        let ((pw, ph), (_, _, w, _)) = Layout::LETTER.place(1000, 3000);
+        assert_eq!((pw, ph), (612.0, 792.0));
+        assert!(w < 612.0 - 2.0 * MARGIN_POINTS);
+        // Fit is the shape of the image, edge to edge.
+        let ((pw, ph), placed) = Layout::Fit.place(300, 400);
+        assert!((ph - 841.89).abs() < 1e-9 && (pw - 631.4175).abs() < 1e-6);
+        assert_eq!(placed, (0.0, 0.0, pw, ph));
+    }
+
+    #[test]
+    fn a_colour_photo_is_written_with_its_colours() {
+        let samples: Vec<u8> = (0..4 * 5).flat_map(|i| [i as u8, 100, 200]).collect();
+        let photo = Photo::new(4, 5, 3, samples.clone(), true).unwrap();
+        let mut pdf = Vec::new();
+        write_photo_pdf(photo, Layout::LETTER, &mut pdf).unwrap();
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/ColorSpace /DeviceRGB"), "{text:.600}");
+        assert!(text.contains("/Colors 3") && text.contains("/MediaBox [0 0 612.00 792.00]"));
+        let start = find(&pdf, b"stream\n") + b"stream\n".len();
+        let length = compress(&samples, 4, 3).len();
+        let filtered =
+            miniz_oxide::inflate::decompress_to_vec_zlib(&pdf[start..start + length]).unwrap();
+        assert_eq!(filtered.len(), 5 * (1 + 12));
+
+        let jpeg = Photo::new(16, 8, 1, vec![128; 128], false).unwrap();
+        let mut pdf = Vec::new();
+        write_photo_pdf(jpeg, Layout::Fit, &mut pdf).unwrap();
+        let text = String::from_utf8_lossy(&pdf);
+        assert!(text.contains("/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode"));
+        let start = find(&pdf, b"stream\n") + b"stream\n".len();
+        assert!(pdf[start..].starts_with(&[0xff, 0xd8, 0xff]));
     }
 }

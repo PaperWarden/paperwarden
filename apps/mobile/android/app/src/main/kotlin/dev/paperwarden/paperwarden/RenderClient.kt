@@ -70,7 +70,8 @@ class RenderClient(private val context: Context) {
 
     /**
      * A job on the image at [input]: Tesseract recognising its text (#116),
-     * or scan correction writing it as a one-page PDF (#117).
+     * or a one-page PDF of it (#117), corrected or kept as it is ([mode],
+     * scans only; see `ScanMode::from_code`, #121).
      */
     class ImageRequest(
         val input: String,
@@ -79,6 +80,7 @@ class RenderClient(private val context: Context) {
         val maxOutputBytes: Long,
         val timeLimitMs: Long,
         val memoryBudgetBytes: Long,
+        val mode: Int = 0,
     )
 
     fun ocr(request: ImageRequest): Map<String, Any> {
@@ -255,6 +257,7 @@ class RenderClient(private val context: Context) {
             data.writeLong(request.maxOutputBytes)
             data.writeLong(request.timeLimitMs)
             data.writeLong(request.memoryBudgetBytes)
+            data.writeInt(request.mode)
             binder.transact(RenderProtocol.SCAN, data, reply, 0)
             return answer(reply)
         } finally {

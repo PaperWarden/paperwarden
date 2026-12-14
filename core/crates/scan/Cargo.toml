@@ -17,10 +17,16 @@ miniz_oxide = "0.9.1"
 # safe-Rust PNG and JPEG decoders, under the service's confinement.
 paperwarden-ocr = { path = "../ocr" }
 paperwarden-service = { path = "../service" }
+# Images to PDF (#121) keeps photos in colour: PNG and JPEG are decoded
+# here directly (the OCR crate decodes to grey), and JPEGs are written again
+# with jpeg-encoder. All three are already in the app (OCR, Compress).
+png = "0.18.1"
+zune-jpeg = { version = "0.5.15", default-features = false }
+jpeg-encoder = { version = "0.7.1", default-features = false, features = ["std"] }
 
 [dev-dependencies]
 paperwarden-core = { path = "../.." }
-png = "0.18.1"
+paperwarden-pdf-scan = { path = "../pdf-scan" }
 
 [lints]
 workspace = true

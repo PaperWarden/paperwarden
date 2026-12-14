@@ -14,6 +14,10 @@
 //! 3. corrects it ([`scan_page`]) and writes the page as a one-page PDF
 //!    ([`write_page_pdf`]), within the output limit.
 //!
+//! For Images to PDF (#121, [`ScanMode::Keep`]) step 2 decodes the photo in
+//! colour ([`Photo`]) and step 3 writes it as it is on the chosen page
+//! ([`write_photo_pdf`]), with no correction.
+//!
 //! The app checks the PDF with its own pre-check before keeping it.
 
 use std::fs::File;
@@ -24,7 +28,8 @@ use paperwarden_service::{read_bounded, Capped};
 pub use paperwarden_service::{JobBounds, ServiceStatus};
 use std::time::Duration;
 
-use crate::pdf::write_page_pdf;
+use crate::pdf::{write_page_pdf, write_photo_pdf, Layout};
+use crate::photo::Photo;
 use crate::{correct, enhance, rotate, skew_angle, whiten, Gray, ScanError};
 
 /// The longest side a photo is corrected at. A 12-megapixel phone photo
@@ -32,8 +37,32 @@ use crate::{correct, enhance, rotate, skew_angle, whiten, Gray, ScanError};
 /// leaves a filled frame at over 300 pixels per inch of A4.
 pub const MAX_PHOTO_SIDE: u32 = 4096;
 
+/// What to make of the photo.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum ScanMode {
+    /// Find, flatten, straighten and whiten the page in it (Scan, #117).
+    Correct,
+    /// Keep the picture as it is, on a `Layout` page (Images to PDF, #121).
+    Keep(Layout),
+}
+
+impl ScanMode {
+    /// The mode for a code from the app: 0 correct; 1, 2 and 3 keep the
+    /// picture on a page the shape of the image, A4 or Letter. `None` for
+    /// any other code.
+    pub fn from_code(code: i32) -> Option<Self> {
+        match code {
+            0 => Some(Self::Correct),
+            1 => Some(Self::Keep(Layout::Fit)),
+            2 => Some(Self::Keep(Layout::A4)),
+            3 => Some(Self::Keep(Layout::LETTER)),
+            _ => None,
+        }
+    }
+}
+
 /// What the app asks the service to do.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScanRequest {
     /// The job's input limit; the staged photo never exceeds it.
     pub max_input_bytes: u64,
@@ -43,6 +72,8 @@ pub struct ScanRequest {
     pub time_limit: Duration,
     /// Memory the job may use above the service's starting size.
     pub memory_budget: u64,
+    /// What to make of the photo.
+    pub mode: ScanMode,
 }
 
 impl ScanRequest {
@@ -74,6 +105,9 @@ fn scan_into(input: impl Read, output: impl Write, request: &ScanRequest) -> Ser
         Ok(None) => return ServiceStatus::InputTooLarge,
         Err(_) => return ServiceStatus::Unreadable,
     };
+    if let ScanMode::Keep(layout) = request.mode {
+        return keep_into(&bytes, layout, output, request);
+    }
     let photo = match GrayImage::from_image(&bytes) {
         Ok(image) => image.fit_within(MAX_PHOTO_SIDE),
         Err(OcrError::ImageTooLarge) => return ServiceStatus::InputTooLarge,
@@ -91,6 +125,27 @@ fn scan_into(input: impl Read, output: impl Write, request: &ScanRequest) -> Ser
     match write_page_pdf(&page, &mut output) {
         Ok(()) => ServiceStatus::Scanned,
         Err(error) if error.kind() == io::ErrorKind::FileTooLarge => ServiceStatus::OutputTooLarge,
+        Err(_) => ServiceStatus::WriteFailed,
+    }
+}
+
+/// Writes the photo in `bytes` as it is, on a `layout` page.
+fn keep_into(
+    bytes: &[u8],
+    layout: Layout,
+    output: impl Write,
+    request: &ScanRequest,
+) -> ServiceStatus {
+    let photo = match Photo::decode(bytes) {
+        Ok(photo) => photo.fit_within(MAX_PHOTO_SIDE),
+        Err(ScanError::TooLarge) => return ServiceStatus::InputTooLarge,
+        Err(_) => return ServiceStatus::OpenFailed,
+    };
+    let mut output = Capped::new(output, request.max_output_bytes);
+    match write_photo_pdf(photo, layout, &mut output) {
+        Ok(()) => ServiceStatus::Scanned,
+        Err(error) if error.kind() == io::ErrorKind::FileTooLarge => ServiceStatus::OutputTooLarge,
+        Err(error) if error.kind() == io::ErrorKind::InvalidData => ServiceStatus::OpenFailed,
         Err(_) => ServiceStatus::WriteFailed,
     }
 }
@@ -126,6 +181,7 @@ mod tests {
             max_output_bytes: 1 << 20,
             time_limit: Duration::from_secs(30),
             memory_budget: 256 << 20,
+            mode: ScanMode::Correct,
         }
     }
 
@@ -183,6 +239,46 @@ mod tests {
             ServiceStatus::Scanned
         );
         assert!(String::from_utf8_lossy(&output).contains("/Width 300 /Height 400"));
+    }
+
+    #[test]
+    fn a_kept_photo_is_neither_cropped_nor_corrected() {
+        let photo = png(600, 800, desk_photo);
+        for (code, media_box) in [
+            (1, "/MediaBox [0 0 631.42 841.89]"),
+            (2, "/MediaBox [0 0 595.28 841.89]"),
+            (3, "/MediaBox [0 0 612.00 792.00]"),
+        ] {
+            let keep = ScanRequest {
+                mode: ScanMode::from_code(code).unwrap(),
+                ..request()
+            };
+            let mut output = Vec::new();
+            assert_eq!(
+                scan_into(&photo[..], &mut output, &keep),
+                ServiceStatus::Scanned
+            );
+            let text = String::from_utf8_lossy(&output);
+            // The whole frame, desk included, as the PNG it was.
+            assert!(text.contains("/Width 600 /Height 800"), "{code}");
+            assert!(
+                text.contains("/FlateDecode") && text.contains(media_box),
+                "{code}"
+            );
+        }
+        assert_eq!(ScanMode::from_code(0), Some(ScanMode::Correct));
+        assert_eq!(ScanMode::from_code(4), None);
+        assert_eq!(ScanMode::from_code(-1), None);
+        let keep = ScanRequest {
+            mode: ScanMode::Keep(Layout::Fit),
+            ..request()
+        };
+        let mut output = Vec::new();
+        assert_eq!(
+            scan_into(&b"GIF89a"[..], &mut output, &keep),
+            ServiceStatus::OpenFailed
+        );
+        assert!(output.is_empty());
     }
 
     #[test]

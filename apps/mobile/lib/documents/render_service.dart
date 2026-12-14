@@ -167,8 +167,8 @@ Future<ServiceAnswer> callOcrService(OcrServiceRequest request) async {
   }
 }
 
-/// Sends a photo to the platform service to be corrected and written as a
-/// one-page PDF (#117) and returns its answer. Never throws, like
+/// Sends a photo to the platform service to be written as a one-page PDF,
+/// corrected (#117) or as it is (#121), and returns its answer. Never throws, like
 /// [callRenderService].
 Future<ServiceAnswer> callScanService(ScanServiceRequest request) async {
   try {
@@ -181,6 +181,7 @@ Future<ServiceAnswer> callScanService(ScanServiceRequest request) async {
         'maxOutputBytes': request.maxOutputBytes.toInt(),
         'timeLimitMs': request.timeLimitMs.toInt(),
         'memoryBudgetBytes': request.memoryBudgetBytes.toInt(),
+        'mode': request.mode,
       },
     );
     return ServiceAnswer.fromMap(answer);

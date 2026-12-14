@@ -396,7 +396,7 @@ pub const JPEG_SIGNATURE: &[u8] = &[0xff, 0xd8, 0xff];
 /// The turn that shows a photo upright, from its EXIF orientation tag
 /// (0x0112 in the first image directory). `exif` starts at the TIFF header.
 /// Mirrored orientations, and anything unreadable, count as upright.
-fn exif_rotation(exif: &[u8]) -> Rotation {
+pub fn exif_rotation(exif: &[u8]) -> Rotation {
     let little = match exif.get(..4) {
         Some([b'I', b'I', 42, 0]) => true,
         Some([b'M', b'M', 0, 42]) => false,
