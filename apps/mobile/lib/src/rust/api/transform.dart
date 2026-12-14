@@ -11,7 +11,7 @@ import 'render.dart';
 
 // These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_transform`, `transform_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceMerge`, `ServiceTransform`, `TransformVerifier`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
 
 /// Runs `transform` on the PDF at `path` through the job runner, with qpdf
 /// run by `engine`, and saves the result at `destination`, which must not
@@ -127,6 +127,55 @@ class MergeRequest {
           memoryBudgetBytes == other.memoryBudgetBytes;
 }
 
+/// What [`PdfTransformKind::Sanitize`] removes. Earlier saved versions
+/// always go.
+class PdfClean {
+  /// Properties, XMP metadata, thumbnails and application data.
+  final bool metadata;
+
+  /// Scripts, actions that run on their own, media and XFA forms.
+  final bool active;
+
+  /// Embedded files and file attachments.
+  final bool attachments;
+
+  /// Links to web addresses.
+  final bool links;
+
+  /// Comments and markups.
+  final bool comments;
+
+  const PdfClean({
+    required this.metadata,
+    required this.active,
+    required this.attachments,
+    required this.links,
+    required this.comments,
+  });
+
+  static Future<PdfClean> default_() =>
+      RustLib.instance.api.crateApiTransformPdfCleanDefault();
+
+  @override
+  int get hashCode =>
+      metadata.hashCode ^
+      active.hashCode ^
+      attachments.hashCode ^
+      links.hashCode ^
+      comments.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfClean &&
+          runtimeType == other.runtimeType &&
+          metadata == other.metadata &&
+          active == other.active &&
+          attachments == other.attachments &&
+          links == other.links &&
+          comments == other.comments;
+}
+
 /// How hard [`PdfTransformKind::Compress`] works on images.
 enum PdfCompressLevel {
   /// Images at most 150 pixels per inch, JPEG quality 75.
@@ -161,6 +210,9 @@ class PdfTransform {
   /// For Compress: how hard.
   final PdfCompressLevel compressLevel;
 
+  /// For Sanitize: what to remove.
+  final PdfClean clean;
+
   const PdfTransform({
     required this.kind,
     required this.quarterTurns,
@@ -169,6 +221,7 @@ class PdfTransform {
     required this.password,
     required this.ownerPassword,
     required this.compressLevel,
+    required this.clean,
   });
 
   @override
@@ -179,7 +232,8 @@ class PdfTransform {
       lastPage.hashCode ^
       password.hashCode ^
       ownerPassword.hashCode ^
-      compressLevel.hashCode;
+      compressLevel.hashCode ^
+      clean.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -192,7 +246,8 @@ class PdfTransform {
           lastPage == other.lastPage &&
           password == other.password &&
           ownerPassword == other.ownerPassword &&
-          compressLevel == other.compressLevel;
+          compressLevel == other.compressLevel &&
+          clean == other.clean;
 }
 
 /// Which structural transform to run.
@@ -214,6 +269,9 @@ enum PdfTransformKind {
 
   /// Make the document smaller (#118).
   compress,
+
+  /// Remove hidden data and active content (roadmap phase 7).
+  sanitize,
   ;
 }
 

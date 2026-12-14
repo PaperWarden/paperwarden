@@ -7,7 +7,7 @@
 //! names, so `/Java#53cript` cannot hide from the active-content checks.
 //! String contents are skipped, never kept.
 
-use crate::{ActiveContent, Limit};
+use crate::{ActiveContent, HiddenData, Limit};
 
 /// Longest name kept, in bytes. PDF's own limit is 127; longer names are
 /// truncated, which only matters for names no check looks at.
@@ -16,6 +16,10 @@ const MAX_NAME: usize = 256;
 /// Longest string kept, in bytes: enough for encryption keys and IDs.
 pub(crate) const MAX_STRING: usize = 128;
 
+/// Longest string kept when reading the document's properties (`/Info`),
+/// in bytes: about 500 characters of UTF-16.
+pub(crate) const MAX_PROPERTY_STRING: usize = 1024;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Object {
     Null,
@@ -23,8 +27,8 @@ pub(crate) enum Object {
     Int(i64),
     Real,
     Name(Vec<u8>),
-    /// A string's bytes when at most [`MAX_STRING`] long, otherwise `None`:
-    /// long strings are skipped, never kept.
+    /// A string's bytes when at most [`MAX_STRING`] long (or the parser's
+    /// own cap), otherwise `None`: long strings are skipped, never kept.
     Str(Option<Vec<u8>>),
     Array(Vec<Object>),
     Dict(Dict),
@@ -97,23 +101,56 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
-/// Active content an object announced while it was parsed.
+/// Active content and hidden data an object announced while it was parsed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct Seen(u16);
+pub(crate) struct Seen {
+    active: u16,
+    hidden: u16,
+}
 
 impl Seen {
     pub(crate) fn add(&mut self, kind: ActiveContent) {
-        self.0 |= 1 << (kind as u16);
+        self.active |= 1 << (kind as u16);
+    }
+
+    pub(crate) fn hide(&mut self, kind: HiddenData) {
+        self.hidden |= 1 << (kind as u16);
     }
 
     pub(crate) fn merge(&mut self, other: Seen) {
-        self.0 |= other.0;
+        self.active |= other.active;
+        self.hidden |= other.hidden;
     }
 
     pub(crate) fn contains(self, kind: ActiveContent) -> bool {
-        self.0 & (1 << (kind as u16)) != 0
+        self.active & (1 << (kind as u16)) != 0
+    }
+
+    pub(crate) fn hides(self, kind: HiddenData) -> bool {
+        self.hidden & (1 << (kind as u16)) != 0
     }
 }
+
+/// Annotation subtypes that are comments or markups, which record who made
+/// them (ISO 32000-2, 12.5.6.2).
+const MARKUPS: [&[u8]; 16] = [
+    b"Text",
+    b"FreeText",
+    b"Line",
+    b"Square",
+    b"Circle",
+    b"Polygon",
+    b"PolyLine",
+    b"Highlight",
+    b"Underline",
+    b"Squiggly",
+    b"StrikeOut",
+    b"Stamp",
+    b"Caret",
+    b"Ink",
+    b"Redact",
+    b"Popup",
+];
 
 fn classify(key: &[u8], value: &Object, seen: &mut Seen) {
     match (key, value) {
@@ -147,6 +184,19 @@ fn classify(key: &[u8], value: &Object, seen: &mut Seen) {
             seen.add(ActiveContent::RichMedia);
         }
         (b"XFA", _) => seen.add(ActiveContent::Xfa),
+        (b"Subtype", Object::Name(kind)) if MARKUPS.contains(&kind.as_slice()) => {
+            seen.hide(HiddenData::Comments);
+        }
+        (b"Metadata", Object::Ref(_)) => seen.hide(HiddenData::XmpMetadata),
+        (b"Type", Object::Name(kind)) if kind.as_slice() == b"Metadata" => {
+            seen.hide(HiddenData::XmpMetadata);
+        }
+        (b"Thumb", _) => seen.hide(HiddenData::Thumbnails),
+        (b"PieceInfo", _) => seen.hide(HiddenData::ApplicationData),
+        (b"ByteRange", Object::Array(_)) => seen.hide(HiddenData::Signature),
+        (b"FT" | b"Type", Object::Name(kind)) if kind.as_slice() == b"Sig" => {
+            seen.hide(HiddenData::Signature);
+        }
         _ => {}
     }
 }
@@ -156,6 +206,7 @@ pub(crate) struct Parser<'a> {
     pos: usize,
     max_depth: u32,
     budget: usize,
+    max_string: usize,
     pub(crate) seen: Seen,
 }
 
@@ -166,8 +217,15 @@ impl<'a> Parser<'a> {
             pos,
             max_depth,
             budget,
+            max_string: MAX_STRING,
             seen: Seen::default(),
         }
+    }
+
+    /// Keeps strings up to `max_string` bytes instead of [`MAX_STRING`].
+    pub(crate) fn keeping_strings(mut self, max_string: usize) -> Self {
+        self.max_string = max_string;
+        self
     }
 
     pub(crate) fn pos(&self) -> usize {
@@ -343,13 +401,14 @@ impl<'a> Parser<'a> {
     }
 
     /// Reads a literal string, decoding escapes, and returns its bytes if it
-    /// is at most [`MAX_STRING`] long.
+    /// is at most the parser's string cap long.
     fn literal_string(&mut self) -> Option<Vec<u8>> {
         self.pos += 1;
         let mut open = 1usize;
         let mut out = Vec::new();
+        let cap = self.max_string;
         let keep = |out: &mut Vec<u8>, byte: u8| {
-            if out.len() <= MAX_STRING {
+            if out.len() <= cap {
                 out.push(byte);
             }
         };
@@ -403,11 +462,11 @@ impl<'a> Parser<'a> {
             }
         }
         self.pos = self.pos.min(self.data.len());
-        (out.len() <= MAX_STRING).then_some(out)
+        (out.len() <= self.max_string).then_some(out)
     }
 
     /// Reads a hexadecimal string after its `<`, returning its bytes if it is
-    /// at most [`MAX_STRING`] long. An odd final digit counts as if followed
+    /// at most the parser's string cap long. An odd final digit counts as if followed
     /// by 0.
     fn hex_string(&mut self) -> Option<Vec<u8>> {
         let mut out = Vec::new();
@@ -422,7 +481,7 @@ impl<'a> Parser<'a> {
             };
             match high.take() {
                 Some(value) => {
-                    if out.len() <= MAX_STRING {
+                    if out.len() <= self.max_string {
                         out.push(value * 16 + digit);
                     }
                 }
@@ -430,11 +489,11 @@ impl<'a> Parser<'a> {
             }
         }
         if let Some(value) = high {
-            if out.len() <= MAX_STRING {
+            if out.len() <= self.max_string {
                 out.push(value * 16);
             }
         }
-        (out.len() <= MAX_STRING).then_some(out)
+        (out.len() <= self.max_string).then_some(out)
     }
 
     /// Reads an unsigned integer at the current position without signs.

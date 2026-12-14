@@ -5,7 +5,9 @@
 #![cfg(test)]
 
 use miniz_oxide::deflate::compress_to_vec_zlib;
-use paperwarden_pdf_scan::{scan, ActiveContent, Damage, Limit, Report, ScanError, ScanLimits};
+use paperwarden_pdf_scan::{
+    scan, ActiveContent, Damage, HiddenData, Limit, Report, ScanError, ScanLimits,
+};
 
 /// Builds a PDF from object bodies; object N is `objects[N - 1]`.
 fn pdf(objects: &[Vec<u8>], trailer_extra: &str) -> Vec<u8> {
@@ -343,4 +345,43 @@ fn garbage_never_panics_and_stays_bounded() {
             let _ = check(&data);
         }
     }
+}
+
+#[test]
+fn a_signature_is_reported_so_the_user_knows_cleaning_breaks_it() {
+    let mut objects = base();
+    objects[0] = b"<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>".to_vec();
+    objects.push(b"<< /FT /Sig /T (Signature1) /V 5 0 R >>".to_vec());
+    objects.push(b"<< /Filter /Adobe.PPKLite /ByteRange [0 10 20 30] /Contents <00> >>".to_vec());
+    let report = check(&pdf(&objects, "")).expect("allowed");
+    assert_eq!(report.hidden, [HiddenData::Signature]);
+}
+
+#[test]
+fn a_linearized_file_is_not_counted_as_updated() {
+    // A linearized file's first-page section, then its main section: two
+    // sections in the chain, and no earlier version.
+    let mut objects = base();
+    objects.push(b"<< /Linearized 1 /L 1000 /N 1 >>".to_vec());
+    let single = pdf(&objects, "");
+    let xref = single
+        .windows(6)
+        .rposition(|window| window == b"\nxref\n")
+        .expect("xref")
+        + 1;
+    let mut linearized = single.clone();
+    let update = format!(
+        "xref\n0 1\n0000000000 65535 f \ntrailer\n<< /Size 5 /Root 1 0 R /Prev {xref} >>\nstartxref\n{}\n%%EOF\n",
+        single.len()
+    );
+    linearized.extend_from_slice(update.as_bytes());
+    let report = check(&linearized).expect("allowed");
+    assert_eq!(report.earlier_versions, 0);
+    assert!(report.hidden.is_empty(), "{:?}", report.hidden);
+
+    // The same chain without /Linearized is one update.
+    let plain = String::from_utf8_lossy(&linearized).replace("/Linearized 1", "/Linearizex 1");
+    let report = check(plain.as_bytes()).expect("allowed");
+    assert_eq!(report.earlier_versions, 1);
+    assert_eq!(report.hidden, [HiddenData::EarlierVersions]);
 }

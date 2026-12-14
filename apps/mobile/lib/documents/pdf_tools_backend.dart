@@ -14,6 +14,15 @@ import 'viewer_backend.dart';
 
 export 'result_files.dart' show ResultPdf;
 
+/// A transform that cleans nothing: every kind but Sanitize.
+const noClean = PdfClean(
+  metadata: false,
+  active: false,
+  attachments: false,
+  links: false,
+  comments: false,
+);
+
 /// Transforms and saves PDFs. [transform] throws [BridgeError] on failure.
 abstract interface class PdfToolsBackend {
   /// Applies [transform] to the PDF at [path], into a new file.

@@ -7,6 +7,7 @@ import 'package:paperwarden/screens/home_screen.dart';
 import 'package:paperwarden/screens/images_to_pdf_screen.dart';
 import 'package:paperwarden/screens/merge_screen.dart';
 import 'package:paperwarden/screens/pdf_tool_screen.dart';
+import 'package:paperwarden/screens/privacy_screen.dart';
 import 'package:paperwarden/screens/scan_screen.dart';
 import 'package:paperwarden/screens/tools_screen.dart';
 import 'package:paperwarden/widgets/grouped_list.dart';
@@ -94,6 +95,7 @@ void main() {
       'Scan',
       'Images to PDF',
       'Recognize text',
+      'Privacy',
       'Compress',
       'Rotate pages',
       'Extract pages',
@@ -101,7 +103,7 @@ void main() {
       'Remove password',
       'Repair PDF',
     ];
-    const tools = ['Convert', 'Privacy', 'Sign'];
+    const tools = ['Convert', 'Sign'];
 
     testWidgets('shows the privacy banner and every tool', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
@@ -190,6 +192,25 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.byType(ImagesToPdfScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ToolsScreen), findsOneWidget);
+    });
+
+    testWidgets('Privacy opens its screen', (tester) async {
+      await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+      await _openTools(tester);
+
+      final row = find.descendant(
+        of: find.byType(ToolsScreen),
+        matching: find.text('Privacy'),
+      );
+      await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(PrivacyScreen), findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(find.byType(ToolsScreen), findsOneWidget);

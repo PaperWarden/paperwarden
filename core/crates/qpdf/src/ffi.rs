@@ -8,11 +8,14 @@
 //!
 //! Compress (#118) walks images here, but every pixel is handled in safe
 //! Rust (`images.rs`): this module only reads stream data out of qpdf and
-//! puts replacements back.
+//! puts replacements back. Sanitize (roadmap phase 7) walks every object the
+//! document reaches and removes keys and array items; it changes no stream
+//! data.
 
 use crate::images::{self, Data, Settings, Source};
+use crate::Clean;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 #[repr(C)]
 struct JobHandle {
@@ -142,6 +145,11 @@ extern "C" {
         len: *mut usize,
     ) -> c_int;
     fn qpdf_oh_free_buffer(bufp: *mut *mut u8);
+    fn qpdf_get_trailer(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_release(qpdf: *mut QpdfData, oh: u32);
+    fn qpdf_oh_erase_item(qpdf: *mut QpdfData, oh: u32, at: c_int);
+    fn qpdf_set_deterministic_ID(qpdf: *mut QpdfData, value: c_int);
+    fn qpdf_is_encrypted(qpdf: *mut QpdfData) -> c_int;
     fn qpdf_oh_replace_stream_data(
         qpdf: *mut QpdfData,
         stream: u32,
@@ -280,6 +288,8 @@ pub(crate) enum MemoryOp<'a> {
     Decrypt,
     /// Shrink and re-encode images, and pack objects into object streams.
     Compress(Settings),
+    /// Remove hidden data and active content.
+    Sanitize(Clean),
 }
 
 /// Why [`transform_memory`] failed.
@@ -392,17 +402,19 @@ impl Document {
         encrypt: Option<(&CStr, &CStr)>,
         decrypt: bool,
     ) -> Result<Vec<u8>, MemoryError> {
-        self.write_with(limit, encrypt, decrypt, false)
+        self.write_with(limit, encrypt, decrypt, false, false)
     }
 
     /// [`Document::write`], packing objects into object streams if
-    /// `object_streams`.
+    /// `object_streams`, and giving the result an ID made from its content
+    /// if `content_id` (qpdf allows that only for an unencrypted result).
     fn write_with(
         &self,
         limit: u64,
         encrypt: Option<(&CStr, &CStr)>,
         decrypt: bool,
         object_streams: bool,
+        content_id: bool,
     ) -> Result<Vec<u8>, MemoryError> {
         // SAFETY: the handle is live and holds a document.
         self.result(unsafe { qpdf_init_write_memory(self.0) })?;
@@ -411,6 +423,9 @@ impl Document {
         unsafe {
             if object_streams {
                 qpdf_set_object_stream_mode(self.0, OBJECT_STREAMS_GENERATE);
+            }
+            if content_id {
+                qpdf_set_deterministic_ID(self.0, QPDF_TRUE);
             }
             if decrypt {
                 qpdf_set_preserve_encryption(self.0, 0);
@@ -768,6 +783,244 @@ impl Document {
     }
 }
 
+/// Most dictionaries, arrays and streams Sanitize looks at. A document that
+/// reaches more is refused, never cleaned in part; the pre-check allows far
+/// fewer objects than this.
+const MAX_CLEAN_VISITS: u32 = 4_000_000;
+
+/// Annotation subtypes that are comments or markups, with the pop-ups that
+/// show them (as `paperwarden_pdf_scan` reports them).
+const MARKUPS: [&CStr; 16] = [
+    c"/Text",
+    c"/FreeText",
+    c"/Line",
+    c"/Square",
+    c"/Circle",
+    c"/Polygon",
+    c"/PolyLine",
+    c"/Highlight",
+    c"/Underline",
+    c"/Squiggly",
+    c"/StrikeOut",
+    c"/Stamp",
+    c"/Caret",
+    c"/Ink",
+    c"/Redact",
+    c"/Popup",
+];
+
+/// Annotation subtypes that play media.
+const MEDIA: [&CStr; 5] = [c"/RichMedia", c"/Screen", c"/Movie", c"/Sound", c"/3D"];
+
+/// Actions that act on their own: run scripts, launch, submit or import
+/// data, open other documents, or play media.
+const ACTIVE_ACTIONS: [&CStr; 10] = [
+    c"/JavaScript",
+    c"/Launch",
+    c"/SubmitForm",
+    c"/ImportData",
+    c"/GoToR",
+    c"/GoToE",
+    c"/Rendition",
+    c"/Movie",
+    c"/Sound",
+    c"/RichMediaExecute",
+];
+
+/// Keys whose value is an action or, for `/Next`, possibly an array of them.
+const ACTION_KEYS: [&CStr; 4] = [c"/A", c"/OpenAction", c"/Next", c"/PA"];
+
+impl Document {
+    /// Gives a handle back to qpdf: the walk visits every object, so it
+    /// must not keep a handle per object.
+    fn release(&self, oh: u32) {
+        // SAFETY: the handle is live; releasing a handle twice or a null
+        // handle is harmless in qpdf, but each is released once here.
+        unsafe { qpdf_oh_release(self.0, oh) }
+    }
+
+    fn remove(&self, dict: u32, key: &CStr) {
+        // SAFETY: the handle is live and `key` NUL-terminated; removing from
+        // a non-dictionary, or a missing key, does nothing.
+        unsafe { qpdf_oh_remove_key(self.0, dict, key.as_ptr()) }
+    }
+
+    fn is_container(&self, oh: u32) -> (bool, bool, bool) {
+        // SAFETY: the handle is live.
+        unsafe {
+            (
+                qpdf_oh_is_stream(self.0, oh) != 0,
+                qpdf_oh_is_dictionary(self.0, oh) != 0,
+                qpdf_oh_is_array(self.0, oh) != 0,
+            )
+        }
+    }
+
+    /// `dict`'s keys and values, keys collected first as in `entries`.
+    fn pairs(&self, dict: u32) -> Vec<(CString, u32)> {
+        let mut keys = Vec::new();
+        // SAFETY: the handle is live; each key qpdf returns is copied
+        // before the next call invalidates it.
+        unsafe {
+            if qpdf_oh_is_dictionary(self.0, dict) == 0 {
+                return Vec::new();
+            }
+            qpdf_oh_begin_dict_key_iter(self.0, dict);
+            while qpdf_oh_dict_more_keys(self.0) != 0 {
+                let key = qpdf_oh_dict_next_key(self.0);
+                if !key.is_null() {
+                    keys.push(CStr::from_ptr(key).to_owned());
+                }
+            }
+        }
+        keys.into_iter()
+            .map(|key| {
+                let value = self.key(dict, &key);
+                (key, value)
+            })
+            .collect()
+    }
+
+    /// Whether the name under `key` in `dict` is one of `names`.
+    fn name_in(&self, dict: u32, key: &CStr, names: &[&CStr]) -> bool {
+        let value = self.key(dict, key);
+        let found = names.iter().any(|name| self.is_name(value, name));
+        self.release(value);
+        found
+    }
+
+    /// Whether `action` is an action `clean` removes.
+    fn unwanted_action(&self, action: u32, clean: Clean) -> bool {
+        (clean.active && self.name_in(action, c"/S", &ACTIVE_ACTIONS))
+            || (clean.links && self.name_in(action, c"/S", &[c"/URI"]))
+    }
+
+    /// Whether `annotation` is an annotation `clean` removes.
+    fn unwanted_annotation(&self, annotation: u32, clean: Clean) -> bool {
+        (clean.attachments && self.name_in(annotation, c"/Subtype", &[c"/FileAttachment"]))
+            || (clean.active && self.name_in(annotation, c"/Subtype", &MEDIA))
+            || (clean.comments && self.name_in(annotation, c"/Subtype", &MARKUPS))
+    }
+
+    /// Erases the items of `array` that `unwanted` picks, last first so the
+    /// indexes stay right. Does nothing to a non-array.
+    fn erase_where(&self, array: u32, unwanted: impl Fn(u32) -> bool) {
+        let items = self.items(array);
+        for (index, &item) in items.iter().enumerate().rev() {
+            if unwanted(item) {
+                if let Ok(index) = c_int::try_from(index) {
+                    // SAFETY: the handle is live, `array` an array and
+                    // `index` within it: items are erased from the end.
+                    unsafe { qpdf_oh_erase_item(self.0, array, index) };
+                }
+            }
+        }
+        for item in items {
+            self.release(item);
+        }
+    }
+
+    /// Removes from `dict` what `clean` chooses.
+    fn clean_dict(&self, dict: u32, clean: Clean) {
+        let mut keys: Vec<&CStr> = Vec::new();
+        if clean.metadata {
+            keys.extend([c"/Metadata", c"/PieceInfo", c"/Thumb"]);
+        }
+        if clean.active {
+            // Additional actions run on events; /JavaScript is the name
+            // tree of document scripts; an XFA form is a program of its own.
+            keys.extend([c"/AA", c"/JS", c"/JavaScript", c"/XFA", c"/NeedsRendering"]);
+        }
+        if clean.attachments {
+            keys.extend([c"/EmbeddedFiles", c"/EF", c"/AF", c"/Collection"]);
+        }
+        if clean.links {
+            keys.push(c"/URI");
+        }
+        for key in keys {
+            self.remove(dict, key);
+        }
+        for key in ACTION_KEYS {
+            let value = self.key(dict, key);
+            if self.unwanted_action(value, clean) {
+                self.remove(dict, key);
+            } else {
+                self.erase_where(value, |action| self.unwanted_action(action, clean));
+            }
+            self.release(value);
+        }
+        let annotations = self.key(dict, c"/Annots");
+        self.erase_where(annotations, |annotation| {
+            self.unwanted_annotation(annotation, clean)
+        });
+        self.release(annotations);
+    }
+
+    /// Removes what `clean` chooses from every object the document reaches:
+    /// the trailer's `/Info`, then everything from the catalog down. What is
+    /// cut off is not written.
+    fn sanitize(&self, clean: Clean) -> Result<(), MemoryError> {
+        // SAFETY: the handle is live and holds a document.
+        let trailer = unsafe { qpdf_get_trailer(self.0) };
+        if clean.metadata {
+            self.remove(trailer, c"/Info");
+        }
+        let mut stack = vec![self.key(trailer, c"/Root")];
+        self.release(trailer);
+        let mut seen: HashSet<c_int> = HashSet::new();
+        let mut visits: u32 = 0;
+        while let Some(oh) = stack.pop() {
+            visits += 1;
+            if visits > MAX_CLEAN_VISITS {
+                self.release(oh);
+                for rest in stack {
+                    self.release(rest);
+                }
+                return Err(MemoryError::Failed);
+            }
+            // SAFETY: the handle is live.
+            let id = unsafe { qpdf_oh_get_object_id(self.0, oh) };
+            if id != 0 && !seen.insert(id) {
+                self.release(oh);
+                continue;
+            }
+            let (stream, dictionary, array) = self.is_container(oh);
+            let children = if stream || dictionary {
+                let dict = if stream {
+                    // SAFETY: the handle is live and `oh` a stream.
+                    unsafe { qpdf_oh_get_dict(self.0, oh) }
+                } else {
+                    oh
+                };
+                self.clean_dict(dict, clean);
+                let values: Vec<u32> = self
+                    .pairs(dict)
+                    .into_iter()
+                    .map(|(_, value)| value)
+                    .collect();
+                if stream {
+                    self.release(dict);
+                }
+                values
+            } else if array {
+                self.items(oh)
+            } else {
+                Vec::new()
+            };
+            for child in children {
+                let (stream, dictionary, array) = self.is_container(child);
+                if stream || dictionary || array {
+                    stack.push(child);
+                } else {
+                    self.release(child);
+                }
+            }
+            self.release(oh);
+        }
+        Ok(())
+    }
+}
+
 /// The zero-based pages `first..=last` of a document with `pages` pages.
 fn span(
     first: u32,
@@ -856,7 +1109,19 @@ pub(crate) fn transform_memory(
             source.result(unsafe { qpdf_push_inherited_attributes_to_page(source.0) })?;
             source.compress_images(pages, *settings)?;
             (
-                source.write_with(limit, None, false, true)?,
+                source.write_with(limit, None, false, true, false)?,
+                pages,
+                source.warned(),
+            )
+        }
+        MemoryOp::Sanitize(clean) => {
+            source.sanitize(*clean)?;
+            // An encrypted document keeps its encryption, and with it its ID,
+            // from which its key is made.
+            // SAFETY: the handle is live and holds a document.
+            let encrypted = unsafe { qpdf_is_encrypted(source.0) } != 0;
+            (
+                source.write_with(limit, None, false, false, !encrypted)?,
                 pages,
                 source.warned(),
             )

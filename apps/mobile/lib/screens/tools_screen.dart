@@ -4,6 +4,7 @@ import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
 import 'pdf_tool_screen.dart';
+import 'privacy_screen.dart';
 import 'scan_screen.dart';
 
 import '../theme/palette.dart';
@@ -47,6 +48,12 @@ class ToolsScreen extends StatelessWidget {
       'Copy the text from a photo or scan',
       (BuildContext context) => const OcrScreen(),
     ),
+    (
+      Icons.privacy_tip_outlined,
+      'Privacy',
+      'See and remove hidden data',
+      (BuildContext context) => const PrivacyScreen(),
+    ),
     for (final tool in PdfTool.values)
       (
         tool.icon,
@@ -58,7 +65,6 @@ class ToolsScreen extends StatelessWidget {
 
   static const _tools = [
     (Icons.sync, 'Convert', 'Export between formats'),
-    (Icons.privacy_tip_outlined, 'Privacy', 'Sanitize, redact, inspect'),
     (Icons.draw_outlined, 'Sign', 'Add and place signatures'),
   ];
 

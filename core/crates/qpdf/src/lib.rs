@@ -183,6 +183,55 @@ impl CompressLevel {
     }
 }
 
+/// What [`Transform::Sanitize`] removes (roadmap phase 7). Whatever is
+/// chosen, the result keeps no earlier saved versions and nothing the
+/// document no longer uses: qpdf writes only what the newest version reaches.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Clean {
+    /// Document properties, XMP metadata, page thumbnails and application
+    /// data.
+    pub metadata: bool,
+    /// JavaScript; actions that run on their own, launch applications,
+    /// submit or import form data, or open other documents; movies, sounds,
+    /// rich media and 3D; XFA forms.
+    pub active: bool,
+    /// Embedded files and file attachments.
+    pub attachments: bool,
+    /// Links to web addresses.
+    pub links: bool,
+    /// Comments, highlights and other markups, with their authors' names.
+    pub comments: bool,
+}
+
+impl Clean {
+    /// Everything.
+    pub const ALL: Self = Self {
+        metadata: true,
+        active: true,
+        attachments: true,
+        links: true,
+        comments: true,
+    };
+
+    fn bits(self) -> u8 {
+        u8::from(self.metadata)
+            | u8::from(self.active) << 1
+            | u8::from(self.attachments) << 2
+            | u8::from(self.links) << 3
+            | u8::from(self.comments) << 4
+    }
+
+    fn from_bits(bits: u8) -> Option<Self> {
+        (bits < 1 << 5).then_some(Self {
+            metadata: bits & 1 != 0,
+            active: bits & 1 << 1 != 0,
+            attachments: bits & 1 << 2 != 0,
+            links: bits & 1 << 3 != 0,
+            comments: bits & 1 << 4 != 0,
+        })
+    }
+}
+
 /// Pages `first` to `last` (1-based, inclusive); `last: None` is the last
 /// page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -262,6 +311,15 @@ pub enum Transform {
     Compress {
         /// How hard.
         level: CompressLevel,
+    },
+    /// Remove what `clean` chooses: hidden data and active content (roadmap
+    /// phase 7). The pages look as they did; earlier saved versions are
+    /// always dropped, and an unencrypted result gets an ID made from its
+    /// content, not the original's. Runs in memory only
+    /// ([`transform_bytes`]).
+    Sanitize {
+        /// What to remove.
+        clean: Clean,
     },
 }
 
@@ -363,6 +421,11 @@ fn job_json(input: &Path, output: &Path, transform: &Transform) -> Result<String
             return Err(QpdfError::InvalidArgument(
                 "compressing runs in memory only",
             ))
+        }
+        // Like images for Compress, what is removed is chosen by
+        // PaperWarden's own walk over the document.
+        Transform::Sanitize { .. } => {
+            return Err(QpdfError::InvalidArgument("cleaning runs in memory only"))
         }
     }
     json.push('}');
@@ -519,6 +582,7 @@ pub fn transform_bytes(
         }
         Transform::Decrypt { .. } => MemoryOp::Decrypt,
         Transform::Compress { level } => MemoryOp::Compress(level.settings()),
+        Transform::Sanitize { clean } => MemoryOp::Sanitize(*clean),
     };
     memory(
         input,
@@ -610,6 +674,7 @@ enum MemoryOp {
     Encrypt,
     Decrypt,
     Compress(images::Settings),
+    Sanitize(Clean),
 }
 
 #[cfg(paperwarden_qpdf)]
@@ -648,6 +713,7 @@ fn memory(
         }
         (MemoryOp::Decrypt, _) => Op::Decrypt,
         (&MemoryOp::Compress(settings), _) => Op::Compress(settings),
+        (&MemoryOp::Sanitize(clean), _) => Op::Sanitize(clean),
     };
     ffi::transform_memory(input, password.map(Secret::get), &op, limit)
         .map(transformed)
@@ -760,6 +826,10 @@ impl Transform {
                     CompressLevel::Smallest => 2,
                 });
             }
+            Self::Sanitize { clean } => {
+                out.push(8);
+                out.push(clean.bits());
+            }
         }
         if out.len() > MAX_SPEC_BYTES {
             out.fill(0);
@@ -806,6 +876,9 @@ impl Transform {
                     2 => CompressLevel::Smallest,
                     _ => return None,
                 },
+            },
+            8 => Self::Sanitize {
+                clean: Clean::from_bits(reader.byte()?)?,
             },
             _ => return None,
         };
@@ -1194,6 +1267,17 @@ mod tests {
             Transform::Compress {
                 level: CompressLevel::Smallest,
             },
+            Transform::Sanitize {
+                clean: Clean::default(),
+            },
+            Transform::Sanitize { clean: Clean::ALL },
+            Transform::Sanitize {
+                clean: Clean {
+                    metadata: true,
+                    links: true,
+                    ..Clean::default()
+                },
+            },
         ];
         for transform in transforms {
             let bytes = transform.encode().unwrap();
@@ -1209,14 +1293,27 @@ mod tests {
     }
 
     #[test]
-    fn compressing_runs_in_memory_only() {
-        let compress = Transform::Compress {
-            level: CompressLevel::Balanced,
-        };
-        assert!(matches!(
-            job_json(Path::new("a"), Path::new("b"), &compress),
-            Err(QpdfError::InvalidArgument(_))
-        ));
+    fn compressing_and_cleaning_run_in_memory_only() {
+        for transform in [
+            Transform::Compress {
+                level: CompressLevel::Balanced,
+            },
+            Transform::Sanitize { clean: Clean::ALL },
+        ] {
+            assert!(matches!(
+                job_json(Path::new("a"), Path::new("b"), &transform),
+                Err(QpdfError::InvalidArgument(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn each_part_of_a_clean_has_its_own_bit() {
+        for bits in 0..32u8 {
+            assert_eq!(Clean::from_bits(bits).map(Clean::bits), Some(bits));
+        }
+        assert_eq!(Clean::from_bits(32), None);
+        assert_eq!(Clean::ALL.bits(), 31);
     }
 
     #[test]
@@ -1240,6 +1337,9 @@ mod tests {
             b"PWT1\x05\x01\x00\x00\x00\xff",
             b"PWT1\x07\x00",
             b"PWT1\x07\x03",
+            b"PWT1\x08",
+            b"PWT1\x08\x20",
+            b"PWT1\x08\xff",
         ] {
             assert_eq!(Transform::decode(bad), None, "{bad:?}");
         }

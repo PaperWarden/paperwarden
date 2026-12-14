@@ -2,8 +2,11 @@
 
 use crate::crypt::{CryptError, Decryptor};
 use crate::filters::{self, DecodeError, Filter, Stop};
-use crate::syntax::{is_whitespace, Dict, Object, Parser, Seen, Token};
-use crate::{ActiveContent, Damage, Interrupted, Limit, Report, ScanError, ScanLimits};
+use crate::properties::properties;
+use crate::syntax::{is_whitespace, Dict, Object, Parser, Seen, Token, MAX_PROPERTY_STRING};
+use crate::{
+    ActiveContent, Damage, HiddenData, Interrupted, Limit, Property, Report, ScanError, ScanLimits,
+};
 use std::collections::HashMap;
 
 /// Container elements kept per object; the rest are parsed and dropped.
@@ -52,6 +55,12 @@ pub(crate) struct Scanner<'a, 'c> {
     since_check: u64,
     /// Components of colour spaces defined as indirect objects.
     colour_spaces: HashMap<u32, u64>,
+    /// The newest trailer's `/Info` (a reference or a dictionary).
+    info: Option<Object>,
+    /// Cross-reference sections in the `/Prev` chain.
+    pub(crate) sections: u32,
+    /// The file is linearized, so its first section is not an update.
+    linearized: bool,
 }
 
 impl<'a, 'c> Scanner<'a, 'c> {
@@ -76,6 +85,9 @@ impl<'a, 'c> Scanner<'a, 'c> {
             decoded: 0,
             since_check: 0,
             colour_spaces: HashMap::new(),
+            info: None,
+            sections: 0,
+            linearized: false,
         }
     }
 
@@ -101,12 +113,29 @@ impl<'a, 'c> Scanner<'a, 'c> {
         }
         self.damage.sort();
         self.damage.dedup();
+        let (has_properties, properties) = self.read_properties();
+        // A linearized file starts with a cross-reference section of its own.
+        let earlier_versions = self
+            .sections
+            .saturating_sub(1)
+            .saturating_sub(u32::from(self.linearized));
+        let hidden = HiddenData::ALL
+            .into_iter()
+            .filter(|kind| match kind {
+                HiddenData::Properties => has_properties,
+                HiddenData::EarlierVersions => earlier_versions > 0,
+                _ => self.seen.hides(*kind),
+            })
+            .collect();
         Ok(Report {
             damage: self.damage,
             active_content: ActiveContent::ALL
                 .into_iter()
                 .filter(|kind| self.seen.contains(*kind))
                 .collect(),
+            hidden,
+            properties,
+            earlier_versions,
             objects: self.objects,
             streams: self.streams,
             decoded_bytes: self.decoded,
@@ -233,6 +262,9 @@ impl<'a, 'c> Scanner<'a, 'c> {
             match token {
                 Token::Object(Object::Dict(dict)) => {
                     self.note_encryption(&dict);
+                    if dict.has(b"Linearized") {
+                        self.linearized = true;
+                    }
                     if parser.keyword(b"stream") {
                         let (start, end) = self.stream_data(&dict, parser.pos());
                         consumed = end;
@@ -286,6 +318,42 @@ impl<'a, 'c> Scanner<'a, 'c> {
                 }
             }
         }
+    }
+
+    /// Records the newest trailer's `/Info`. Call this newest trailer first.
+    pub(crate) fn note_info(&mut self, dict: &Dict) {
+        if self.info.is_none() {
+            if let Some(info @ (Object::Ref(_) | Object::Dict(_))) = dict.get(b"Info") {
+                self.info = Some(info.clone());
+            }
+        }
+    }
+
+    /// Whether the document has properties worth reporting, and those it
+    /// could read. Properties in an object stream, or otherwise out of
+    /// reach, are reported as present with none listed.
+    fn read_properties(&self) -> (bool, Vec<Property>) {
+        let encrypted = self.encrypt.is_some() || self.handler_seen;
+        let dict = match &self.info {
+            None => return (false, Vec::new()),
+            Some(Object::Dict(dict)) => dict.clone(),
+            Some(Object::Ref(number)) => {
+                let Some(&start) = self.index.get(number) else {
+                    return (true, Vec::new());
+                };
+                let mut parser = self.parser(start).keeping_strings(MAX_PROPERTY_STRING);
+                if parser.object_header().is_none() {
+                    return (true, Vec::new());
+                }
+                match parser.next() {
+                    Ok(Token::Object(Object::Dict(dict))) => dict,
+                    _ => return (true, Vec::new()),
+                }
+            }
+            Some(_) => return (false, Vec::new()),
+        };
+        let properties = properties(&dict, encrypted);
+        (!properties.is_empty(), properties)
     }
 
     /// Opens the standard security handler with the empty password.
