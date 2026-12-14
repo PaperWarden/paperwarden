@@ -182,6 +182,13 @@ class CheckInvariantsTest(unittest.TestCase):
         self.repo.write(".github/workflows/security.yml", workflow("security", "echo skipped"))
         self.assertFailsWith(".github/workflows/security.yml no longer runs")
 
+    def test_cargo_deny_without_workspace_fails(self) -> None:
+        self.repo.write(
+            ".github/workflows/security.yml",
+            workflow("security", "cargo audit", "cargo-deny-action", "--all-features"),
+        )
+        self.assertFailsWith("no longer runs '--workspace'")
+
     def test_unpinned_action_fails(self) -> None:
         self.repo.write(
             ".github/workflows/extra.yml",

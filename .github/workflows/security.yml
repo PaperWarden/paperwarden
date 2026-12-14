@@ -29,5 +29,7 @@ jobs:
         with:
           manifest-path: core/Cargo.toml
           command: check
-          arguments: --all-features
+          # --workspace: core/Cargo.toml is also a package, so without it
+          # only paperwarden-core's dependencies are checked (#119).
+          arguments: --workspace --all-features
           log-level: warn
