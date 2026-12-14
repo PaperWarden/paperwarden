@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -866138012;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 17297512;
 
 // Section: executor
 
@@ -1388,6 +1388,39 @@ fn wire__crate__api__probe__run_probe_job_impl(
         },
     )
 }
+fn wire__crate__api__scan__scan_mode_code_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "scan_mode_code",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <crate::api::scan::ScanMode>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Ok::<_, ()>(crate::api::scan::ScanMode::code(api_that))?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__scan__scan_photo_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1413,6 +1446,7 @@ fn wire__crate__api__scan__scan_photo_impl(
             let api_path = <String>::sse_decode(&mut deserializer);
             let api_jobs_dir = <String>::sse_decode(&mut deserializer);
             let api_destination = <String>::sse_decode(&mut deserializer);
+            let api_mode = <crate::api::scan::ScanMode>::sse_decode(&mut deserializer);
             let api_cancel = <RustOpaqueMoi<
                 flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CancelHandle>,
             >>::sse_decode(&mut deserializer);
@@ -1443,6 +1477,7 @@ fn wire__crate__api__scan__scan_photo_impl(
                         api_path,
                         api_jobs_dir,
                         api_destination,
+                        api_mode,
                         &*api_cancel_guard,
                         api_engine,
                     )?;
@@ -2288,6 +2323,20 @@ impl SseDecode for crate::api::render::RenderedPdf {
     }
 }
 
+impl SseDecode for crate::api::scan::ScanMode {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::scan::ScanMode::Correct,
+            1 => crate::api::scan::ScanMode::FitImage,
+            2 => crate::api::scan::ScanMode::A4,
+            3 => crate::api::scan::ScanMode::Letter,
+            _ => unreachable!("Invalid variant for ScanMode: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::scan::ScanServiceRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2297,6 +2346,7 @@ impl SseDecode for crate::api::scan::ScanServiceRequest {
         let mut var_maxOutputBytes = <u64>::sse_decode(deserializer);
         let mut var_timeLimitMs = <u64>::sse_decode(deserializer);
         let mut var_memoryBudgetBytes = <u64>::sse_decode(deserializer);
+        let mut var_mode = <i32>::sse_decode(deserializer);
         return crate::api::scan::ScanServiceRequest {
             input: var_input,
             output: var_output,
@@ -2304,6 +2354,7 @@ impl SseDecode for crate::api::scan::ScanServiceRequest {
             max_output_bytes: var_maxOutputBytes,
             time_limit_ms: var_timeLimitMs,
             memory_budget_bytes: var_memoryBudgetBytes,
+            mode: var_mode,
         };
     }
 }
@@ -2452,8 +2503,9 @@ fn pde_ffi_dispatcher_primary_impl(
         }
         27 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
         28 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
-        30 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
+        31 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -2478,7 +2530,7 @@ fn pde_ffi_dispatcher_sync_impl(
         17 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
         18 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
         20 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3004,6 +3056,24 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::render::RenderedPdf>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::scan::ScanMode {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Correct => 0.into_dart(),
+            Self::FitImage => 1.into_dart(),
+            Self::A4 => 2.into_dart(),
+            Self::Letter => 3.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::scan::ScanMode {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::scan::ScanMode> for crate::api::scan::ScanMode {
+    fn into_into_dart(self) -> crate::api::scan::ScanMode {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::scan::ScanServiceRequest {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3013,6 +3083,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::scan::ScanServiceRequest {
             self.max_output_bytes.into_into_dart().into_dart(),
             self.time_limit_ms.into_into_dart().into_dart(),
             self.memory_budget_bytes.into_into_dart().into_dart(),
+            self.mode.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3549,6 +3620,24 @@ impl SseEncode for crate::api::render::RenderedPdf {
     }
 }
 
+impl SseEncode for crate::api::scan::ScanMode {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::scan::ScanMode::Correct => 0,
+                crate::api::scan::ScanMode::FitImage => 1,
+                crate::api::scan::ScanMode::A4 => 2,
+                crate::api::scan::ScanMode::Letter => 3,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::scan::ScanServiceRequest {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3558,6 +3647,7 @@ impl SseEncode for crate::api::scan::ScanServiceRequest {
         <u64>::sse_encode(self.max_output_bytes, serializer);
         <u64>::sse_encode(self.time_limit_ms, serializer);
         <u64>::sse_encode(self.memory_budget_bytes, serializer);
+        <i32>::sse_encode(self.mode, serializer);
     }
 }
 

@@ -7,6 +7,8 @@
 
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/scan.dart';
+
+export '../src/rust/api/scan.dart' show ScanMode;
 import 'merge_backend.dart';
 import 'render_service.dart';
 import 'result_files.dart';
@@ -20,8 +22,13 @@ const maxScanPages = maxMergeInputs;
 /// Scans pages and makes them one PDF. [scan] and [combine] throw
 /// [BridgeError] on failure.
 abstract interface class ScanBackend {
-  /// Corrects the PNG or JPEG photo at [path] into a one-page PDF.
-  Future<ResultPdf> scan(String path, ViewerCancel cancel);
+  /// Makes the PNG or JPEG photo at [path] a one-page PDF: corrected for
+  /// [ScanMode.correct], kept as it is on that page for the others (#121).
+  Future<ResultPdf> scan(
+    String path,
+    ViewerCancel cancel, {
+    ScanMode mode = ScanMode.correct,
+  });
 
   /// The document made of [pages], in order: the page itself for one, a
   /// new merged file for more.
@@ -46,7 +53,11 @@ class CoreScanBackend implements ScanBackend {
   final MergeBackend _merge;
 
   @override
-  Future<ResultPdf> scan(String path, ViewerCancel cancel) async {
+  Future<ResultPdf> scan(
+    String path,
+    ViewerCancel cancel, {
+    ScanMode mode = ScanMode.correct,
+  }) async {
     final destination = await _files.next('scan-page');
     final handle = CancelHandle();
     cancel.onCancel(handle.cancel);
@@ -55,6 +66,7 @@ class CoreScanBackend implements ScanBackend {
         path: path,
         jobsDir: _files.jobsDir,
         destination: destination.path,
+        mode: mode,
         cancel: handle,
         engine: scanInService,
       );

@@ -75,7 +75,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -866138012;
+  int get rustContentHash => 17297512;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -178,10 +178,13 @@ abstract class RustLibApi extends BaseApi {
       required int stepMillis,
       required CancelHandle cancel});
 
+  Future<int> crateApiScanScanModeCode({required ScanMode that});
+
   Future<ScannedPage> crateApiScanScanPhoto(
       {required String path,
       required String jobsDir,
       required String destination,
+      required ScanMode mode,
       required CancelHandle cancel,
       required FutureOr<EngineOutcome> Function(ScanServiceRequest) engine});
 
@@ -1017,10 +1020,35 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<int> crateApiScanScanModeCode({required ScanMode that}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_scan_mode(that, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 29, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_i_32,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiScanScanModeCodeConstMeta,
+      argValues: [that],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiScanScanModeCodeConstMeta => const TaskConstMeta(
+        debugName: "scan_mode_code",
+        argNames: ["that"],
+      );
+
+  @override
   Future<ScannedPage> crateApiScanScanPhoto(
       {required String path,
       required String jobsDir,
       required String destination,
+      required ScanMode mode,
       required CancelHandle cancel,
       required FutureOr<EngineOutcome> Function(ScanServiceRequest) engine}) {
     return handler.executeNormal(NormalTask(
@@ -1029,26 +1057,34 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_String(path, serializer);
         sse_encode_String(jobsDir, serializer);
         sse_encode_String(destination, serializer);
+        sse_encode_scan_mode(mode, serializer);
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         sse_encode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 29, port: port_);
+            funcId: 30, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_scanned_page,
         decodeErrorData: sse_decode_bridge_error,
       ),
       constMeta: kCrateApiScanScanPhotoConstMeta,
-      argValues: [path, jobsDir, destination, cancel, engine],
+      argValues: [path, jobsDir, destination, mode, cancel, engine],
       apiImpl: this,
     ));
   }
 
   TaskConstMeta get kCrateApiScanScanPhotoConstMeta => const TaskConstMeta(
         debugName: "scan_photo",
-        argNames: ["path", "jobsDir", "destination", "cancel", "engine"],
+        argNames: [
+          "path",
+          "jobsDir",
+          "destination",
+          "mode",
+          "cancel",
+          "engine"
+        ],
       );
 
   @override
@@ -1071,7 +1107,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 30, port: port_);
+            funcId: 31, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -1102,7 +1138,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(id, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 31)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1760,11 +1796,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ScanMode dco_decode_scan_mode(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return ScanMode.values[raw as int];
+  }
+
+  @protected
   ScanServiceRequest dco_decode_scan_service_request(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return ScanServiceRequest(
       input: dco_decode_String(arr[0]),
       output: dco_decode_String(arr[1]),
@@ -1772,6 +1814,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       maxOutputBytes: dco_decode_u_64(arr[3]),
       timeLimitMs: dco_decode_u_64(arr[4]),
       memoryBudgetBytes: dco_decode_u_64(arr[5]),
+      mode: dco_decode_i_32(arr[6]),
     );
   }
 
@@ -2312,6 +2355,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  ScanMode sse_decode_scan_mode(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final inner = sse_decode_i_32(deserializer);
+    return ScanMode.values[inner];
+  }
+
+  @protected
   ScanServiceRequest sse_decode_scan_service_request(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -2321,13 +2371,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     final var_maxOutputBytes = sse_decode_u_64(deserializer);
     final var_timeLimitMs = sse_decode_u_64(deserializer);
     final var_memoryBudgetBytes = sse_decode_u_64(deserializer);
+    final var_mode = sse_decode_i_32(deserializer);
     return ScanServiceRequest(
         input: var_input,
         output: var_output,
         maxInputBytes: var_maxInputBytes,
         maxOutputBytes: var_maxOutputBytes,
         timeLimitMs: var_timeLimitMs,
-        memoryBudgetBytes: var_memoryBudgetBytes);
+        memoryBudgetBytes: var_memoryBudgetBytes,
+        mode: var_mode);
   }
 
   @protected
@@ -2870,6 +2922,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_scan_mode(ScanMode self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_scan_service_request(
       ScanServiceRequest self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -2879,6 +2937,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_u_64(self.maxOutputBytes, serializer);
     sse_encode_u_64(self.timeLimitMs, serializer);
     sse_encode_u_64(self.memoryBudgetBytes, serializer);
+    sse_encode_i_32(self.mode, serializer);
   }
 
   @protected
