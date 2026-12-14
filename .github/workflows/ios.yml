@@ -136,7 +136,10 @@ jobs:
           expected=$(python3 -c 'import json, sys; print(sum(f["path"].endswith(".pdf") for f in json.load(open(sys.argv[1]))["fixtures"]))' "$GITHUB_WORKSPACE/tests/corpus/manifest.json")
           test "$expected" -gt 0
           test "$(grep -c '"fixture":' "$RUNNER_TEMP/viewer-ios.txt")" -eq "$expected"
-          grep -q 'All tests passed' "$RUNNER_TEMP/viewer-ios.txt"
+          # flutter test's own exit status fails the step (bash runs with
+          # pipefail); its summary differs by reporter, so accept either form.
+          grep -q -E 'All tests passed|[0-9]+ tests? passed\.$' "$RUNNER_TEMP/viewer-ios.txt"
+          ! grep -q -E '[0-9]+ tests? failed' "$RUNNER_TEMP/viewer-ios.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:

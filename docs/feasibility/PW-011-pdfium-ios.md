@@ -98,7 +98,9 @@ a 1080 x 1920 box (`ios-simulator-arm64.jsonl`).
   `fetch_pdfium.py`.
 - **XCFramework:** the device and simulator frameworks combine into one
   `pdfium.xcframework` with `xcodebuild -create-xcframework`, which CI does on
-  every run.
+  every run. Flutter builds the simulator app for arm64 and x86_64, so the
+  app's packaging (#91) also fetches `ios-simulator-x64` from the same release
+  and joins the two simulator builds with `lipo` first.
 - **Embed and sign (follow-up):** the app embeds it in `Runner` as "Embed &
   Sign". Xcode signs it with the app, so no unsigned or downloaded code ever
   runs; App Store review allows bundled, signed frameworks. CI proves the
