@@ -5,7 +5,13 @@
 //! a guard that cleans it up on every path. Only these entry points are
 //! declared, by hand from `qpdfjob-c.h`, `qpdflogger-c.h` and `qpdf-c.h`;
 //! there is no generated binding.
+//!
+//! Compress (#118) walks images here, but every pixel is handled in safe
+//! Rust (`images.rs`): this module only reads stream data out of qpdf and
+//! puts replacements back.
 
+use crate::images::{self, Data, Settings, Source};
+use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr};
 
 #[repr(C)]
@@ -30,6 +36,11 @@ const LOG_DISCARD: c_int = 3;
 const QPDF_ERRORS: c_int = 1 << 1;
 /// `QPDF_TRUE`.
 const QPDF_TRUE: c_int = 1;
+/// `qpdf_o_generate`: pack objects into object streams when writing.
+const OBJECT_STREAMS_GENERATE: c_int = 2;
+/// `qpdf_dl_none` and `qpdf_dl_generalized`.
+const DECODE_NONE: c_int = 0;
+const DECODE_GENERALIZED: c_int = 1;
 
 extern "C" {
     fn qpdfjob_init() -> *mut JobHandle;
@@ -101,6 +112,69 @@ extern "C" {
     fn qpdf_oh_get_int_value_as_int(qpdf: *mut QpdfData, oh: u32) -> c_int;
     fn qpdf_oh_new_integer(qpdf: *mut QpdfData, value: i64) -> u32;
     fn qpdf_oh_replace_key(qpdf: *mut QpdfData, oh: u32, key: *const c_char, item: u32);
+
+    fn qpdf_set_object_stream_mode(qpdf: *mut QpdfData, mode: c_int);
+    fn qpdf_oh_get_dict(qpdf: *mut QpdfData, oh: u32) -> u32;
+    fn qpdf_oh_get_object_id(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_is_stream(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_is_dictionary(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_is_array(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_is_bool(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_get_bool_value(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_is_number(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_get_numeric_value(qpdf: *mut QpdfData, oh: u32) -> f64;
+    fn qpdf_oh_is_name_and_equals(qpdf: *mut QpdfData, oh: u32, name: *const c_char) -> c_int;
+    fn qpdf_oh_has_key(qpdf: *mut QpdfData, oh: u32, key: *const c_char) -> c_int;
+    fn qpdf_oh_get_array_n_items(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_get_array_item(qpdf: *mut QpdfData, oh: u32, n: c_int) -> u32;
+    fn qpdf_oh_begin_dict_key_iter(qpdf: *mut QpdfData, dict: u32);
+    fn qpdf_oh_dict_more_keys(qpdf: *mut QpdfData) -> c_int;
+    fn qpdf_oh_dict_next_key(qpdf: *mut QpdfData) -> *const c_char;
+    fn qpdf_oh_new_name(qpdf: *mut QpdfData, name: *const c_char) -> u32;
+    fn qpdf_oh_new_null(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_remove_key(qpdf: *mut QpdfData, oh: u32, key: *const c_char);
+    fn qpdf_oh_get_stream_data(
+        qpdf: *mut QpdfData,
+        stream: u32,
+        decode_level: c_int,
+        filtered: *mut c_int,
+        bufp: *mut *mut u8,
+        len: *mut usize,
+    ) -> c_int;
+    fn qpdf_oh_free_buffer(bufp: *mut *mut u8);
+    fn qpdf_oh_replace_stream_data(
+        qpdf: *mut QpdfData,
+        stream: u32,
+        buf: *const u8,
+        len: usize,
+        filter: u32,
+        decode_parms: u32,
+    );
+}
+
+/// A buffer qpdf allocated with `malloc`, freed once.
+struct Buffer {
+    data: *mut u8,
+    len: usize,
+}
+
+impl Buffer {
+    fn bytes(&self) -> &[u8] {
+        if self.data.is_null() || self.len == 0 {
+            return &[];
+        }
+        // SAFETY: qpdf_oh_get_stream_data allocated `len` bytes at `data`,
+        // which stay valid until drop.
+        unsafe { std::slice::from_raw_parts(self.data, self.len) }
+    }
+}
+
+impl Drop for Buffer {
+    fn drop(&mut self) {
+        // SAFETY: `data` came from qpdf_oh_get_stream_data (or is null,
+        // which free accepts) and is freed once.
+        unsafe { qpdf_oh_free_buffer(&mut self.data) };
+    }
 }
 
 struct Logger(*mut LoggerHandle);
@@ -204,6 +278,8 @@ pub(crate) enum MemoryOp<'a> {
         owner: &'a CStr,
     },
     Decrypt,
+    /// Shrink and re-encode images, and pack objects into object streams.
+    Compress(Settings),
 }
 
 /// Why [`transform_memory`] failed.
@@ -316,11 +392,26 @@ impl Document {
         encrypt: Option<(&CStr, &CStr)>,
         decrypt: bool,
     ) -> Result<Vec<u8>, MemoryError> {
+        self.write_with(limit, encrypt, decrypt, false)
+    }
+
+    /// [`Document::write`], packing objects into object streams if
+    /// `object_streams`.
+    fn write_with(
+        &self,
+        limit: u64,
+        encrypt: Option<(&CStr, &CStr)>,
+        decrypt: bool,
+        object_streams: bool,
+    ) -> Result<Vec<u8>, MemoryError> {
         // SAFETY: the handle is live and holds a document.
         self.result(unsafe { qpdf_init_write_memory(self.0) })?;
         // SAFETY: the handle is live and set up for writing; both passwords
         // are NUL-terminated and outlive the write.
         unsafe {
+            if object_streams {
+                qpdf_set_object_stream_mode(self.0, OBJECT_STREAMS_GENERATE);
+            }
             if decrypt {
                 qpdf_set_preserve_encryption(self.0, 0);
             }
@@ -357,6 +448,323 @@ impl Document {
             }
             Ok(std::slice::from_raw_parts(buffer, length).to_vec())
         }
+    }
+}
+
+/// How deep Form XObjects may nest before Compress stops looking inside.
+const MAX_FORM_DEPTH: u32 = 8;
+/// A page with no usable `/MediaBox` is taken to be A4's long side, in
+/// points.
+const DEFAULT_PAGE_SIDE: f64 = 842.0;
+
+/// An image Compress may change: its handle and the longest side, in pixels,
+/// any page it appears on allows it.
+struct Found {
+    image: u32,
+    max_side: u32,
+}
+
+impl Document {
+    /// `oh` is a name equal to `name` (with its slash).
+    fn is_name(&self, oh: u32, name: &CStr) -> bool {
+        // SAFETY: the handle is live; `name` is NUL-terminated.
+        unsafe { qpdf_oh_is_name_and_equals(self.0, oh, name.as_ptr()) != 0 }
+    }
+
+    fn key(&self, oh: u32, key: &CStr) -> u32 {
+        // SAFETY: the handle is live and `key` NUL-terminated; a missing key
+        // or a non-dictionary gives a null object.
+        unsafe { qpdf_oh_get_key(self.0, oh, key.as_ptr()) }
+    }
+
+    fn has_key(&self, oh: u32, key: &CStr) -> bool {
+        // SAFETY: as in `key`.
+        unsafe { qpdf_oh_has_key(self.0, oh, key.as_ptr()) != 0 }
+    }
+
+    /// `oh`'s value if it is an integer that fits in `u32`.
+    fn uint(&self, oh: u32) -> Option<u32> {
+        // SAFETY: the handle is live; the value is read only if it is an
+        // integer.
+        unsafe {
+            (qpdf_oh_is_integer(self.0, oh) != 0)
+                .then(|| qpdf_oh_get_int_value_as_int(self.0, oh))
+                .and_then(|value| u32::try_from(value).ok())
+        }
+    }
+
+    /// `oh`'s items, if it is an array.
+    fn items(&self, oh: u32) -> Vec<u32> {
+        // SAFETY: the handle is live; items are read by index within the
+        // count qpdf reports.
+        unsafe {
+            if qpdf_oh_is_array(self.0, oh) == 0 {
+                return Vec::new();
+            }
+            let count = qpdf_oh_get_array_n_items(self.0, oh);
+            (0..count)
+                .map(|n| qpdf_oh_get_array_item(self.0, oh, n))
+                .collect()
+        }
+    }
+
+    /// `dict`'s keys and values. qpdf iterates one dictionary at a time, so
+    /// they are all collected before any is looked into.
+    fn entries(&self, dict: u32) -> Vec<u32> {
+        let mut keys = Vec::new();
+        // SAFETY: the handle is live; each key qpdf returns is copied
+        // before the next call invalidates it.
+        unsafe {
+            if qpdf_oh_is_dictionary(self.0, dict) == 0 {
+                return Vec::new();
+            }
+            qpdf_oh_begin_dict_key_iter(self.0, dict);
+            while qpdf_oh_dict_more_keys(self.0) != 0 {
+                let key = qpdf_oh_dict_next_key(self.0);
+                if !key.is_null() {
+                    keys.push(CStr::from_ptr(key).to_owned());
+                }
+            }
+        }
+        keys.iter().map(|key| self.key(dict, key)).collect()
+    }
+
+    /// The longer side of `page` in points, from its `/MediaBox`.
+    fn page_side(&self, page: u32) -> f64 {
+        let numbers: Vec<f64> = self
+            .items(self.key(page, c"/MediaBox"))
+            .into_iter()
+            // SAFETY: the handle is live; the value is read only if it is a
+            // number.
+            .filter_map(|item| unsafe {
+                (qpdf_oh_is_number(self.0, item) != 0)
+                    .then(|| qpdf_oh_get_numeric_value(self.0, item))
+            })
+            .collect();
+        match numbers.as_slice() {
+            [x1, y1, x2, y2] => {
+                let side = (x2 - x1).abs().max((y2 - y1).abs());
+                if side.is_finite() && side >= 1.0 {
+                    side
+                } else {
+                    DEFAULT_PAGE_SIDE
+                }
+            }
+            _ => DEFAULT_PAGE_SIDE,
+        }
+    }
+
+    /// Records every image XObject in `resources`, looking inside Form
+    /// XObjects, with `max_side` the most pixels the page allows it.
+    fn collect(
+        &self,
+        resources: u32,
+        max_side: u32,
+        depth: u32,
+        found: &mut HashMap<c_int, Found>,
+        forms: &mut HashMap<c_int, u32>,
+        masks: &mut HashSet<c_int>,
+    ) {
+        for object in self.entries(self.key(resources, c"/XObject")) {
+            // SAFETY: the handle is live.
+            if unsafe { qpdf_oh_is_stream(self.0, object) } == 0 {
+                continue;
+            }
+            // SAFETY: as above; `object` is a stream.
+            let (dict, id) = unsafe {
+                (
+                    qpdf_oh_get_dict(self.0, object),
+                    qpdf_oh_get_object_id(self.0, object),
+                )
+            };
+            let subtype = self.key(dict, c"/Subtype");
+            if self.is_name(subtype, c"/Image") {
+                let entry = found.entry(id).or_insert(Found {
+                    image: object,
+                    max_side,
+                });
+                entry.max_side = entry.max_side.max(max_side);
+                let mask = self.key(dict, c"/SMask");
+                // SAFETY: the handle is live.
+                if unsafe { qpdf_oh_is_stream(self.0, mask) } != 0 {
+                    // SAFETY: as above.
+                    masks.insert(unsafe { qpdf_oh_get_object_id(self.0, mask) });
+                }
+            } else if self.is_name(subtype, c"/Form") && depth < MAX_FORM_DEPTH {
+                // A form already searched for as large a page is skipped:
+                // shared forms are searched once, and loops end.
+                if forms.get(&id).is_some_and(|&seen| seen >= max_side) {
+                    continue;
+                }
+                forms.insert(id, max_side);
+                let inner = self.key(dict, c"/Resources");
+                self.collect(inner, max_side, depth + 1, found, forms, masks);
+            }
+        }
+    }
+
+    /// The stream data of `stream` at `level`, and whether every filter was
+    /// removed; `None` if qpdf could not read it.
+    fn stream_data(&self, stream: u32, level: c_int) -> Option<(Buffer, bool)> {
+        let mut filtered: c_int = 0;
+        let mut buffer = Buffer {
+            data: std::ptr::null_mut(),
+            len: 0,
+        };
+        // SAFETY: the handle is live and `stream` is a stream; qpdf writes a
+        // malloc'd pointer and its length, owned by `buffer` from here.
+        let code = unsafe {
+            qpdf_oh_get_stream_data(
+                self.0,
+                stream,
+                level,
+                &mut filtered,
+                &mut buffer.data,
+                &mut buffer.len,
+            )
+        };
+        self.result(code).ok()?;
+        Some((buffer, filtered != 0))
+    }
+
+    /// 1 or 3 for a grey or RGB colour space, else `None`.
+    fn components(&self, space: u32) -> Option<u8> {
+        if self.is_name(space, c"/DeviceGray") {
+            return Some(1);
+        }
+        if self.is_name(space, c"/DeviceRGB") {
+            return Some(3);
+        }
+        match self.items(space).as_slice() {
+            [family, _] if self.is_name(*family, c"/CalGray") => Some(1),
+            [family, _] if self.is_name(*family, c"/CalRGB") => Some(3),
+            [family, profile] if self.is_name(*family, c"/ICCBased") => {
+                // SAFETY: the handle is live; a non-stream gives a null
+                // dictionary, whose /N is not an integer.
+                let dict = unsafe { qpdf_oh_get_dict(self.0, *profile) };
+                match self.uint(self.key(dict, c"/N")) {
+                    Some(1) => Some(1),
+                    Some(3) => Some(3),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// Whether `filter` is only `name`, alone or as a one-item array.
+    fn only_filter(&self, filter: u32, name: &CStr) -> bool {
+        self.is_name(filter, name)
+            || matches!(self.items(filter).as_slice(), [only] if self.is_name(*only, name))
+    }
+
+    /// Replaces `image` with a smaller JPEG if one can be made: see
+    /// [`images::recompress`]. Images whose look a JPEG could change in
+    /// meaning are left alone: masks, colour-keyed or decoded images, and
+    /// anything not 8-bit grey or RGB.
+    fn compress_image(&self, image: u32, max_side: u32, quality: u8) {
+        // SAFETY: the handle is live and `image` is a stream.
+        let dict = unsafe { qpdf_oh_get_dict(self.0, image) };
+        // SAFETY: the handle is live; read only if it is a boolean.
+        let stencil = unsafe {
+            let flag = qpdf_oh_get_key(self.0, dict, c"/ImageMask".as_ptr());
+            qpdf_oh_is_bool(self.0, flag) != 0 && qpdf_oh_get_bool_value(self.0, flag) != 0
+        };
+        let keyed = !self.items(self.key(dict, c"/Mask")).is_empty();
+        if stencil || keyed || self.has_key(dict, c"/Decode") {
+            return;
+        }
+        let (Some(width), Some(height), Some(8), Some(components)) = (
+            self.uint(self.key(dict, c"/Width")),
+            self.uint(self.key(dict, c"/Height")),
+            self.uint(self.key(dict, c"/BitsPerComponent")),
+            self.components(self.key(dict, c"/ColorSpace")),
+        ) else {
+            return;
+        };
+        let filter = self.key(dict, c"/Filter");
+        let Some((stored, _)) = self.stream_data(image, DECODE_NONE) else {
+            return;
+        };
+        let decoded;
+        let data = if self.only_filter(filter, c"/DCTDecode") {
+            Data::Jpeg(stored.bytes())
+        } else {
+            // Flate, LZW or none: qpdf undoes them (and any predictor), within
+            // its memory limits.
+            match self.stream_data(image, DECODE_GENERALIZED) {
+                Some((buffer, true)) => {
+                    decoded = buffer;
+                    Data::Samples(decoded.bytes())
+                }
+                _ => return,
+            }
+        };
+        let source = Source {
+            width,
+            height,
+            components,
+            data,
+            stored_len: stored.len,
+        };
+        let Some(new) = images::recompress(&source, max_side, quality) else {
+            return;
+        };
+        let (new_width, new_height) = (i64::from(new.width), i64::from(new.height));
+        // SAFETY: the handle is live and `image` a stream; qpdf copies the
+        // data, and the names and keys are NUL-terminated.
+        unsafe {
+            let dct = qpdf_oh_new_name(self.0, c"/DCTDecode".as_ptr());
+            let null = qpdf_oh_new_null(self.0);
+            qpdf_oh_replace_stream_data(
+                self.0,
+                image,
+                new.jpeg.as_ptr(),
+                new.jpeg.len(),
+                dct,
+                null,
+            );
+            let dict = qpdf_oh_get_dict(self.0, image);
+            qpdf_oh_remove_key(self.0, dict, c"/DecodeParms".as_ptr());
+            for (key, value) in [
+                (c"/Width", new_width),
+                (c"/Height", new_height),
+                (c"/BitsPerComponent", 8),
+            ] {
+                let value = qpdf_oh_new_integer(self.0, value);
+                qpdf_oh_replace_key(self.0, dict, key.as_ptr(), value);
+            }
+        }
+    }
+
+    /// Recompresses every image on the document's `pages` pages that can be
+    /// made smaller ([`Document::compress_image`]). Soft masks are left
+    /// alone: JPEG noise in a mask shows as fringes around the image.
+    fn compress_images(&self, pages: u32, settings: Settings) -> Result<(), MemoryError> {
+        let mut found = HashMap::new();
+        let mut forms = HashMap::new();
+        let mut masks = HashSet::new();
+        for index in 0..pages {
+            let page = self.page(index)?;
+            let inches = self.page_side(page) / 72.0;
+            // At least one pixel; at most u32::MAX, as the cast saturates.
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let max_side = (inches * f64::from(settings.pixels_per_inch))
+                .ceil()
+                .max(1.0) as u32;
+            let resources = self.key(page, c"/Resources");
+            self.collect(resources, max_side, 0, &mut found, &mut forms, &mut masks);
+        }
+        let mut images: Vec<(c_int, Found)> = found
+            .into_iter()
+            .filter(|(id, _)| !masks.contains(id))
+            .collect();
+        // In file order, so the result does not depend on hashing.
+        images.sort_by_key(|(id, _)| *id);
+        for (_, image) in images {
+            self.compress_image(image.image, image.max_side, settings.quality);
+        }
+        Ok(())
     }
 }
 
@@ -443,6 +851,16 @@ pub(crate) fn transform_memory(
             source.warned(),
         ),
         MemoryOp::Decrypt => (source.write(limit, None, true)?, pages, source.warned()),
+        MemoryOp::Compress(settings) => {
+            // SAFETY: the handle is live and holds a document.
+            source.result(unsafe { qpdf_push_inherited_attributes_to_page(source.0) })?;
+            source.compress_images(pages, *settings)?;
+            (
+                source.write_with(limit, None, false, true)?,
+                pages,
+                source.warned(),
+            )
+        }
     };
     drop(source);
 

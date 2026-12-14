@@ -23,6 +23,15 @@ final pdfToolsBackendProvider = Provider<PdfToolsBackend>(
 /// The single-file PDF tools. Each is one qpdf transform in the isolated
 /// service.
 enum PdfTool {
+  compress(
+    icon: Icons.compress,
+    title: 'Compress',
+    subtitle: 'Make PDFs smaller',
+    action: 'Compress',
+    busy: 'Compressing…',
+    done: 'PDF compressed',
+    suffix: 'compressed',
+  ),
   rotate(
     icon: Icons.rotate_right,
     title: 'Rotate pages',
@@ -111,6 +120,7 @@ String resultFileName(String? picked, PdfTool tool) {
 
 /// Shown when the tool did not finish.
 String toolFailedTitle(PdfTool tool) => switch (tool) {
+      PdfTool.compress => "Couldn't compress this PDF",
       PdfTool.rotate => "Couldn't rotate this PDF",
       PdfTool.extract => "Couldn't extract these pages",
       PdfTool.protect => "Couldn't add a password",
@@ -137,6 +147,22 @@ String toolFailureReason(PdfTool tool, BridgeErrorKind kind) =>
         "There isn't enough space on this device for the result.",
       _ => 'Something went wrong. Your file was not changed.',
     };
+
+/// What Compress did, from the picked file's size to the result's: "Was 4.2
+/// MB, now 1.1 MB: 74% smaller.", or null if the result is not smaller.
+String? compressedSummary(int before, int after) {
+  if (before <= 0 || after >= before) return null;
+  final saved = ((before - after) * 100 / before).floor();
+  final share = saved < 1 ? 'less than 1%' : '$saved%';
+  return 'Was ${formatSize(before)}, now ${formatSize(after)}: $share '
+      'smaller.';
+}
+
+/// Shown when Compress could not make the file smaller.
+const notSmallerTitle = 'Already compact';
+const notSmallerMessage =
+    "PaperWarden couldn't make this PDF smaller: its images are already "
+    'compressed, or it has none it can shrink. Keep your original.';
 
 /// Shown when page 1 could not be drawn, so the page count is unknown.
 const previewFailedMessage =
@@ -201,6 +227,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
   final _password = TextEditingController();
   final _confirm = TextEditingController();
   var _hidden = true;
+  var _level = PdfCompressLevel.balanced;
 
   /// Read once: `dispose` still needs them, and `ref` is gone by then.
   late final PdfToolsBackend _backend;
@@ -269,6 +296,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
           _password.clear();
           _confirm.clear();
           _allPages = true;
+          _level = PdfCompressLevel.balanced;
         });
         if (_tool.needsPages) _loadPreview(result);
       case PickCancelled():
@@ -326,6 +354,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
   bool get _ready {
     if (_file == null) return false;
     return switch (_tool) {
+      PdfTool.compress => true,
       PdfTool.rotate => _pageCount != null && (_allPages || _range != null),
       PdfTool.extract => _range != null,
       PdfTool.protect =>
@@ -340,6 +369,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
     final some = _tool == PdfTool.extract || !_allPages;
     return PdfTransform(
       kind: switch (_tool) {
+        PdfTool.compress => PdfTransformKind.compress,
         PdfTool.rotate => PdfTransformKind.rotate,
         PdfTool.extract => PdfTransformKind.extract,
         PdfTool.protect => PdfTransformKind.encrypt,
@@ -353,6 +383,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
       // The same password opens and owns the file: whoever can open it may
       // also print and change it.
       ownerPassword: _tool == PdfTool.protect ? _password.text : '',
+      compressLevel: _level,
     );
   }
 
@@ -502,6 +533,10 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
   }
 
   String get _intro => switch (_tool) {
+        PdfTool.compress =>
+          'Choose a PDF. Photos and scans in it are made smaller; text and '
+              'drawings stay exactly as they are. You get a new copy; the '
+              'original is not changed.',
         PdfTool.rotate =>
           'Choose a PDF, how far to turn it, and which pages. You get a new '
               'copy; the original is not changed.',
@@ -602,6 +637,31 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
       ];
     }
     switch (_tool) {
+      case PdfTool.compress:
+        return [
+          Text('Size', style: text.titleSmall),
+          RadioGroup<PdfCompressLevel>(
+            groupValue: _level,
+            onChanged: (value) =>
+                setState(() => _level = value ?? PdfCompressLevel.balanced),
+            child: const Column(
+              children: [
+                RadioListTile<PdfCompressLevel>(
+                  value: PdfCompressLevel.balanced,
+                  title: Text('Balanced'),
+                  subtitle: Text('Sharp on screen and in print'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+                RadioListTile<PdfCompressLevel>(
+                  value: PdfCompressLevel.smallest,
+                  title: Text('Smallest'),
+                  subtitle: Text('For sending; photos lose some detail'),
+                  contentPadding: EdgeInsets.zero,
+                ),
+              ],
+            ),
+          ),
+        ];
       case PdfTool.rotate:
         return [
           Text('Turn', style: text.titleSmall),
@@ -754,6 +814,22 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     final protected = _tool == PdfTool.protect;
+    final before = _file?.size ?? 0;
+    final summary = _tool == PdfTool.compress
+        ? compressedSummary(before, result.bytes)
+        : null;
+    // A copy no smaller than the original isn't worth saving.
+    if (_tool == PdfTool.compress && summary == null) {
+      return ToolStatus(
+        icon: Icons.info_outline,
+        title: notSmallerTitle,
+        body: notSmallerMessage,
+        action: OutlinedButton(
+          onPressed: _again,
+          child: const Text('Back'),
+        ),
+      );
+    }
     return ListView(
       padding: const EdgeInsets.all(Space.lg),
       children: [
@@ -769,8 +845,8 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
         ),
         const SizedBox(height: Space.xs),
         Text(
-          '${formatSize(result.bytes)}. Save it to keep it: it is deleted '
-          'when you leave this screen.',
+          '${summary ?? '${formatSize(result.bytes)}.'} Save it to keep it: it is '
+          'deleted when you leave this screen.',
           textAlign: TextAlign.center,
           style: text.bodyMedium?.copyWith(color: palette.textSecondary),
         ),

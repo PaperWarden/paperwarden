@@ -81,9 +81,16 @@ must not be added until their redistribution obligations are reviewed here.
   section 4), the sphlib MIT notice from `NOTICE.md`, the zlib license, and
   the IJG statement ("This software is based in part on the work of the
   Independent JPEG Group") in the app's open-source notices.
-- **Rust binding:** none from crates.io. PaperWarden declares the handful of
-  C functions it calls (`core/crates/qpdf/src/ffi.rs`); the crate's only
-  dependency beyond the workspace is `cc` (build-only, already inventoried).
+- **Rust binding:** none from crates.io. PaperWarden declares the C
+  functions it calls (`core/crates/qpdf/src/ffi.rs`). Beyond `cc`
+  (build-only), the crate depends on `zune-jpeg` (also used by OCR) and
+  `jpeg-encoder` 0.7.1 for Compress (#118), both safe Rust and both
+  recorded in `third_party/dependencies.json`. Compress decodes and
+  re-encodes images only in the isolated service.
+- **`jpeg-encoder` (#118):** "(MIT OR Apache-2.0) AND IJG"; PaperWarden
+  elects MIT. Its IJG term is the same one IJG libjpeg carries above and is
+  met by the same notice. `deny.toml` and `scripts/check_licenses.py` allow
+  IJG for this crate only.
 
 ## Tesseract OCR (PW-015; in the app's isolated service from #116)
 

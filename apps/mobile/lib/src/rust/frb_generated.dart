@@ -1699,11 +1699,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfCompressLevel dco_decode_pdf_compress_level(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PdfCompressLevel.values[raw as int];
+  }
+
+  @protected
   PdfTransform dco_decode_pdf_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 6)
-      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
     return PdfTransform(
       kind: dco_decode_pdf_transform_kind(arr[0]),
       quarterTurns: dco_decode_u_8(arr[1]),
@@ -1711,6 +1717,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       lastPage: dco_decode_opt_box_autoadd_u_32(arr[3]),
       password: dco_decode_String(arr[4]),
       ownerPassword: dco_decode_String(arr[5]),
+      compressLevel: dco_decode_pdf_compress_level(arr[6]),
     );
   }
 
@@ -2242,6 +2249,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfCompressLevel sse_decode_pdf_compress_level(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final inner = sse_decode_i_32(deserializer);
+    return PdfCompressLevel.values[inner];
+  }
+
+  @protected
   PdfTransform sse_decode_pdf_transform(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final var_kind = sse_decode_pdf_transform_kind(deserializer);
@@ -2250,13 +2264,15 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     final var_lastPage = sse_decode_opt_box_autoadd_u_32(deserializer);
     final var_password = sse_decode_String(deserializer);
     final var_ownerPassword = sse_decode_String(deserializer);
+    final var_compressLevel = sse_decode_pdf_compress_level(deserializer);
     return PdfTransform(
         kind: var_kind,
         quarterTurns: var_quarterTurns,
         firstPage: var_firstPage,
         lastPage: var_lastPage,
         password: var_password,
-        ownerPassword: var_ownerPassword);
+        ownerPassword: var_ownerPassword,
+        compressLevel: var_compressLevel);
   }
 
   @protected
@@ -2805,6 +2821,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_pdf_compress_level(
+      PdfCompressLevel self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_pdf_transform(PdfTransform self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_pdf_transform_kind(self.kind, serializer);
@@ -2813,6 +2836,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_opt_box_autoadd_u_32(self.lastPage, serializer);
     sse_encode_String(self.password, serializer);
     sse_encode_String(self.ownerPassword, serializer);
+    sse_encode_pdf_compress_level(self.compressLevel, serializer);
   }
 
   @protected
