@@ -4,6 +4,21 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Compress (Tools, #118): make a PDF smaller, at Balanced (150 ppi,
+  sharp on screen and in print) or Smallest (100 ppi, for sending).
+  - Photos and scans larger than their page needs are scaled down and
+    re-encoded as JPEG, only where that saves at least a tenth. Text,
+    vector graphics, masks, CMYK and other images are left exactly as they
+    are, and objects are packed into object streams.
+  - It runs as a qpdf transform in the isolated service: qpdf reads the
+    image data and PaperWarden decodes, scales and encodes it in safe Rust
+    (`zune-jpeg`, `jpeg-encoder`). The result is pre-checked and its page
+    count verified like every transform.
+  - The result shows the size before and after; a copy that is not smaller
+    is not offered for saving.
+  - `jpeg-encoder` is inventoried. Its licence includes the IJG term the
+    bundled libjpeg already carries, allowed for that crate only in
+    `deny.toml` and `check_licenses.py`.
 - Added Scan (Tools and the Home quick action, #117): take a photo of each
   page, or choose photos, and PaperWarden makes one PDF of them.
   - Each photo is decoded, its page found, flattened, straightened, evened

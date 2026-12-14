@@ -62,6 +62,7 @@ class _FakeBackend implements PdfToolsBackend {
   BridgeErrorKind? failWith;
   final saved = <String>[];
   final discarded = <ResultPdf>[];
+  var resultBytes = 2048;
 
   @override
   Future<ResultPdf> transform(
@@ -72,7 +73,7 @@ class _FakeBackend implements PdfToolsBackend {
     transforms.add(transform);
     final kind = failWith;
     if (kind != null) throw BridgeError(kind: kind, message: 'test');
-    return const ResultPdf(path: '/private/results/r.pdf', bytes: 2048);
+    return ResultPdf(path: '/private/results/r.pdf', bytes: resultBytes);
   }
 
   @override
@@ -284,5 +285,54 @@ void main() {
     await tester.pumpAndSettle();
     expect(backend.discarded, hasLength(1));
     expect(copy.closed, 1);
+  });
+
+  test('the compressed summary says how much smaller', () {
+    expect(compressedSummary(4 << 20, 1 << 20),
+        'Was 4.0 MB, now 1.0 MB: 75% smaller.');
+    expect(compressedSummary(100000, 99990),
+        'Was 98 KB, now 98 KB: less than 1% smaller.');
+    expect(compressedSummary(4096, 4096), isNull);
+    expect(compressedSummary(4096, 5000), isNull);
+    expect(compressedSummary(0, 0), isNull);
+  });
+
+  testWidgets('compressing sends the chosen size and shows the saving',
+      (tester) async {
+    await show(tester, PdfTool.compress);
+    expect(find.text('Balanced'), findsOneWidget);
+    expect(enabled(tester, PdfTool.compress), isTrue);
+
+    await tester.tap(find.text('Smallest'));
+    await tester.pumpAndSettle();
+    await tester.tap(action(PdfTool.compress));
+    await tester.pumpAndSettle();
+    final sent = backend.transforms.single;
+    expect(sent.kind, PdfTransformKind.compress);
+    expect(sent.compressLevel, PdfCompressLevel.smallest);
+
+    expect(find.text(PdfTool.compress.done), findsOneWidget);
+    expect(find.textContaining('Was 4 KB, now 2 KB: 50% smaller.'),
+        findsOneWidget);
+    await tester.tap(find.text('Save to device'));
+    await tester.pumpAndSettle();
+    expect(backend.saved, ['Report (compressed).pdf']);
+  });
+
+  testWidgets('a copy no smaller than the original is not offered',
+      (tester) async {
+    backend.resultBytes = 4096;
+    await show(tester, PdfTool.compress);
+    await tester.tap(action(PdfTool.compress));
+    await tester.pumpAndSettle();
+    expect(backend.transforms.single.compressLevel, PdfCompressLevel.balanced);
+
+    expect(find.text(notSmallerTitle), findsOneWidget);
+    expect(find.text('Save to device'), findsNothing);
+    expect(find.text('View'), findsNothing);
+    await tester.tap(find.text('Back'));
+    await tester.pumpAndSettle();
+    expect(backend.discarded, hasLength(1));
+    expect(action(PdfTool.compress), findsOneWidget);
   });
 }

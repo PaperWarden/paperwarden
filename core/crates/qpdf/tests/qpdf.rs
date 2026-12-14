@@ -21,7 +21,7 @@ use paperwarden_pdf_scan::{scan, ScanError, ScanLimits};
 use paperwarden_qpdf::service::{transform_job, transform_job_many, JobBounds, ServiceStatus};
 use paperwarden_qpdf::{
     available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes,
-    PageRange, QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
+    CompressLevel, PageRange, QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
 };
 use std::fs;
 use std::io::Write;
@@ -726,4 +726,268 @@ mod serde_like {
             .collect();
         Manifest(fixtures)
     }
+}
+
+/// A photo-like image: smooth gradients with fine texture, which Flate
+/// stores poorly and JPEG well.
+fn photo(width: u32, height: u32, components: u32) -> Vec<u8> {
+    let mut out = Vec::with_capacity((width * height * components) as usize);
+    for y in 0..height {
+        for x in 0..width {
+            let grain = ((x.wrapping_mul(7919) ^ y.wrapping_mul(104_729)) % 23) as u8;
+            for c in 0..components {
+                let base = (x * 200 / width + y * 55 / height + c * 40) as u8;
+                out.push(base.wrapping_add(grain));
+            }
+        }
+    }
+    out
+}
+
+/// A one-page US Letter PDF holding every kind of image Compress has to
+/// tell apart, each drawn on the page:
+/// - Im1: a 2400 x 1600 RGB photo, Flate, with a Flate soft mask (a
+///   smooth fade, obj 7);
+/// - Im2: a 1800 x 1800 grey JPEG at quality 95;
+/// - Fm1: a form holding Im3, a 1000 x 1000 RGB photo stored raw;
+/// - Im4: a 500 x 500 CMYK image, Flate;
+/// - Im5: a 2000 x 2000 stencil mask, 1 bit, Flate.
+fn image_pdf() -> Vec<u8> {
+    use miniz_oxide::deflate::compress_to_vec_zlib;
+    let flate = |data: &[u8]| compress_to_vec_zlib(data, 6);
+    let mut grey_jpeg = Vec::new();
+    jpeg_encoder::Encoder::new(&mut grey_jpeg, 95)
+        .encode(
+            &photo(1800, 1800, 1),
+            1800,
+            1800,
+            jpeg_encoder::ColorType::Luma,
+        )
+        .unwrap();
+    let stencil: Vec<u8> = (0..2000 * 250)
+        .map(|i| if i % 3 == 0 { 0xF0 } else { 0x0F })
+        .collect();
+    let content = b"q 300 0 0 200 50 550 cm /Im1 Do Q q 200 0 0 200 350 550 cm /Im2 Do Q \
+q 150 0 0 150 50 350 cm /Fm1 Do Q q 100 0 0 100 250 350 cm /Im4 Do Q \
+q 100 0 0 100 400 350 cm /Im5 Do Q";
+    let stream = |dict: String, data: Vec<u8>| -> Vec<u8> {
+        let mut out = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
+        out.extend_from_slice(&data);
+        out.extend_from_slice(b"\nendstream");
+        out
+    };
+    let objects: Vec<Vec<u8>> = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 10 0 R \
+/Resources << /XObject << /Im1 4 0 R /Im2 5 0 R /Fm1 6 0 R /Im4 8 0 R /Im5 9 0 R >> >> >>"
+            .to_vec(),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 2400 /Height 1600 /ColorSpace /DeviceRGB \
+/BitsPerComponent 8 /Filter /FlateDecode /SMask 7 0 R"
+                .into(),
+            flate(&photo(2400, 1600, 3)),
+        ),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 1800 /Height 1800 /ColorSpace /DeviceGray \
+/BitsPerComponent 8 /Filter /DCTDecode"
+                .into(),
+            grey_jpeg,
+        ),
+        stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 1 1] /Resources << /XObject << /Im3 11 0 R >> >>"
+                .into(),
+            b"q 1 0 0 1 0 0 cm /Im3 Do Q".to_vec(),
+        ),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 2400 /Height 1600 /ColorSpace /DeviceGray \
+/BitsPerComponent 8 /Filter /FlateDecode"
+                .into(),
+            // A smooth fade, as soft masks are.
+            flate(&(0..2400 * 1600).map(|i| ((i % 2400) * 255 / 2400) as u8).collect::<Vec<_>>()),
+        ),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 500 /Height 500 /ColorSpace /DeviceCMYK \
+/BitsPerComponent 8 /Filter /FlateDecode"
+                .into(),
+            flate(&photo(500, 500, 4)),
+        ),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 2000 /Height 2000 /ImageMask true \
+/BitsPerComponent 1 /Filter /FlateDecode"
+                .into(),
+            flate(&stencil),
+        ),
+        stream(String::new(), content.to_vec()),
+        stream(
+            "/Type /XObject /Subtype /Image /Width 1000 /Height 1000 /ColorSpace /DeviceRGB \
+/BitsPerComponent 8"
+                .into(),
+            photo(1000, 1000, 3),
+        ),
+    ];
+    let mut pdf = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, object) in objects.iter().enumerate() {
+        offsets.push(pdf.len());
+        pdf.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
+        pdf.extend_from_slice(object);
+        pdf.extend_from_slice(b"\nendobj\n");
+    }
+    let xref = pdf.len();
+    pdf.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        pdf.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    pdf.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    pdf
+}
+
+/// What an image dictionary in `pdf` says: its width, height and filter,
+/// by its own object number. Image dictionaries are never inside object
+/// streams (streams cannot be), so they can be read as text.
+fn image_dicts(pdf: &[u8]) -> Vec<(u32, u32, u32, String)> {
+    let text = String::from_utf8_lossy(pdf);
+    let number = |dict: &str, key: &str| -> Option<u32> {
+        let rest = dict.split(key).nth(1)?;
+        rest.trim_start()
+            .split(|c: char| !c.is_ascii_digit())
+            .next()?
+            .parse()
+            .ok()
+    };
+    let mut out = Vec::new();
+    for chunk in text.split("endobj") {
+        let Some(header) = chunk.find(" obj") else {
+            continue;
+        };
+        let dict = chunk[header..].split("stream").next().unwrap_or("");
+        if !dict.contains("/Subtype /Image") {
+            continue;
+        }
+        let id = chunk[..header]
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .parse()
+            .unwrap();
+        let filter = dict
+            .split("/Filter")
+            .nth(1)
+            .and_then(|rest| rest.split_whitespace().next())
+            .unwrap_or("none")
+            .to_owned();
+        out.push((
+            id,
+            number(dict, "/Width").unwrap(),
+            number(dict, "/Height").unwrap(),
+            filter,
+        ));
+    }
+    out.sort();
+    out
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn compressing_shrinks_photos_and_leaves_everything_else() {
+    require_qpdf();
+    let input = image_pdf();
+    let before = image_dicts(&input);
+    assert_eq!(before.len(), 6, "{before:?}");
+    let balanced = Transform::Compress {
+        level: CompressLevel::Balanced,
+    };
+    let out = transform_bytes(&input, &balanced, u64::MAX).unwrap();
+    assert_eq!(out.pages, 1);
+    let after = image_dicts(&out.bytes);
+    println!(
+        "{{\"in_kb\":{},\"out_kb\":{},\"images\":{after:?}}}",
+        input.len() >> 10,
+        out.bytes.len() >> 10
+    );
+    // Letter is 11 inches long: at 150 pixels per inch, 1650 pixels at most.
+    let by_size = |w: u32, h: u32| after.iter().find(|i| (i.1, i.2) == (w, h)).cloned();
+    let photo = by_size(1650, 1100).expect("the RGB photo, shrunk");
+    assert_eq!(photo.3, "/DCTDecode");
+    let grey = by_size(1650, 1650).expect("the grey JPEG, shrunk");
+    assert_eq!(grey.3, "/DCTDecode");
+    let inner = by_size(1000, 1000).expect("the photo inside the form, kept at its size");
+    assert_eq!(inner.3, "/DCTDecode");
+    // The soft mask, the CMYK image and the stencil mask are untouched.
+    assert!(after
+        .iter()
+        .any(|i| (i.1, i.2, i.3.as_str()) == (2400, 1600, "/FlateDecode")));
+    assert!(after
+        .iter()
+        .any(|i| (i.1, i.2, i.3.as_str()) == (500, 500, "/FlateDecode")));
+    assert!(after
+        .iter()
+        .any(|i| (i.1, i.2, i.3.as_str()) == (2000, 2000, "/FlateDecode")));
+    assert_eq!(after.len(), 6);
+    assert!(
+        out.bytes.len() < input.len() / 3,
+        "{} of {}",
+        out.bytes.len(),
+        input.len()
+    );
+
+    // The result passes PaperWarden's own pre-check, like any input.
+    scan(&out.bytes, &ScanLimits::default(), &mut || Ok(())).unwrap();
+
+    // Smallest goes further, to 100 pixels per inch: 1100 pixels.
+    let smallest = Transform::Compress {
+        level: CompressLevel::Smallest,
+    };
+    let small = transform_bytes(&input, &smallest, u64::MAX).unwrap();
+    assert!(image_dicts(&small.bytes)
+        .iter()
+        .any(|i| (i.1, i.2) == (1100, 733)));
+    assert!(small.bytes.len() < out.bytes.len());
+
+    // Compressing again finds nothing more worth a generation of loss.
+    let again = transform_bytes(&out.bytes, &balanced, u64::MAX).unwrap();
+    assert_eq!(image_dicts(&again.bytes), after);
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn compressing_a_text_pdf_keeps_its_pages_and_runs_as_a_job() {
+    require_qpdf();
+    let dir = scratch("compress");
+    let compress = Transform::Compress {
+        level: CompressLevel::Balanced,
+    };
+    for name in [
+        "valid/pdf/many-pages-200.pdf",
+        "valid/pdf/two-pages-flate.pdf",
+    ] {
+        let input = fs::read(corpus(name)).unwrap();
+        let out = transform_bytes(&input, &compress, u64::MAX).unwrap();
+        assert_eq!(
+            Some(out.pages),
+            page_count(&corpus(name), None).ok(),
+            "{name}"
+        );
+        println!(
+            "{{\"fixture\":{name:?},\"in\":{},\"out\":{}}}",
+            input.len(),
+            out.bytes.len()
+        );
+    }
+    // Through the job runner, with the pre-check before and after.
+    let pdf = dir.join("photos.pdf");
+    fs::write(&pdf, image_pdf()).unwrap();
+    let destination = dir.join("out.pdf");
+    run_job(&pdf, compress, &dir.join("jobs"), &destination).unwrap();
+    assert!(fs::metadata(&destination).unwrap().len() < fs::metadata(&pdf).unwrap().len() / 3);
+    let _ = fs::remove_dir_all(&dir);
 }

@@ -63,6 +63,54 @@ List<int> pdfWith({int pages = 1}) {
   return latin1.encode(out.toString());
 }
 
+/// A one-page PDF holding a [side] x [side] RGB photo stored raw: what a
+/// phone scan saved without compression looks like.
+List<int> pdfWithPhoto({int side = 1200}) {
+  final pixels = Uint8List(side * side * 3);
+  var i = 0;
+  for (var y = 0; y < side; y++) {
+    for (var x = 0; x < side; x++) {
+      final grain = ((x * 7919) ^ (y * 104729)) % 23;
+      for (var c = 0; c < 3; c++) {
+        pixels[i++] =
+            (x * 200 ~/ side + y * 55 ~/ side + c * 40 + grain) & 0xFF;
+      }
+    }
+  }
+  const content = 'q 400 0 0 400 100 200 cm /Im1 Do Q';
+  final out = BytesBuilder();
+  final offsets = <int>[];
+  void object(String body, [List<int>? data]) {
+    offsets.add(out.length);
+    out.add(latin1.encode('${offsets.length} 0 obj\n$body'));
+    if (data != null) {
+      out.add(latin1.encode('\nstream\n'));
+      out.add(data);
+      out.add(latin1.encode('\nendstream'));
+    }
+    out.add(latin1.encode('\nendobj\n'));
+  }
+
+  out.add(latin1.encode('%PDF-1.7\n'));
+  object('<< /Type /Catalog /Pages 2 0 R >>');
+  object('<< /Type /Pages /Kids [3 0 R] /Count 1 >>');
+  object('<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] '
+      '/Resources << /XObject << /Im1 4 0 R >> >> /Contents 5 0 R >>');
+  object(
+      '<< /Type /XObject /Subtype /Image /Width $side /Height $side '
+      '/ColorSpace /DeviceRGB /BitsPerComponent 8 /Length ${pixels.length} >>',
+      pixels);
+  object('<< /Length ${content.length} >>', latin1.encode(content));
+  final xref = out.length;
+  final tail = StringBuffer('xref\n0 6\n0000000000 65535 f \n');
+  for (final offset in offsets) {
+    tail.write('${offset.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  tail.write('trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n$xref\n%%EOF\n');
+  out.add(latin1.encode(tail.toString()));
+  return out.takeBytes();
+}
+
 /// A damaged file qpdf takes long to repair: [count] objects and no
 /// cross-reference table, so qpdf scans the whole file to rebuild one, then
 /// writes every object again. PaperWarden's pre-check would refuse it, so
@@ -83,6 +131,7 @@ PdfTransform transformOf(
   int? lastPage,
   String password = '',
   String ownerPassword = '',
+  PdfCompressLevel compressLevel = PdfCompressLevel.balanced,
 }) =>
     PdfTransform(
       kind: kind,
@@ -91,6 +140,7 @@ PdfTransform transformOf(
       lastPage: lastPage,
       password: password,
       ownerPassword: ownerPassword,
+      compressLevel: compressLevel,
     );
 
 int count(List<int> haystack, String needle) {
@@ -211,6 +261,22 @@ void main() {
     final plain = File(decrypted).readAsBytesSync();
     expect(count(plain, '/Encrypt'), 0);
     expect(count(plain, user), 0);
+    expectNoWorkspace();
+  });
+
+  test('compress shrinks a photo in the service', () async {
+    final photo = '${root.path}/photo.pdf';
+    File(photo).writeAsBytesSync(pdfWithPhoto());
+    final compressed = destination();
+    await run(photo, transformOf(PdfTransformKind.compress), out: compressed);
+    final bytes = File(compressed).readAsBytesSync();
+    expect(count(bytes, '/DCTDecode'), 1);
+    expect(bytes.length, lessThan(File(photo).lengthSync() ~/ 10));
+
+    // Compressing it again finds nothing worth another round of loss.
+    final again = destination();
+    await run(compressed, transformOf(PdfTransformKind.compress), out: again);
+    expect(count(File(again).readAsBytesSync(), '/DCTDecode'), 1);
     expectNoWorkspace();
   });
 

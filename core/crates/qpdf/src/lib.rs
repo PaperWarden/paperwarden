@@ -22,6 +22,11 @@
     reason = "qpdf's C API; every call and its SAFETY argument is in this one module"
 )]
 mod ffi;
+#[cfg_attr(
+    not(paperwarden_qpdf),
+    allow(dead_code, reason = "used only when qpdf is built in")
+)]
+mod images;
 pub mod service;
 
 use paperwarden_core::engine::{
@@ -152,6 +157,32 @@ pub enum Rotation {
     ThreeQuarters,
 }
 
+/// How hard [`Transform::Compress`] works on images (#118).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum CompressLevel {
+    /// Images at most 150 pixels per inch of their page, JPEG quality 75:
+    /// sharp on screen and in print at normal sizes.
+    Balanced,
+    /// Images at most 100 pixels per inch, JPEG quality 55: for sending,
+    /// where size matters more than detail.
+    Smallest,
+}
+
+impl CompressLevel {
+    fn settings(self) -> images::Settings {
+        match self {
+            Self::Balanced => images::Settings {
+                pixels_per_inch: 150,
+                quality: 75,
+            },
+            Self::Smallest => images::Settings {
+                pixels_per_inch: 100,
+                quality: 55,
+            },
+        }
+    }
+}
+
 /// Pages `first` to `last` (1-based, inclusive); `last: None` is the last
 /// page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -222,6 +253,15 @@ pub enum Transform {
     Decrypt {
         /// The user or owner password.
         password: String,
+    },
+    /// Make the document smaller (#118): photos and scans are shrunk to the
+    /// level's resolution for their page and re-encoded as JPEG where that
+    /// is clearly smaller, and objects are packed into object streams. Text,
+    /// vector graphics, masks and anything else are left as they are. Runs
+    /// in memory only ([`transform_bytes`]).
+    Compress {
+        /// How hard.
+        level: CompressLevel,
     },
 }
 
@@ -316,6 +356,13 @@ fn job_json(input: &Path, output: &Path, transform: &Transform) -> Result<String
             json.push_str(",\"password\":");
             json_string(&mut json, no_nul(password)?);
             json.push_str(",\"decrypt\":\"\"");
+        }
+        // Images are recompressed by PaperWarden's own code, which a QPDFJob
+        // cannot run.
+        Transform::Compress { .. } => {
+            return Err(QpdfError::InvalidArgument(
+                "compressing runs in memory only",
+            ))
         }
     }
     json.push('}');
@@ -471,6 +518,7 @@ pub fn transform_bytes(
             MemoryOp::Encrypt
         }
         Transform::Decrypt { .. } => MemoryOp::Decrypt,
+        Transform::Compress { level } => MemoryOp::Compress(level.settings()),
     };
     memory(
         input,
@@ -561,6 +609,7 @@ enum MemoryOp {
     },
     Encrypt,
     Decrypt,
+    Compress(images::Settings),
 }
 
 #[cfg(paperwarden_qpdf)]
@@ -598,6 +647,7 @@ fn memory(
             return Err(QpdfError::InvalidArgument("the owner password is empty"))
         }
         (MemoryOp::Decrypt, _) => Op::Decrypt,
+        (&MemoryOp::Compress(settings), _) => Op::Compress(settings),
     };
     ffi::transform_memory(input, password.map(Secret::get), &op, limit)
         .map(transformed)
@@ -703,6 +753,13 @@ impl Transform {
                     "only a merge of staged inputs can be encoded",
                 ))
             }
+            Self::Compress { level } => {
+                out.push(7);
+                out.push(match level {
+                    CompressLevel::Balanced => 1,
+                    CompressLevel::Smallest => 2,
+                });
+            }
         }
         if out.len() > MAX_SPEC_BYTES {
             out.fill(0);
@@ -743,6 +800,13 @@ impl Transform {
                 password: reader.text()?,
             },
             6 => Self::Merge { others: Vec::new() },
+            7 => Self::Compress {
+                level: match reader.byte()? {
+                    1 => CompressLevel::Balanced,
+                    2 => CompressLevel::Smallest,
+                    _ => return None,
+                },
+            },
             _ => return None,
         };
         reader.0.is_empty().then_some(transform)
@@ -1124,6 +1188,12 @@ mod tests {
                 password: "p".into(),
             },
             Transform::Merge { others: Vec::new() },
+            Transform::Compress {
+                level: CompressLevel::Balanced,
+            },
+            Transform::Compress {
+                level: CompressLevel::Smallest,
+            },
         ];
         for transform in transforms {
             let bytes = transform.encode().unwrap();
@@ -1136,6 +1206,17 @@ mod tests {
             longer.push(0);
             assert_eq!(Transform::decode(&longer), None, "{transform:?}");
         }
+    }
+
+    #[test]
+    fn compressing_runs_in_memory_only() {
+        let compress = Transform::Compress {
+            level: CompressLevel::Balanced,
+        };
+        assert!(matches!(
+            job_json(Path::new("a"), Path::new("b"), &compress),
+            Err(QpdfError::InvalidArgument(_))
+        ));
     }
 
     #[test]
@@ -1157,6 +1238,8 @@ mod tests {
             b"PWT1\x02\x04\x01\x00\x00\x00\x00\x00\x00\x00",
             b"PWT1\x05\xff\xff\xff\xff",
             b"PWT1\x05\x01\x00\x00\x00\xff",
+            b"PWT1\x07\x00",
+            b"PWT1\x07\x03",
         ] {
             assert_eq!(Transform::decode(bad), None, "{bad:?}");
         }

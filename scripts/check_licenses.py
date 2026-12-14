@@ -19,9 +19,18 @@ ALLOWED_LICENSES = {
     "Zlib",
 }
 
+# Licenses allowed for one package only, each with its reason. Keep in step
+# with the exceptions in deny.toml.
+PACKAGE_EXCEPTIONS = {
+    # Compress (#118): a port of libjpeg's encoder. The app already ships
+    # IJG libjpeg inside qpdf and the IJG notice in its open-source notices
+    # (THIRD_PARTY_LICENSES.md), so the term adds no new obligation.
+    ("cargo", "jpeg-encoder"): {"IJG"},
+}
 
 
-def license_allowed(expression: str) -> bool:
+
+def license_allowed(expression: str, extra: frozenset[str] = frozenset()) -> bool:
     """Return whether every term of an inventory license expression is allowed.
 
     Record the license PaperWarden elects: for "MIT OR Apache-2.0" write one
@@ -30,7 +39,7 @@ def license_allowed(expression: str) -> bool:
     so an election is always explicit.
     """
     terms = expression.split(" AND ")
-    return all(term in ALLOWED_LICENSES for term in terms)
+    return all(term in ALLOWED_LICENSES or term in extra for term in terms)
 
 
 def flutter_lock_packages() -> dict[str, str]:
@@ -83,7 +92,8 @@ def main() -> int:
             detail = f" (inventory has {', '.join(others)})" if others else ""
             errors.append(f"missing inventory entry for {ecosystem}:{name} {version}{detail}")
             continue
-        if not license_allowed(entry["license"]):
+        extra = frozenset(PACKAGE_EXCEPTIONS.get((ecosystem, name), set()))
+        if not license_allowed(entry["license"], extra):
             errors.append(f"unapproved license for {ecosystem}:{name} {version}: {entry['license']}")
         if not entry.get("source") or not entry.get("scope"):
             errors.append(f"incomplete inventory entry for {ecosystem}:{name} {version}")
