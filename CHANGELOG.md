@@ -4,6 +4,14 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Organize pages (Tools, #123): choose a PDF, drag its pages into a
+  new order, repeat a page or remove pages, and save the result as a new
+  PDF (up to 1000 pages).
+  - Each row shows a thumbnail, drawn one at a time as it scrolls into view.
+  - A new qpdf transform (`Arrange`) runs in the isolated service. Like
+    Extract it copies only the listed pages into a new document, so nothing
+    of a page that was left out reaches the result. A repeated page is a
+    page of its own that shares the first one's content.
 - Added Privacy (Tools, #122): see what a PDF carries besides its pages,
   then make a clean copy without what you choose.
   - The check is the app's safe-Rust pre-check, which now also reports

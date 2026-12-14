@@ -1734,6 +1734,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint32List dco_decode_list_prim_u_32_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint32List;
+  }
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as List<int>;
@@ -1861,8 +1867,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   PdfTransform dco_decode_pdf_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 8)
-      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return PdfTransform(
       kind: dco_decode_pdf_transform_kind(arr[0]),
       quarterTurns: dco_decode_u_8(arr[1]),
@@ -1872,6 +1878,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       ownerPassword: dco_decode_String(arr[5]),
       compressLevel: dco_decode_pdf_compress_level(arr[6]),
       clean: dco_decode_pdf_clean(arr[7]),
+      order: dco_decode_list_prim_u_32_strict(arr[8]),
     );
   }
 
@@ -2336,6 +2343,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint32List(len_);
+  }
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final len_ = sse_decode_i_32(deserializer);
@@ -2501,6 +2515,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     final var_ownerPassword = sse_decode_String(deserializer);
     final var_compressLevel = sse_decode_pdf_compress_level(deserializer);
     final var_clean = sse_decode_pdf_clean(deserializer);
+    final var_order = sse_decode_list_prim_u_32_strict(deserializer);
     return PdfTransform(
         kind: var_kind,
         quarterTurns: var_quarterTurns,
@@ -2509,7 +2524,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         password: var_password,
         ownerPassword: var_ownerPassword,
         compressLevel: var_compressLevel,
-        clean: var_clean);
+        clean: var_clean,
+        order: var_order);
   }
 
   @protected
@@ -3004,6 +3020,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_u_32_strict(
+      Uint32List self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint32List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_loose(
       List<int> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -3139,6 +3163,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.ownerPassword, serializer);
     sse_encode_pdf_compress_level(self.compressLevel, serializer);
     sse_encode_pdf_clean(self.clean, serializer);
+    sse_encode_list_prim_u_32_strict(self.order, serializer);
   }
 
   @protected

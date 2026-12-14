@@ -385,6 +385,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
       ownerPassword: _tool == PdfTool.protect ? _password.text : '',
       compressLevel: _level,
       clean: noClean,
+      order: noOrder,
     );
   }
 
