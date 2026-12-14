@@ -1,5 +1,7 @@
 //! Checking a document before it is shown (#61): what the user must be told
-//! about it, or why it was refused.
+//! about it, or why it was refused. The privacy check ([`inspect_pdf`],
+//! roadmap phase 7) runs the same pre-check and reports what the document
+//! carries besides its pages.
 //!
 //! Everything crosses the bridge as typed values, never text, so Dart owns
 //! the wording and every screen shows the same warning for the same finding.
@@ -10,7 +12,7 @@ use std::fs::File;
 use std::io::Read;
 
 use paperwarden_core::{Inert, JobLimits, Notice};
-use paperwarden_pdf_scan::{scan, Interrupted, Limit, ScanError, ScanLimits};
+use paperwarden_pdf_scan::{scan, HiddenData, Interrupted, Limit, Report, ScanError, ScanLimits};
 
 use super::probe::{BridgeError, BridgeErrorKind, CancelHandle};
 
@@ -96,6 +98,64 @@ fn refused(reason: RefusalReason) -> DocumentCheck {
     }
 }
 
+/// Data a document carries besides what its pages show.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PdfHiddenData {
+    /// Document properties: title, author, the app that made it, dates.
+    Properties,
+    /// XMP metadata, which can hold more properties and an editing history.
+    XmpMetadata,
+    /// Comments and markups, with their authors' names.
+    Comments,
+    /// Page thumbnails, which can show how a page used to look.
+    Thumbnails,
+    /// Private data left by an editing application.
+    ApplicationData,
+    /// Earlier saved versions of the document.
+    EarlierVersions,
+    /// A digital signature, which cleaning the document invalidates.
+    Signature,
+}
+
+/// One document property, as text fit to show.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PdfProperty {
+    /// Its name, such as `Author`.
+    pub name: String,
+    /// Its value, or `None` if it cannot be shown (not text, too long, or
+    /// encrypted).
+    pub value: Option<String>,
+}
+
+/// What the privacy check found in a document.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PdfInspection {
+    /// Why the document was refused, or `None` if it was inspected.
+    pub refusal: Option<RefusalReason>,
+    /// Active content, as the notices that name it.
+    pub active: Vec<DocumentNotice>,
+    /// Hidden data, each kind once, in a fixed order.
+    pub hidden: Vec<PdfHiddenData>,
+    /// The document's properties, standard ones first.
+    pub properties: Vec<PdfProperty>,
+    /// How many earlier versions the file keeps.
+    pub earlier_versions: u32,
+    /// Whether the file was damaged and needed repair to read.
+    pub damaged: bool,
+}
+
+fn hidden_data(kind: HiddenData) -> PdfHiddenData {
+    match kind {
+        HiddenData::Properties => PdfHiddenData::Properties,
+        HiddenData::XmpMetadata => PdfHiddenData::XmpMetadata,
+        HiddenData::Comments => PdfHiddenData::Comments,
+        HiddenData::Thumbnails => PdfHiddenData::Thumbnails,
+        HiddenData::ApplicationData => PdfHiddenData::ApplicationData,
+        HiddenData::EarlierVersions => PdfHiddenData::EarlierVersions,
+        HiddenData::Signature => PdfHiddenData::Signature,
+    }
+}
+
 fn unreadable(error: &std::io::Error) -> BridgeError {
     BridgeError {
         kind: BridgeErrorKind::Unreadable,
@@ -112,7 +172,60 @@ fn unreadable(error: &std::io::Error) -> BridgeError {
 /// - [`BridgeErrorKind::Unreadable`] if the file cannot be read.
 /// - [`BridgeErrorKind::Cancelled`] if `cancel` is cancelled.
 pub fn check_pdf(path: String, cancel: &CancelHandle) -> Result<DocumentCheck, BridgeError> {
-    let file = File::open(&path).map_err(|error| unreadable(&error))?;
+    Ok(match precheck_file(&path, cancel)? {
+        Ok(report) => DocumentCheck {
+            refusal: None,
+            notices: report.notices().into_iter().map(document_notice).collect(),
+        },
+        Err(reason) => refused(reason),
+    })
+}
+
+/// The privacy check: what the PDF at `path` carries besides its pages,
+/// from PaperWarden's pre-check, which reads the file and writes nothing.
+///
+/// # Errors
+///
+/// As [`check_pdf`].
+pub fn inspect_pdf(path: String, cancel: &CancelHandle) -> Result<PdfInspection, BridgeError> {
+    Ok(match precheck_file(&path, cancel)? {
+        Ok(report) => PdfInspection {
+            refusal: None,
+            active: report
+                .active_content
+                .iter()
+                .map(|kind| document_notice(Notice::NotRun(kind.inert())))
+                .collect(),
+            hidden: report.hidden.iter().copied().map(hidden_data).collect(),
+            properties: report
+                .properties
+                .iter()
+                .map(|property| PdfProperty {
+                    name: property.name.clone(),
+                    value: property.value.clone(),
+                })
+                .collect(),
+            earlier_versions: report.earlier_versions,
+            damaged: report.is_damaged(),
+        },
+        Err(reason) => PdfInspection {
+            refusal: Some(reason),
+            active: Vec::new(),
+            hidden: Vec::new(),
+            properties: Vec::new(),
+            earlier_versions: 0,
+            damaged: false,
+        },
+    })
+}
+
+/// Reads the PDF at `path` within the job's input limit and runs the
+/// pre-check: its report, or why the document is refused.
+fn precheck_file(
+    path: &str,
+    cancel: &CancelHandle,
+) -> Result<Result<Report, RefusalReason>, BridgeError> {
+    let file = File::open(path).map_err(|error| unreadable(&error))?;
     let metadata = file.metadata().map_err(|error| unreadable(&error))?;
     if !metadata.is_file() {
         return Err(BridgeError {
@@ -122,14 +235,14 @@ pub fn check_pdf(path: String, cancel: &CancelHandle) -> Result<DocumentCheck, B
     }
     let limit = JobLimits::default().max_input_bytes();
     if metadata.len() > limit {
-        return Ok(refused(RefusalReason::TooLarge));
+        return Ok(Err(RefusalReason::TooLarge));
     }
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|error| unreadable(&error))?;
     if bytes.len() as u64 > limit {
-        return Ok(refused(RefusalReason::TooLarge));
+        return Ok(Err(RefusalReason::TooLarge));
     }
     let token = cancel.token();
     token.check()?;
@@ -138,12 +251,7 @@ pub fn check_pdf(path: String, cancel: &CancelHandle) -> Result<DocumentCheck, B
         token.check().map_err(|_| Interrupted)
     });
     let reason = match result {
-        Ok(report) => {
-            return Ok(DocumentCheck {
-                refusal: None,
-                notices: report.notices().into_iter().map(document_notice).collect(),
-            });
-        }
+        Ok(report) => return Ok(Ok(report)),
         Err(ScanError::Interrupted) => {
             token.check()?;
             return Err(BridgeError::invalid_input("the check was interrupted"));
@@ -160,7 +268,7 @@ pub fn check_pdf(path: String, cancel: &CancelHandle) -> Result<DocumentCheck, B
         )) => RefusalReason::ExpandsTooMuch,
         Err(ScanError::Limit(Limit::ImageSize)) => RefusalReason::ImageTooLarge,
     };
-    Ok(refused(reason))
+    Ok(Err(reason))
 }
 
 #[cfg(test)]
@@ -178,6 +286,42 @@ mod tests {
 
     fn check(relative: &str) -> DocumentCheck {
         check_pdf(corpus(relative), &CancelHandle::new()).expect("checked")
+    }
+
+    #[test]
+    fn the_privacy_check_reports_hidden_data_and_active_content() {
+        let found = inspect_pdf(corpus("security/pdf/hidden-data.pdf"), &CancelHandle::new())
+            .expect("inspected");
+        assert_eq!(found.refusal, None);
+        assert_eq!(
+            found.active,
+            [
+                DocumentNotice::Scripts,
+                DocumentNotice::WebLinks,
+                DocumentNotice::EmbeddedFiles
+            ]
+        );
+        assert_eq!(found.hidden.len(), 6);
+        assert_eq!(found.earlier_versions, 1);
+        assert!(!found.damaged);
+        assert_eq!(
+            found.properties[1],
+            PdfProperty {
+                name: "Author".into(),
+                value: Some("Example Author".into())
+            }
+        );
+
+        let plain =
+            inspect_pdf(corpus("valid/pdf/one-page.pdf"), &CancelHandle::new()).expect("inspected");
+        assert!(plain.active.is_empty() && plain.hidden.is_empty() && plain.properties.is_empty());
+
+        let refused = inspect_pdf(
+            corpus("malformed/pdf/header-only.pdf"),
+            &CancelHandle::new(),
+        )
+        .expect("inspected");
+        assert_eq!(refused.refusal, Some(RefusalReason::NoContent));
     }
 
     #[test]

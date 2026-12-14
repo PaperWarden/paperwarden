@@ -75,7 +75,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => 17297512;
+  int get rustContentHash => -677409563;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -141,6 +141,9 @@ abstract class RustLibApi extends BaseApi {
 
   String crateApiProbeCoreVersion();
 
+  Future<PdfInspection> crateApiDocumentInspectPdf(
+      {required String path, required CancelHandle cancel});
+
   Future<TransformedPdf> crateApiTransformMergePdfs(
       {required List<String> paths,
       required String jobsDir,
@@ -149,6 +152,8 @@ abstract class RustLibApi extends BaseApi {
       required FutureOr<EngineOutcome> Function(MergeRequest) engine});
 
   Future<SettingsStore> crateApiSettingsOpenSettings({required String path});
+
+  Future<PdfClean> crateApiTransformPdfCleanDefault();
 
   Future<PickedCopy> crateApiPickedPreparePickedCopy(
       {required String pickedDir});
@@ -761,6 +766,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PdfInspection> crateApiDocumentInspectPdf(
+      {required String path, required CancelHandle cancel}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_String(path, serializer);
+        sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
+            cancel, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 21, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_pdf_inspection,
+        decodeErrorData: sse_decode_bridge_error,
+      ),
+      constMeta: kCrateApiDocumentInspectPdfConstMeta,
+      argValues: [path, cancel],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiDocumentInspectPdfConstMeta => const TaskConstMeta(
+        debugName: "inspect_pdf",
+        argNames: ["path", "cancel"],
+      );
+
+  @override
   Future<TransformedPdf> crateApiTransformMergePdfs(
       {required List<String> paths,
       required String jobsDir,
@@ -778,7 +810,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 21, port: port_);
+            funcId: 22, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -802,7 +834,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 22, port: port_);
+            funcId: 23, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -822,6 +854,30 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PdfClean> crateApiTransformPdfCleanDefault() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 24, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_pdf_clean,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiTransformPdfCleanDefaultConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiTransformPdfCleanDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "pdf_clean_default",
+        argNames: [],
+      );
+
+  @override
   Future<PickedCopy> crateApiPickedPreparePickedCopy(
       {required String pickedDir}) {
     return handler.executeNormal(NormalTask(
@@ -829,7 +885,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 23, port: port_);
+            funcId: 25, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -864,7 +920,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 24, port: port_);
+            funcId: 26, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_recognized_text,
@@ -888,7 +944,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(jobsDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 25, port: port_);
+            funcId: 27, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -912,7 +968,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 26, port: port_);
+            funcId: 28, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -954,7 +1010,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 27, port: port_);
+            funcId: 29, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_rendered_pdf,
@@ -1002,7 +1058,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 28, port: port_);
+            funcId: 30, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -1026,7 +1082,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_scan_mode(that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 29, port: port_);
+            funcId: 31, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_i_32,
@@ -1063,7 +1119,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 30, port: port_);
+            funcId: 32, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_scanned_page,
@@ -1107,7 +1163,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 31, port: port_);
+            funcId: 33, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -1138,7 +1194,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(id, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 32)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1666,6 +1722,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PdfHiddenData> dco_decode_list_pdf_hidden_data(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_pdf_hidden_data).toList();
+  }
+
+  @protected
+  List<PdfProperty> dco_decode_list_pdf_property(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_pdf_property).toList();
+  }
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as List<int>;
@@ -1735,17 +1803,66 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfClean dco_decode_pdf_clean(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return PdfClean(
+      metadata: dco_decode_bool(arr[0]),
+      active: dco_decode_bool(arr[1]),
+      attachments: dco_decode_bool(arr[2]),
+      links: dco_decode_bool(arr[3]),
+      comments: dco_decode_bool(arr[4]),
+    );
+  }
+
+  @protected
   PdfCompressLevel dco_decode_pdf_compress_level(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return PdfCompressLevel.values[raw as int];
   }
 
   @protected
+  PdfHiddenData dco_decode_pdf_hidden_data(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PdfHiddenData.values[raw as int];
+  }
+
+  @protected
+  PdfInspection dco_decode_pdf_inspection(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return PdfInspection(
+      refusal: dco_decode_opt_box_autoadd_refusal_reason(arr[0]),
+      active: dco_decode_list_document_notice(arr[1]),
+      hidden: dco_decode_list_pdf_hidden_data(arr[2]),
+      properties: dco_decode_list_pdf_property(arr[3]),
+      earlierVersions: dco_decode_u_32(arr[4]),
+      damaged: dco_decode_bool(arr[5]),
+    );
+  }
+
+  @protected
+  PdfProperty dco_decode_pdf_property(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2)
+      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    return PdfProperty(
+      name: dco_decode_String(arr[0]),
+      value: dco_decode_opt_String(arr[1]),
+    );
+  }
+
+  @protected
   PdfTransform dco_decode_pdf_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
     return PdfTransform(
       kind: dco_decode_pdf_transform_kind(arr[0]),
       quarterTurns: dco_decode_u_8(arr[1]),
@@ -1754,6 +1871,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       password: dco_decode_String(arr[4]),
       ownerPassword: dco_decode_String(arr[5]),
       compressLevel: dco_decode_pdf_compress_level(arr[6]),
+      clean: dco_decode_pdf_clean(arr[7]),
     );
   }
 
@@ -2193,6 +2311,31 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  List<PdfHiddenData> sse_decode_list_pdf_hidden_data(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    final len_ = sse_decode_i_32(deserializer);
+    final ans_ = <PdfHiddenData>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_pdf_hidden_data(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<PdfProperty> sse_decode_list_pdf_property(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    final len_ = sse_decode_i_32(deserializer);
+    final ans_ = <PdfProperty>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_pdf_property(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final len_ = sse_decode_i_32(deserializer);
@@ -2292,10 +2435,59 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfClean sse_decode_pdf_clean(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_metadata = sse_decode_bool(deserializer);
+    final var_active = sse_decode_bool(deserializer);
+    final var_attachments = sse_decode_bool(deserializer);
+    final var_links = sse_decode_bool(deserializer);
+    final var_comments = sse_decode_bool(deserializer);
+    return PdfClean(
+        metadata: var_metadata,
+        active: var_active,
+        attachments: var_attachments,
+        links: var_links,
+        comments: var_comments);
+  }
+
+  @protected
   PdfCompressLevel sse_decode_pdf_compress_level(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final inner = sse_decode_i_32(deserializer);
     return PdfCompressLevel.values[inner];
+  }
+
+  @protected
+  PdfHiddenData sse_decode_pdf_hidden_data(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final inner = sse_decode_i_32(deserializer);
+    return PdfHiddenData.values[inner];
+  }
+
+  @protected
+  PdfInspection sse_decode_pdf_inspection(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_refusal = sse_decode_opt_box_autoadd_refusal_reason(deserializer);
+    final var_active = sse_decode_list_document_notice(deserializer);
+    final var_hidden = sse_decode_list_pdf_hidden_data(deserializer);
+    final var_properties = sse_decode_list_pdf_property(deserializer);
+    final var_earlierVersions = sse_decode_u_32(deserializer);
+    final var_damaged = sse_decode_bool(deserializer);
+    return PdfInspection(
+        refusal: var_refusal,
+        active: var_active,
+        hidden: var_hidden,
+        properties: var_properties,
+        earlierVersions: var_earlierVersions,
+        damaged: var_damaged);
+  }
+
+  @protected
+  PdfProperty sse_decode_pdf_property(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_name = sse_decode_String(deserializer);
+    final var_value = sse_decode_opt_String(deserializer);
+    return PdfProperty(name: var_name, value: var_value);
   }
 
   @protected
@@ -2308,6 +2500,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     final var_password = sse_decode_String(deserializer);
     final var_ownerPassword = sse_decode_String(deserializer);
     final var_compressLevel = sse_decode_pdf_compress_level(deserializer);
+    final var_clean = sse_decode_pdf_clean(deserializer);
     return PdfTransform(
         kind: var_kind,
         quarterTurns: var_quarterTurns,
@@ -2315,7 +2508,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         lastPage: var_lastPage,
         password: var_password,
         ownerPassword: var_ownerPassword,
-        compressLevel: var_compressLevel);
+        compressLevel: var_compressLevel,
+        clean: var_clean);
   }
 
   @protected
@@ -2790,6 +2984,26 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_pdf_hidden_data(
+      List<PdfHiddenData> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_pdf_hidden_data(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_pdf_property(
+      List<PdfProperty> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_pdf_property(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_prim_u_8_loose(
       List<int> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -2873,10 +3087,45 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_pdf_clean(PdfClean self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.metadata, serializer);
+    sse_encode_bool(self.active, serializer);
+    sse_encode_bool(self.attachments, serializer);
+    sse_encode_bool(self.links, serializer);
+    sse_encode_bool(self.comments, serializer);
+  }
+
+  @protected
   void sse_encode_pdf_compress_level(
       PdfCompressLevel self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_pdf_hidden_data(
+      PdfHiddenData self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_pdf_inspection(PdfInspection self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_opt_box_autoadd_refusal_reason(self.refusal, serializer);
+    sse_encode_list_document_notice(self.active, serializer);
+    sse_encode_list_pdf_hidden_data(self.hidden, serializer);
+    sse_encode_list_pdf_property(self.properties, serializer);
+    sse_encode_u_32(self.earlierVersions, serializer);
+    sse_encode_bool(self.damaged, serializer);
+  }
+
+  @protected
+  void sse_encode_pdf_property(PdfProperty self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.name, serializer);
+    sse_encode_opt_String(self.value, serializer);
   }
 
   @protected
@@ -2889,6 +3138,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_String(self.password, serializer);
     sse_encode_String(self.ownerPassword, serializer);
     sse_encode_pdf_compress_level(self.compressLevel, serializer);
+    sse_encode_pdf_clean(self.clean, serializer);
   }
 
   @protected

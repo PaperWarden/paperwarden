@@ -142,6 +142,50 @@ def pdf_fixtures() -> list[Fixture]:
     )
     actions, _, _ = pdf_document(actions_objects)
 
+    # Everything a privacy check reports, then an update that keeps the first
+    # version: properties, XMP, a comment with its author, an attachment, a
+    # thumbnail, application data, a web link and document JavaScript.
+    xmp = (b'<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?>'
+           b'<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF '
+           b'xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">'
+           b'<rdf:Description xmlns:dc="http://purl.org/dc/elements/1.1/">'
+           b'<dc:creator>Example Author</dc:creator></rdf:Description>'
+           b'</rdf:RDF></x:xmpmeta><?xpacket end="r"?>')
+    hidden_objects = page_objects(
+        [SAMPLE_TEXT],
+        catalog_extra="/Metadata 7 0 R /Names << /EmbeddedFiles << /Names [(note.txt) 8 0 R] >> "
+                      "/JavaScript << /Names [(init) 10 0 R] >> >> ",
+        page_extra="/Annots [11 0 R 12 0 R 13 0 R] /Thumb 14 0 R "
+                   "/PieceInfo << /PaperWardenCorpus << /LastModified (D:20260101000000Z) "
+                   "/Private (inert application data) >> >> ",
+    )
+    hidden_objects += [
+        b"<< /Title (Hidden data sample) /Author (Example Author) /Creator (Example Editor 1.0) "
+        b"/Producer (PaperWarden corpus generator) /CreationDate (D:20260102030405Z) >>",
+        pdf_stream(xmp, "/Type /Metadata /Subtype /XML "),
+        b"<< /Type /Filespec /F (note.txt) /EF << /F 9 0 R >> >>",
+        pdf_stream(b"PaperWarden inert attachment", "/Type /EmbeddedFile "),
+        b"<< /S /JavaScript /JS (/* PaperWarden inert corpus marker */) >>",
+        b"<< /Type /Annot /Subtype /Text /Rect [10 10 30 30] /T (Example Author) "
+        b"/Contents (Review note) /M (D:20260103000000Z) >>",
+        f"<< /Type /Annot /Subtype /Link /Rect [0 60 300 100] "
+        f"/A << /S /URI /URI ({REMOTE}/tracked-link) >> >>".encode(),
+        b"<< /Type /Annot /Subtype /FileAttachment /Rect [40 10 60 30] /FS 8 0 R /T (Example Author) >>",
+        pdf_stream(b"\x00\x80\x80\xff", "/Width 2 /Height 2 /ColorSpace /DeviceGray /BitsPerComponent 8 "),
+    ]
+    first_version, first_xref, _ = pdf_document(hidden_objects, trailer_extra="/Info 6 0 R ")
+    revised = pdf_stream(b"BT /F1 14 Tf 20 50 Td (PaperWarden corpus, revised) Tj ET")
+    revised_offset = len(first_version)
+    revised_body = b"5 0 obj\n" + revised + b"\nendobj\n"
+    revised_xref = revised_offset + len(revised_body)
+    hidden_data = (
+        first_version
+        + revised_body
+        + f"xref\n0 1\n0000000000 65535 f \n5 1\n{revised_offset:010d} 00000 n \n"
+        f"trailer\n<< /Size 15 /Root 1 0 R /Info 6 0 R /Prev {first_xref} >>\n"
+        f"startxref\n{revised_xref}\n%%EOF\n".encode()
+    )
+
     loop_body, loop_xref, _ = pdf_document(page_objects([SAMPLE_TEXT]))
     prev_loop = loop_body.replace(
         b"/Root 1 0 R >>", f"/Root 1 0 R /Prev {loop_xref} >>".encode(), 1
@@ -221,6 +265,11 @@ def pdf_fixtures() -> list[Fixture]:
         Fixture("security/pdf/launch-and-uri-actions.pdf", actions,
                 f"Launch action on open and a link to {REMOTE}",
                 "Never launch or fetch anything; flag both actions (PRODUCT_INVARIANTS.md 6 and 7)"),
+        Fixture("security/pdf/hidden-data.pdf", hidden_data,
+                "Properties, XMP metadata, a comment with its author, an attachment, a thumbnail, application "
+                f"data, a link to {REMOTE}, document JavaScript and an earlier saved version",
+                "Never run or fetch anything; report every kind of hidden data and active content, and remove "
+                "the kinds chosen in a new PDF that keeps the newest page"),
         Fixture("security/pdf/xref-prev-loop.pdf", prev_loop,
                 "Trailer whose /Prev points back at its own cross-reference section",
                 "Detect the cycle and stop following it, then repair and open with a damaged-file warning; "
@@ -790,6 +839,11 @@ DECLARED: dict[str, dict] = {
         "pdf_xref_valid": True, "contains": ["/OpenAction", "/S /JavaScript"]}},
     "security/pdf/launch-and-uri-actions.pdf": {"outcome": "neutralize", "facts": {
         "pdf_xref_valid": True, "contains": ["/S /Launch", "/S /URI", REMOTE]}},
+    "security/pdf/hidden-data.pdf": {"outcome": "neutralize", "facts": {
+        "pdf_xref_valid": True,
+        "contains": ["/Author (Example Author)", "/Type /Metadata", "/EmbeddedFiles", "/Subtype /Text",
+                     "/Thumb", "/PieceInfo", "/S /JavaScript", "/S /URI", "/Prev"],
+        "pdf_text": [SAMPLE_TEXT, "PaperWarden corpus, revised"]}},
     "security/pdf/xref-prev-loop.pdf": {"outcome": "repair", "facts": {"pdf_prev_loop": True}},
     "security/pdf/deep-nesting.pdf": {"outcome": "bound", "facts": {"max_bracket_depth": 20000}},
     "security/pdf/flate-bomb.pdf": {"outcome": "bound", "facts": {"max_inflated_bytes": 16 * MIB}},

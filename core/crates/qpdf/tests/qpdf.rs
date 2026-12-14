@@ -17,10 +17,10 @@ use paperwarden_core::Inert;
 use paperwarden_core::{
     CancellationToken, JobError, JobId, JobLimits, JobRunner, Notice, Operation, Outcome,
 };
-use paperwarden_pdf_scan::{scan, ScanError, ScanLimits};
+use paperwarden_pdf_scan::{scan, ActiveContent, HiddenData, Report, ScanError, ScanLimits};
 use paperwarden_qpdf::service::{transform_job, transform_job_many, JobBounds, ServiceStatus};
 use paperwarden_qpdf::{
-    available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes,
+    available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes, Clean,
     CompressLevel, PageRange, QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
 };
 use std::fs;
@@ -990,4 +990,183 @@ fn compressing_a_text_pdf_keeps_its_pages_and_runs_as_a_job() {
     run_job(&pdf, compress, &dir.join("jobs"), &destination).unwrap();
     assert!(fs::metadata(&destination).unwrap().len() < fs::metadata(&pdf).unwrap().len() / 3);
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn precheck(bytes: &[u8]) -> Report {
+    scan(bytes, &ScanLimits::default(), &mut || Ok(())).expect("the pre-check allows it")
+}
+
+/// Every stream's data, inflated where it is Flate, joined: qpdf compresses
+/// streams it writes, so their text cannot be searched for directly.
+fn stream_text(pdf: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(start) = pdf[at..].windows(6).position(|w| w == b"stream") {
+        let mut data = at + start + 6;
+        if pdf.get(data) == Some(&b'\r') {
+            data += 1;
+        }
+        if pdf.get(data) == Some(&b'\n') {
+            data += 1;
+        }
+        let Some(end) = pdf[data..].windows(9).position(|w| w == b"endstream") else {
+            break;
+        };
+        let raw = &pdf[data..data + end];
+        match miniz_oxide::inflate::decompress_to_vec_zlib(raw) {
+            Ok(text) => out.extend_from_slice(&text),
+            Err(_) => out.extend_from_slice(raw),
+        }
+        out.push(b'\n');
+        at = data + end + 9;
+    }
+    out
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn cleaning_removes_every_kind_chosen_and_keeps_the_newest_page() {
+    require_qpdf();
+    let name = "security/pdf/hidden-data.pdf";
+    let input = fs::read(corpus(name)).unwrap();
+    let before = precheck(&input);
+    assert_eq!(before.earlier_versions, 1);
+    assert_eq!(before.hidden.len(), 6, "{:?}", before.hidden);
+
+    let all = Transform::Sanitize { clean: Clean::ALL };
+    let clean = transform_bytes(&input, &all, u64::MAX).unwrap();
+    assert_eq!(clean.pages, 1);
+    let after = precheck(&clean.bytes);
+    assert_eq!(after.active_content, []);
+    assert_eq!(after.hidden, []);
+    assert_eq!(after.properties, []);
+    for gone in [
+        &b"Example Author"[..],
+        b"Example Editor",
+        b"tracked-link",
+        b"Review note",
+        b"note.txt",
+        b"inert application data",
+    ] {
+        assert_eq!(
+            count(&clean.bytes, gone),
+            0,
+            "{}",
+            String::from_utf8_lossy(gone)
+        );
+    }
+    let text = stream_text(&clean.bytes);
+    assert_eq!(count(&text, b"(PaperWarden corpus, revised) Tj"), 1);
+    assert_eq!(
+        count(&text, b"(PaperWarden corpus) Tj"),
+        0,
+        "the earlier version"
+    );
+    for gone in [&b"xmpmeta"[..], b"inert attachment", b"inert corpus marker"] {
+        assert_eq!(count(&text, gone), 0, "{}", String::from_utf8_lossy(gone));
+    }
+    // The same input always gives the same result, with an ID of its own.
+    let again = transform_bytes(&input, &all, u64::MAX).unwrap();
+    assert_eq!(again.bytes, clean.bytes);
+    assert_eq!(count(&clean.bytes, b"/ID ["), 1);
+
+    // Through the job runner, with the pre-check before and after.
+    let dir = scratch("sanitize");
+    let destination = dir.join("out.pdf");
+    run_job(&corpus(name), all, &dir.join("jobs"), &destination).unwrap();
+    assert_eq!(fs::read(&destination).unwrap(), clean.bytes);
+    no_workspace(&dir.join("jobs"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn cleaning_removes_only_what_is_chosen() {
+    require_qpdf();
+    let input = fs::read(corpus("security/pdf/hidden-data.pdf")).unwrap();
+    let only = |clean: Clean| {
+        let out = transform_bytes(&input, &Transform::Sanitize { clean }, u64::MAX).unwrap();
+        precheck(&out.bytes)
+    };
+
+    // Nothing chosen: only the earlier version goes, as in any rewrite.
+    let nothing = only(Clean::default());
+    assert_eq!(nothing.earlier_versions, 0);
+    assert_eq!(
+        nothing.hidden,
+        [
+            HiddenData::Properties,
+            HiddenData::XmpMetadata,
+            HiddenData::Comments,
+            HiddenData::Thumbnails,
+            HiddenData::ApplicationData,
+        ]
+    );
+    assert_eq!(
+        nothing.active_content,
+        [
+            ActiveContent::JavaScript,
+            ActiveContent::Uri,
+            ActiveContent::EmbeddedFile
+        ]
+    );
+
+    let metadata = only(Clean {
+        metadata: true,
+        ..Clean::default()
+    });
+    assert_eq!(metadata.hidden, [HiddenData::Comments]);
+    assert_eq!(metadata.active_content.len(), 3);
+
+    let comments = only(Clean {
+        comments: true,
+        ..Clean::default()
+    });
+    assert!(!comments.hidden.contains(&HiddenData::Comments));
+    assert!(comments.hidden.contains(&HiddenData::Properties));
+
+    // Everything but the links.
+    let links_kept = only(Clean {
+        links: false,
+        ..Clean::ALL
+    });
+    assert_eq!(links_kept.active_content, [ActiveContent::Uri]);
+    assert_eq!(links_kept.hidden, []);
+
+    let attachments = only(Clean {
+        attachments: true,
+        ..Clean::default()
+    });
+    assert_eq!(
+        attachments.active_content,
+        [ActiveContent::JavaScript, ActiveContent::Uri]
+    );
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn cleaning_removes_active_content_even_from_an_encrypted_pdf() {
+    require_qpdf();
+    let all = Transform::Sanitize { clean: Clean::ALL };
+    for name in [
+        "security/pdf/javascript-openaction.pdf",
+        "security/pdf/launch-and-uri-actions.pdf",
+        "security/pdf/encrypted-javascript.pdf",
+        "valid/pdf/two-pages-flate.pdf",
+    ] {
+        let input = fs::read(corpus(name)).unwrap();
+        let out = transform_bytes(&input, &all, u64::MAX).unwrap();
+        assert_eq!(
+            Some(out.pages),
+            page_count(&corpus(name), None).ok(),
+            "{name}"
+        );
+        let after = precheck(&out.bytes);
+        assert_eq!(after.active_content, [], "{name}");
+        assert_eq!(after.hidden, [], "{name}");
+    }
+    // An encrypted document stays encrypted.
+    let encrypted = fs::read(corpus("security/pdf/encrypted-javascript.pdf")).unwrap();
+    let out = transform_bytes(&encrypted, &all, u64::MAX).unwrap();
+    assert_eq!(count(&out.bytes, b"/Encrypt"), 1);
 }

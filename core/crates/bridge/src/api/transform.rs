@@ -26,7 +26,7 @@ use paperwarden_core::validation::{MagicBytes, Rejection};
 use paperwarden_core::{JobLimits, JobRunner, Notice, Operation};
 use paperwarden_pdf::precheck;
 use paperwarden_pdf_scan::{scan, ScanLimits};
-use paperwarden_qpdf::{CompressLevel, PageRange, Rotation, Transform};
+use paperwarden_qpdf::{Clean, CompressLevel, PageRange, Rotation, Transform};
 use paperwarden_service::{ServiceStatus, DEFAULT_MEMORY_BUDGET, MAX_TIME_LIMIT};
 
 use super::document::{document_notice, DocumentNotice};
@@ -48,6 +48,24 @@ pub enum PdfTransformKind {
     Decrypt,
     /// Make the document smaller (#118).
     Compress,
+    /// Remove hidden data and active content (roadmap phase 7).
+    Sanitize,
+}
+
+/// What [`PdfTransformKind::Sanitize`] removes. Earlier saved versions
+/// always go.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct PdfClean {
+    /// Properties, XMP metadata, thumbnails and application data.
+    pub metadata: bool,
+    /// Scripts, actions that run on their own, media and XFA forms.
+    pub active: bool,
+    /// Embedded files and file attachments.
+    pub attachments: bool,
+    /// Links to web addresses.
+    pub links: bool,
+    /// Comments and markups.
+    pub comments: bool,
 }
 
 /// How hard [`PdfTransformKind::Compress`] works on images.
@@ -77,6 +95,8 @@ pub struct PdfTransform {
     pub owner_password: String,
     /// For Compress: how hard.
     pub compress_level: PdfCompressLevel,
+    /// For Sanitize: what to remove.
+    pub clean: PdfClean,
 }
 
 impl PdfTransform {
@@ -108,6 +128,15 @@ impl PdfTransform {
                 level: match self.compress_level {
                     PdfCompressLevel::Balanced => CompressLevel::Balanced,
                     PdfCompressLevel::Smallest => CompressLevel::Smallest,
+                },
+            },
+            PdfTransformKind::Sanitize => Transform::Sanitize {
+                clean: Clean {
+                    metadata: self.clean.metadata,
+                    active: self.clean.active,
+                    attachments: self.clean.attachments,
+                    links: self.clean.links,
+                    comments: self.clean.comments,
                 },
             },
         })
@@ -598,6 +627,7 @@ mod tests {
             password: String::new(),
             owner_password: String::new(),
             compress_level: PdfCompressLevel::Balanced,
+            clean: PdfClean::default(),
         }
     }
 
@@ -747,6 +777,37 @@ mod tests {
             &decrypt,
             copy_of(corpus("valid/pdf/one-page.pdf"), ServiceStatus::Transformed),
         )
+        .unwrap();
+        assert!(done.bytes > 0);
+    }
+
+    #[test]
+    fn cleaning_sends_what_to_remove_to_the_service() {
+        let dirs = Dirs::new("sanitize");
+        let sanitize = PdfTransform {
+            kind: PdfTransformKind::Sanitize,
+            clean: PdfClean {
+                metadata: true,
+                comments: true,
+                ..PdfClean::default()
+            },
+            ..rewrite()
+        };
+        let input = corpus("valid/pdf/one-page.pdf");
+        let done = run(&dirs, &input, &sanitize, |request| {
+            assert_eq!(
+                Transform::decode(&request.transform),
+                Some(Transform::Sanitize {
+                    clean: Clean {
+                        metadata: true,
+                        comments: true,
+                        ..Clean::default()
+                    }
+                })
+            );
+            fs::copy(&request.input, &request.output).unwrap();
+            finished(ServiceStatus::Transformed)
+        })
         .unwrap();
         assert!(done.bytes > 0);
     }
