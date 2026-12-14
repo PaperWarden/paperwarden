@@ -92,13 +92,32 @@ a 1080 x 1920 box (`ios-simulator-arm64.jsonl`).
   links anything else.
 - **No network:** it imports no network API, also enforced in CI.
 
+### In the app (#91)
+
+Measured by the `ios` job's release build (`flutter build ios --release
+--no-codesign`, run 49366702704, 2026-12-14):
+
+| Item | Size |
+| --- | --- |
+| `Runner.app` with PDFium (`du -sk`) | 32,176 KiB |
+| `Runner.app/Frameworks/pdfium.framework` (`du -sk`) | 6,864 KiB |
+| Its `pdfium` binary, uncompressed | 7,021,200 bytes |
+| Same, `gzip -9` | 3,219,521 bytes |
+
+The embedded binary is byte for byte the size measured above, so PDFium adds
+about 7.0 MB to the installed app and about 3.2 MB to the download, as
+ADR-0007 estimates. The simulator's arm64 and x86_64 builds are for the
+simulator only and never reach a release build.
+
 ## Packaging and updates
 
 - **Fetch, do not commit**, as on Android. CI fetches both iOS assets through
   `fetch_pdfium.py`.
 - **XCFramework:** the device and simulator frameworks combine into one
   `pdfium.xcframework` with `xcodebuild -create-xcframework`, which CI does on
-  every run.
+  every run. Flutter builds the simulator app for arm64 and x86_64, so the
+  app's packaging (#91) also fetches `ios-simulator-x64` from the same release
+  and joins the two simulator builds with `lipo` first.
 - **Embed and sign (follow-up):** the app embeds it in `Runner` as "Embed &
   Sign". Xcode signs it with the app, so no unsigned or downloaded code ever
   runs; App Store review allows bundled, signed frameworks. CI proves the
@@ -141,8 +160,9 @@ a 1080 x 1920 box (`ios-simulator-arm64.jsonl`).
 
 ## Follow-ups
 
-- **Package the framework in the app:** Embed & Sign, the adapter passes the
-  bundle path, and then measure on an iPhone using `phys_footprint`.
+- **Measure on an iPhone** using `phys_footprint`. Packaging is done (#91):
+  the app embeds and signs the framework, and the adapter passes the bundle
+  path.
 - **Containment and warnings:** the pre-check (#60) and the warnings (#61).
 - **Privacy manifest** (#65).
 - **`pdfium-render` 0.9.7** to drop `chrono` (#62).

@@ -12,14 +12,14 @@ use std::fs::File;
 use std::io::Read;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use flutter_rust_bridge::DartFnFuture;
 use paperwarden_core::engine::{EngineError, Interruption, ProcessContext, Processor};
 use paperwarden_core::validation::MagicBytes;
 use paperwarden_core::{JobError, JobId, JobLimits, JobReport, JobRunner, Operation, Outcome};
 use paperwarden_pdf::service::{
-    split_rendered, ServiceStatus, DEFAULT_MEMORY_BUDGET, MAX_TIME_LIMIT,
+    split_rendered, ServiceRequest, ServiceStatus, DEFAULT_MEMORY_BUDGET, MAX_TIME_LIMIT,
 };
 use paperwarden_pdf::{precheck, PpmVerifier, MAX_RENDER_PIXELS};
 use paperwarden_pdf_scan::ScanLimits;
@@ -133,6 +133,58 @@ pub fn render_pdf(
         JobLimits::default(),
         |request| futures_executor::block_on(engine(request)),
     )
+}
+
+/// Runs PDFium for `request` in this process, with the library at
+/// `pdfium_library`: the engine [`render_pdf`] is given on iOS, which has no
+/// isolated process to host it (#91, ADR-0007).
+///
+/// [`render_pdf`]'s job has already pre-checked the staged copy before it
+/// asks for this, so PDFium only sees documents that passed. The request's
+/// bounds are kept as the Android service keeps them, except the memory
+/// budget and the watchdog, which are process-wide
+/// ([`paperwarden_pdf::service::render_in_process`]). Never called on
+/// Android, where PDFium stays out of the app process.
+///
+/// The answer is always [`EngineEnd::Finished`] with a `ServiceStatus` code:
+/// `InvalidRequest` if either file cannot be opened or a field is out of
+/// range.
+pub fn render_in_process(request: EngineRequest, pdfium_library: String) -> EngineOutcome {
+    let finished = |status: ServiceStatus| EngineOutcome {
+        end: EngineEnd::Finished,
+        status: status.code(),
+    };
+    // The output is the job's: it already exists and is empty. It is never
+    // created here, so nothing can be written outside the workspace.
+    let files = File::open(&request.input).and_then(|input| {
+        std::fs::OpenOptions::new()
+            .write(true)
+            .open(&request.output)
+            .map(|output| (input, output))
+    });
+    let Ok((input, output)) = files else {
+        return finished(ServiceStatus::InvalidRequest);
+    };
+    finished(paperwarden_pdf::service::render_in_process(
+        Path::new(&pdfium_library),
+        input,
+        output,
+        &service_request(&request),
+    ))
+}
+
+/// The request the PDFium service validates, from the job's request: the
+/// same fields `service_jni.rs` passes on Android.
+fn service_request(request: &EngineRequest) -> ServiceRequest {
+    ServiceRequest {
+        page: request.page,
+        max_width: request.max_width,
+        max_height: request.max_height,
+        max_input_bytes: request.max_input_bytes,
+        max_output_bytes: request.max_output_bytes,
+        time_limit: Duration::from_millis(request.time_limit_ms),
+        memory_budget: request.memory_budget_bytes,
+    }
 }
 
 /// Removes job workspaces a crash left in `jobs_dir`, and returns how many
@@ -645,6 +697,62 @@ mod tests {
             .unwrap_err();
             assert_eq!(error.kind, BridgeErrorKind::InvalidInput);
         }
+    }
+
+    fn engine_request(dirs: &Dirs, input: String) -> EngineRequest {
+        EngineRequest {
+            page: 1,
+            input,
+            output: dirs.root.join("out").to_string_lossy().into_owned(),
+            max_width: 100,
+            max_height: 200,
+            max_input_bytes: 64 << 20,
+            max_output_bytes: 32 << 20,
+            time_limit_ms: 1_500,
+            memory_budget_bytes: DEFAULT_MEMORY_BUDGET,
+        }
+    }
+
+    #[test]
+    fn the_in_process_request_carries_every_field_as_android_does() {
+        let dirs = Dirs::new("fields");
+        let request = engine_request(&dirs, corpus("valid/pdf/one-page.pdf"));
+        assert_eq!(
+            service_request(&request),
+            ServiceRequest {
+                page: 1,
+                max_width: 100,
+                max_height: 200,
+                max_input_bytes: 64 << 20,
+                max_output_bytes: 32 << 20,
+                time_limit: Duration::from_millis(1_500),
+                memory_budget: DEFAULT_MEMORY_BUDGET,
+            }
+        );
+    }
+
+    #[test]
+    fn in_process_rendering_never_creates_its_output_and_needs_its_input() {
+        let dirs = Dirs::new("in-process");
+        let invalid = finished(ServiceStatus::InvalidRequest.code());
+        // The job creates the output; one that does not exist is not made.
+        let request = engine_request(&dirs, corpus("valid/pdf/one-page.pdf"));
+        assert_eq!(render_in_process(request.clone(), "unused".into()), invalid);
+        assert!(!Path::new(&request.output).exists());
+        // A missing input is refused the same way.
+        fs::write(&request.output, b"").unwrap();
+        let missing = EngineRequest {
+            input: dirs.root.join("missing.pdf").to_string_lossy().into_owned(),
+            ..request.clone()
+        };
+        assert_eq!(render_in_process(missing, "unused".into()), invalid);
+        // An out-of-range request never reaches PDFium.
+        let too_big = EngineRequest {
+            max_width: 4097,
+            max_height: 4096,
+            ..request
+        };
+        assert_eq!(render_in_process(too_big, "unused".into()), invalid);
     }
 
     #[test]
