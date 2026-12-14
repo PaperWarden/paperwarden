@@ -38,8 +38,9 @@ Builds the PaperWarden Rust bridge crate with Cargokit and links it statically.
   }
   s.pod_target_xcconfig = {
     'DEFINES_MODULE' => 'YES',
-    # Flutter.framework does not contain a i386 slice.
-    'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
+    # Flutter.framework does not contain a i386 slice, and the pinned PDFium
+    # simulator build is arm64 only (#91), so Intel simulators are not built.
+    'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386 x86_64',
     # The store links iOS's own SQLite (ADR-0006, amended 2026-11-30). Rust's
     # link request does not travel with a static library, so it is made here.
     'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libpaperwarden_bridge.a -lsqlite3',
@@ -51,4 +52,7 @@ Builds the PaperWarden Rust bridge crate with Cargokit and links it statically.
   # verified downloads, by scripts/make_pdfium_xcframework.sh; without it the
   # app builds with no PDFium and the viewer says it cannot show the file.
   s.vendored_frameworks = 'Frameworks/pdfium.xcframework'
+  # The app links that framework too, so it must not build the Intel
+  # simulator slice PDFium does not have either.
+  s.user_target_xcconfig = { 'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386 x86_64' }
 end
