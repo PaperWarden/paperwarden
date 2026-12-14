@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
+import 'organize_screen.dart';
 import 'pdf_tool_screen.dart';
 import 'privacy_screen.dart';
 import 'scan_screen.dart';
@@ -41,6 +42,12 @@ class ToolsScreen extends StatelessWidget {
       'Images to PDF',
       'Put photos and pictures in a PDF',
       (BuildContext context) => const ImagesToPdfScreen(),
+    ),
+    (
+      Icons.reorder,
+      'Organize pages',
+      'Reorder, repeat or remove pages',
+      (BuildContext context) => const OrganizeScreen(),
     ),
     (
       Icons.document_scanner_outlined,

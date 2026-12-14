@@ -2235,6 +2235,18 @@ impl SseDecode for Vec<crate::api::document::PdfProperty> {
     }
 }
 
+impl SseDecode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<u32>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2429,6 +2441,7 @@ impl SseDecode for crate::api::transform::PdfTransform {
         let mut var_compressLevel =
             <crate::api::transform::PdfCompressLevel>::sse_decode(deserializer);
         let mut var_clean = <crate::api::transform::PdfClean>::sse_decode(deserializer);
+        let mut var_order = <Vec<u32>>::sse_decode(deserializer);
         return crate::api::transform::PdfTransform {
             kind: var_kind,
             quarter_turns: var_quarterTurns,
@@ -2438,6 +2451,7 @@ impl SseDecode for crate::api::transform::PdfTransform {
             owner_password: var_ownerPassword,
             compress_level: var_compressLevel,
             clean: var_clean,
+            order: var_order,
         };
     }
 }
@@ -2454,6 +2468,7 @@ impl SseDecode for crate::api::transform::PdfTransformKind {
             4 => crate::api::transform::PdfTransformKind::Decrypt,
             5 => crate::api::transform::PdfTransformKind::Compress,
             6 => crate::api::transform::PdfTransformKind::Sanitize,
+            7 => crate::api::transform::PdfTransformKind::Arrange,
             _ => unreachable!("Invalid variant for PdfTransformKind: {}", inner),
         };
     }
@@ -3227,6 +3242,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfTransform {
             self.owner_password.into_into_dart().into_dart(),
             self.compress_level.into_into_dart().into_dart(),
             self.clean.into_into_dart().into_dart(),
+            self.order.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -3253,6 +3269,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfTransformKind {
             Self::Decrypt => 4.into_dart(),
             Self::Compress => 5.into_dart(),
             Self::Sanitize => 6.into_dart(),
+            Self::Arrange => 7.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -3760,6 +3777,16 @@ impl SseEncode for Vec<crate::api::document::PdfProperty> {
     }
 }
 
+impl SseEncode for Vec<u32> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <u32>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<u8> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3914,6 +3941,7 @@ impl SseEncode for crate::api::transform::PdfTransform {
         <String>::sse_encode(self.owner_password, serializer);
         <crate::api::transform::PdfCompressLevel>::sse_encode(self.compress_level, serializer);
         <crate::api::transform::PdfClean>::sse_encode(self.clean, serializer);
+        <Vec<u32>>::sse_encode(self.order, serializer);
     }
 }
 
@@ -3929,6 +3957,7 @@ impl SseEncode for crate::api::transform::PdfTransformKind {
                 crate::api::transform::PdfTransformKind::Decrypt => 4,
                 crate::api::transform::PdfTransformKind::Compress => 5,
                 crate::api::transform::PdfTransformKind::Sanitize => 6,
+                crate::api::transform::PdfTransformKind::Arrange => 7,
                 _ => {
                     unimplemented!("");
                 }

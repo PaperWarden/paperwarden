@@ -64,6 +64,7 @@ class CorePrivacyBackend implements PrivacyBackend {
           ownerPassword: '',
           compressLevel: PdfCompressLevel.balanced,
           clean: clean,
+          order: noOrder,
         ),
         cancel,
       );

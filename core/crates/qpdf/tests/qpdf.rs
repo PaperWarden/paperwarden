@@ -1170,3 +1170,59 @@ fn cleaning_removes_active_content_even_from_an_encrypted_pdf() {
     let out = transform_bytes(&encrypted, &all, u64::MAX).unwrap();
     assert_eq!(count(&out.bytes, b"/Encrypt"), 1);
 }
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn arranging_reorders_repeats_and_leaves_out_pages() {
+    require_qpdf();
+    let many = fs::read(corpus("valid/pdf/many-pages-200.pdf")).unwrap();
+    let arrange = |order: Vec<u32>| transform_bytes(&many, &Transform::Arrange { order }, u64::MAX);
+
+    let result = arrange(vec![5, 2, 2, 9]).unwrap();
+    assert_eq!(result.pages, 4);
+    let text = String::from_utf8_lossy(&stream_text(&result.bytes)).into_owned();
+    let at = |page: u32, from: usize| {
+        text[from..]
+            .find(&format!("(Page {page}) Tj"))
+            .map(|found| found + from)
+    };
+    // qpdf writes content in page order. A repeated page is a page of its
+    // own that shares the first one's content, so that text appears once.
+    let first = at(5, 0).expect("page 5");
+    let second = at(2, first).expect("page 2");
+    let third = at(9, second).expect("page 9");
+    assert!(first < second && second < third);
+    assert_eq!(text.matches("(Page 2) Tj").count(), 1);
+    // Everything else was left out, not hidden.
+    for page in [1, 3, 4, 6, 200] {
+        assert_eq!(at(page, 0), None, "page {page} reached the result");
+    }
+    // The result is a document of its own, with every page counted.
+    assert_eq!(
+        count(&result.bytes, b"/Type /Page\n") + count(&result.bytes, b"/Type /Page "),
+        4
+    );
+
+    // A single page, and the whole document in reverse.
+    assert_eq!(arrange(vec![200]).unwrap().pages, 1);
+    let reversed = arrange((1..=200).rev().collect()).unwrap();
+    assert_eq!(reversed.pages, 200);
+
+    // Typed errors, before or without a result.
+    assert!(matches!(
+        arrange(vec![]),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        arrange(vec![0]),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        arrange(vec![1; paperwarden_qpdf::MAX_ARRANGE_PAGES + 1]),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        arrange(vec![1, 201]),
+        Err(QpdfError::OutsideDocument)
+    ));
+}

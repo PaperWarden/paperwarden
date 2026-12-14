@@ -213,6 +213,9 @@ class PdfTransform {
   /// For Sanitize: what to remove.
   final PdfClean clean;
 
+  /// For Arrange: the source page (from 1) of each page of the result.
+  final Uint32List order;
+
   const PdfTransform({
     required this.kind,
     required this.quarterTurns,
@@ -222,6 +225,7 @@ class PdfTransform {
     required this.ownerPassword,
     required this.compressLevel,
     required this.clean,
+    required this.order,
   });
 
   @override
@@ -233,7 +237,8 @@ class PdfTransform {
       password.hashCode ^
       ownerPassword.hashCode ^
       compressLevel.hashCode ^
-      clean.hashCode;
+      clean.hashCode ^
+      order.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -247,7 +252,8 @@ class PdfTransform {
           password == other.password &&
           ownerPassword == other.ownerPassword &&
           compressLevel == other.compressLevel &&
-          clean == other.clean;
+          clean == other.clean &&
+          order == other.order;
 }
 
 /// Which structural transform to run.
@@ -272,6 +278,9 @@ enum PdfTransformKind {
 
   /// Remove hidden data and active content (roadmap phase 7).
   sanitize,
+
+  /// Reorder, repeat or leave out pages (#123).
+  arrange,
   ;
 }
 
