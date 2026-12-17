@@ -5,7 +5,7 @@
 //! detached from their `ParcelFileDescriptor`s. Everything after taking
 //! ownership of the descriptors is safe Rust in
 //! [`paperwarden_pdf::service::serve`] (PDFium),
-//! [`paperwarden_qpdf::service::serve`] (qpdf),
+//! [`paperwarden_qpdf::service::serve_drawing`] (qpdf, with PDFium for Redact),
 //! [`paperwarden_ocr::service::serve`] (Tesseract) or
 //! [`paperwarden_scan::service::serve`] (scan correction).
 //!
@@ -111,7 +111,11 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_transform(
     else {
         return ServiceStatus::InvalidRequest.code();
     };
-    paperwarden_qpdf::service::serve(input, output, spec, &bounds).code()
+    // PDFium shares the process, to draw the pages Redact replaces.
+    paperwarden_qpdf::service::serve_drawing(input, output, spec, &bounds, &|bytes| {
+        crate::pdfium_pages::open(Path::new(PDFIUM), bytes)
+    })
+    .code()
 }
 
 /// `dev.paperwarden.paperwarden.RenderNative.merge`: qpdf merging several

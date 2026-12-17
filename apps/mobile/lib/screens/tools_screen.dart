@@ -6,6 +6,7 @@ import 'ocr_screen.dart';
 import 'organize_screen.dart';
 import 'pdf_tool_screen.dart';
 import 'privacy_screen.dart';
+import 'redact_screen.dart';
 import 'scan_screen.dart';
 import 'sign_screen.dart';
 
@@ -55,6 +56,12 @@ class ToolsScreen extends StatelessWidget {
       'Recognize text',
       'Copy the text from a photo or scan',
       (BuildContext context) => const OcrScreen(),
+    ),
+    (
+      Icons.format_strikethrough,
+      'Redact',
+      'Black out text and pictures for good',
+      (BuildContext context) => const RedactScreen(),
     ),
     (
       Icons.draw_outlined,

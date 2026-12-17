@@ -27,7 +27,7 @@ use paperwarden_core::{JobLimits, JobRunner, Notice, Operation};
 use paperwarden_pdf::precheck;
 use paperwarden_pdf_scan::{scan, ScanLimits};
 use paperwarden_qpdf::{
-    Clean, CompressLevel, Ink, PageRange, Placement, Rotation, Signature, Transform,
+    Clean, CompressLevel, Ink, PageRange, Placement, Redaction, Rotation, Signature, Transform,
 };
 use paperwarden_service::{ServiceStatus, DEFAULT_MEMORY_BUDGET, MAX_TIME_LIMIT};
 
@@ -56,6 +56,8 @@ pub enum PdfTransformKind {
     Arrange,
     /// Draw a signature on a page (roadmap phase 10).
     Sign,
+    /// Redact areas of pages for good (roadmap phase 9).
+    Redact,
 }
 
 /// The colour of a drawn signature.
@@ -122,6 +124,43 @@ impl PdfSignature {
     }
 }
 
+/// The boxes to redact, for [`PdfTransformKind::Redact`]: for each box, its
+/// page (from 1) in `pages` and four numbers in `areas` (left, top, width,
+/// height, as fractions of the page as shown in units of 1/65535, from the
+/// top-left corner).
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PdfRedaction {
+    /// Each box's page.
+    pub pages: Vec<u32>,
+    /// Each box's left, top, width and height, in order.
+    pub areas: Vec<u16>,
+}
+
+impl PdfRedaction {
+    fn to_marks(&self) -> Result<Vec<Redaction>, BridgeError> {
+        let (areas, rest) = self.areas.as_chunks::<4>();
+        if !rest.is_empty() || areas.len() != self.pages.len() {
+            return Err(BridgeError::invalid_input(
+                "the redaction boxes don't match their pages",
+            ));
+        }
+        Ok(self
+            .pages
+            .iter()
+            .zip(areas)
+            .map(|(&page, &[x, y, width, height])| Redaction {
+                page,
+                area: Placement {
+                    x,
+                    y,
+                    width,
+                    height,
+                },
+            })
+            .collect())
+    }
+}
+
 /// What [`PdfTransformKind::Sanitize`] removes. Earlier saved versions
 /// always go.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -171,6 +210,8 @@ pub struct PdfTransform {
     pub order: Vec<u32>,
     /// For Sign: the signature.
     pub signature: Option<PdfSignature>,
+    /// For Redact: the boxes.
+    pub redaction: Option<PdfRedaction>,
 }
 
 impl PdfTransform {
@@ -210,6 +251,13 @@ impl PdfTransform {
                     .as_ref()
                     .ok_or_else(|| BridgeError::invalid_input("there is no signature"))?
                     .to_signature()?,
+            },
+            PdfTransformKind::Redact => Transform::Redact {
+                marks: self
+                    .redaction
+                    .as_ref()
+                    .ok_or_else(|| BridgeError::invalid_input("there is nothing to redact"))?
+                    .to_marks()?,
             },
             PdfTransformKind::Arrange => Transform::Arrange {
                 order: self.order.clone(),
@@ -714,6 +762,7 @@ mod tests {
             clean: PdfClean::default(),
             order: Vec::new(),
             signature: None,
+            redaction: None,
         }
     }
 
@@ -865,6 +914,76 @@ mod tests {
         )
         .unwrap();
         assert!(done.bytes > 0);
+    }
+
+    #[test]
+    fn redacting_sends_the_boxes_to_the_service() {
+        let dirs = Dirs::new("redact");
+        let redaction = PdfRedaction {
+            pages: vec![2, 1],
+            areas: vec![10, 20, 3000, 1000, 0, 0, 65_535, 65_535],
+        };
+        let redact = PdfTransform {
+            kind: PdfTransformKind::Redact,
+            redaction: Some(redaction.clone()),
+            ..rewrite()
+        };
+        let input = corpus("valid/pdf/two-pages-flate.pdf");
+        let done = run(&dirs, &input, &redact, |request| {
+            let area = |x, y, width, height| Placement {
+                x,
+                y,
+                width,
+                height,
+            };
+            assert_eq!(
+                Transform::decode(&request.transform),
+                Some(Transform::Redact {
+                    marks: vec![
+                        Redaction {
+                            page: 2,
+                            area: area(10, 20, 3000, 1000),
+                        },
+                        Redaction {
+                            page: 1,
+                            area: area(0, 0, 65_535, 65_535),
+                        },
+                    ]
+                })
+            );
+            fs::copy(&request.input, &request.output).unwrap();
+            finished(ServiceStatus::Transformed)
+        })
+        .unwrap();
+        assert!(done.bytes > 0);
+
+        // Boxes that don't match their pages, a box off the page, nothing
+        // to redact, and no redaction at all are refused before any job.
+        for bad in [
+            Some(PdfRedaction {
+                areas: vec![1, 2, 3],
+                ..redaction.clone()
+            }),
+            Some(PdfRedaction {
+                pages: vec![2],
+                ..redaction.clone()
+            }),
+            Some(PdfRedaction {
+                pages: vec![1],
+                areas: vec![65_000, 0, 1000, 1],
+            }),
+            Some(PdfRedaction::default()),
+            None,
+        ] {
+            let redact = PdfTransform {
+                kind: PdfTransformKind::Redact,
+                redaction: bad,
+                ..rewrite()
+            };
+            let error = run(&dirs, &input, &redact, |_| unreachable!("no job runs")).unwrap_err();
+            assert_eq!(error.kind, BridgeErrorKind::InvalidInput);
+        }
+        dirs.assert_no_workspace();
     }
 
     #[test]
