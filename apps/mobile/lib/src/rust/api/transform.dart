@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
 import 'render.dart';
 
-// These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_transform`, `transform_with`
+// These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_signature`, `to_transform`, `transform_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceMerge`, `ServiceTransform`, `TransformVerifier`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
 
 /// Runs `transform` on the PDF at `path` through the job runner, with qpdf
 /// run by `engine`, and saves the result at `destination`, which must not
@@ -186,6 +186,87 @@ enum PdfCompressLevel {
   ;
 }
 
+/// The colour of a drawn signature.
+enum PdfInk {
+  /// Black.
+  black,
+
+  /// Dark blue.
+  blue,
+  ;
+
+  static Future<PdfInk> default_() =>
+      RustLib.instance.api.crateApiTransformPdfInkDefault();
+}
+
+/// A drawn signature and where it goes, for [`PdfTransformKind::Sign`].
+/// Positions are fractions in units of 1/65535: the placement of the page as
+/// shown, the points of the placement, both from the top-left corner.
+class PdfSignature {
+  /// The page, from 1.
+  final int page;
+
+  /// The placement's left edge.
+  final int x;
+
+  /// The placement's top edge.
+  final int y;
+
+  /// The placement's width.
+  final int width;
+
+  /// The placement's height.
+  final int height;
+
+  /// The colour.
+  final PdfInk ink;
+
+  /// How many points each stroke has.
+  final Uint16List strokeLengths;
+
+  /// Every stroke's points, in order, as x then y.
+  final Uint16List points;
+
+  const PdfSignature({
+    required this.page,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.ink,
+    required this.strokeLengths,
+    required this.points,
+  });
+
+  static Future<PdfSignature> default_() =>
+      RustLib.instance.api.crateApiTransformPdfSignatureDefault();
+
+  @override
+  int get hashCode =>
+      page.hashCode ^
+      x.hashCode ^
+      y.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      ink.hashCode ^
+      strokeLengths.hashCode ^
+      points.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfSignature &&
+          runtimeType == other.runtimeType &&
+          page == other.page &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          ink == other.ink &&
+          strokeLengths == other.strokeLengths &&
+          points == other.points;
+}
+
 /// A structural transform of one PDF.
 class PdfTransform {
   /// Which transform.
@@ -216,6 +297,9 @@ class PdfTransform {
   /// For Arrange: the source page (from 1) of each page of the result.
   final Uint32List order;
 
+  /// For Sign: the signature.
+  final PdfSignature? signature;
+
   const PdfTransform({
     required this.kind,
     required this.quarterTurns,
@@ -226,6 +310,7 @@ class PdfTransform {
     required this.compressLevel,
     required this.clean,
     required this.order,
+    this.signature,
   });
 
   @override
@@ -238,7 +323,8 @@ class PdfTransform {
       ownerPassword.hashCode ^
       compressLevel.hashCode ^
       clean.hashCode ^
-      order.hashCode;
+      order.hashCode ^
+      signature.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -253,7 +339,8 @@ class PdfTransform {
           ownerPassword == other.ownerPassword &&
           compressLevel == other.compressLevel &&
           clean == other.clean &&
-          order == other.order;
+          order == other.order &&
+          signature == other.signature;
 }
 
 /// Which structural transform to run.
@@ -281,6 +368,9 @@ enum PdfTransformKind {
 
   /// Reorder, repeat or leave out pages (#123).
   arrange,
+
+  /// Draw a signature on a page (roadmap phase 10).
+  sign,
   ;
 }
 

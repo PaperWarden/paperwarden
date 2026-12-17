@@ -139,6 +139,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRefusal dco_decode_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
+  PdfSignature dco_decode_box_autoadd_pdf_signature(dynamic raw);
+
+  @protected
   PdfTransform dco_decode_box_autoadd_pdf_transform(dynamic raw);
 
   @protected
@@ -193,6 +196,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PdfProperty> dco_decode_list_pdf_property(dynamic raw);
 
   @protected
+  Uint16List dco_decode_list_prim_u_16_strict(dynamic raw);
+
+  @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw);
 
   @protected
@@ -214,6 +220,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRefusal? dco_decode_opt_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
+  PdfSignature? dco_decode_opt_box_autoadd_pdf_signature(dynamic raw);
+
+  @protected
   RefusalReason? dco_decode_opt_box_autoadd_refusal_reason(dynamic raw);
 
   @protected
@@ -229,10 +238,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PdfHiddenData dco_decode_pdf_hidden_data(dynamic raw);
 
   @protected
+  PdfInk dco_decode_pdf_ink(dynamic raw);
+
+  @protected
   PdfInspection dco_decode_pdf_inspection(dynamic raw);
 
   @protected
   PdfProperty dco_decode_pdf_property(dynamic raw);
+
+  @protected
+  PdfSignature dco_decode_pdf_signature(dynamic raw);
 
   @protected
   PdfTransform dco_decode_pdf_transform(dynamic raw);
@@ -263,6 +278,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TransformedPdf dco_decode_transformed_pdf(dynamic raw);
+
+  @protected
+  int dco_decode_u_16(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -358,6 +376,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  PdfSignature sse_decode_box_autoadd_pdf_signature(
+      SseDeserializer deserializer);
+
+  @protected
   PdfTransform sse_decode_box_autoadd_pdf_transform(
       SseDeserializer deserializer);
 
@@ -417,6 +439,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<PdfProperty> sse_decode_list_pdf_property(SseDeserializer deserializer);
 
   @protected
+  Uint16List sse_decode_list_prim_u_16_strict(SseDeserializer deserializer);
+
+  @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer);
 
   @protected
@@ -440,6 +465,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  PdfSignature? sse_decode_opt_box_autoadd_pdf_signature(
+      SseDeserializer deserializer);
+
+  @protected
   RefusalReason? sse_decode_opt_box_autoadd_refusal_reason(
       SseDeserializer deserializer);
 
@@ -456,10 +485,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PdfHiddenData sse_decode_pdf_hidden_data(SseDeserializer deserializer);
 
   @protected
+  PdfInk sse_decode_pdf_ink(SseDeserializer deserializer);
+
+  @protected
   PdfInspection sse_decode_pdf_inspection(SseDeserializer deserializer);
 
   @protected
   PdfProperty sse_decode_pdf_property(SseDeserializer deserializer);
+
+  @protected
+  PdfSignature sse_decode_pdf_signature(SseDeserializer deserializer);
 
   @protected
   PdfTransform sse_decode_pdf_transform(SseDeserializer deserializer);
@@ -491,6 +526,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   TransformedPdf sse_decode_transformed_pdf(SseDeserializer deserializer);
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer);
 
   @protected
   int sse_decode_u_32(SseDeserializer deserializer);
@@ -618,6 +656,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       BackupRefusal self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_pdf_signature(
+      PdfSignature self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_pdf_transform(
       PdfTransform self, SseSerializer serializer);
 
@@ -680,6 +722,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<PdfProperty> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_prim_u_16_strict(
+      Uint16List self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_u_32_strict(
       Uint32List self, SseSerializer serializer);
 
@@ -705,6 +751,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       BackupRefusal? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_pdf_signature(
+      PdfSignature? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_refusal_reason(
       RefusalReason? self, SseSerializer serializer);
 
@@ -722,10 +772,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_pdf_hidden_data(PdfHiddenData self, SseSerializer serializer);
 
   @protected
+  void sse_encode_pdf_ink(PdfInk self, SseSerializer serializer);
+
+  @protected
   void sse_encode_pdf_inspection(PdfInspection self, SseSerializer serializer);
 
   @protected
   void sse_encode_pdf_property(PdfProperty self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_signature(PdfSignature self, SseSerializer serializer);
 
   @protected
   void sse_encode_pdf_transform(PdfTransform self, SseSerializer serializer);
@@ -761,6 +817,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_transformed_pdf(
       TransformedPdf self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

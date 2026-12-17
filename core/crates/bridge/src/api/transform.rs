@@ -26,7 +26,9 @@ use paperwarden_core::validation::{MagicBytes, Rejection};
 use paperwarden_core::{JobLimits, JobRunner, Notice, Operation};
 use paperwarden_pdf::precheck;
 use paperwarden_pdf_scan::{scan, ScanLimits};
-use paperwarden_qpdf::{Clean, CompressLevel, PageRange, Rotation, Transform};
+use paperwarden_qpdf::{
+    Clean, CompressLevel, Ink, PageRange, Placement, Rotation, Signature, Transform,
+};
 use paperwarden_service::{ServiceStatus, DEFAULT_MEMORY_BUDGET, MAX_TIME_LIMIT};
 
 use super::document::{document_notice, DocumentNotice};
@@ -52,6 +54,72 @@ pub enum PdfTransformKind {
     Sanitize,
     /// Reorder, repeat or leave out pages (#123).
     Arrange,
+    /// Draw a signature on a page (roadmap phase 10).
+    Sign,
+}
+
+/// The colour of a drawn signature.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum PdfInk {
+    /// Black.
+    #[default]
+    Black,
+    /// Dark blue.
+    Blue,
+}
+
+/// A drawn signature and where it goes, for [`PdfTransformKind::Sign`].
+/// Positions are fractions in units of 1/65535: the placement of the page as
+/// shown, the points of the placement, both from the top-left corner.
+#[derive(Clone, Debug, Default, Eq, PartialEq)]
+pub struct PdfSignature {
+    /// The page, from 1.
+    pub page: u32,
+    /// The placement's left edge.
+    pub x: u16,
+    /// The placement's top edge.
+    pub y: u16,
+    /// The placement's width.
+    pub width: u16,
+    /// The placement's height.
+    pub height: u16,
+    /// The colour.
+    pub ink: PdfInk,
+    /// How many points each stroke has.
+    pub stroke_lengths: Vec<u16>,
+    /// Every stroke's points, in order, as x then y.
+    pub points: Vec<u16>,
+}
+
+impl PdfSignature {
+    fn to_signature(&self) -> Result<Signature, BridgeError> {
+        let total: usize = self.stroke_lengths.iter().map(|&n| usize::from(n)).sum();
+        if total.checked_mul(2) != Some(self.points.len()) {
+            return Err(BridgeError::invalid_input(
+                "the signature's points don't match its strokes",
+            ));
+        }
+        let mut pairs = self.points.as_chunks::<2>().0.iter().map(|&[x, y]| (x, y));
+        let strokes = self
+            .stroke_lengths
+            .iter()
+            .map(|&n| pairs.by_ref().take(usize::from(n)).collect())
+            .collect();
+        Ok(Signature {
+            page: self.page,
+            place: Placement {
+                x: self.x,
+                y: self.y,
+                width: self.width,
+                height: self.height,
+            },
+            ink: match self.ink {
+                PdfInk::Black => Ink::Black,
+                PdfInk::Blue => Ink::Blue,
+            },
+            strokes,
+        })
+    }
 }
 
 /// What [`PdfTransformKind::Sanitize`] removes. Earlier saved versions
@@ -101,6 +169,8 @@ pub struct PdfTransform {
     pub clean: PdfClean,
     /// For Arrange: the source page (from 1) of each page of the result.
     pub order: Vec<u32>,
+    /// For Sign: the signature.
+    pub signature: Option<PdfSignature>,
 }
 
 impl PdfTransform {
@@ -133,6 +203,13 @@ impl PdfTransform {
                     PdfCompressLevel::Balanced => CompressLevel::Balanced,
                     PdfCompressLevel::Smallest => CompressLevel::Smallest,
                 },
+            },
+            PdfTransformKind::Sign => Transform::Sign {
+                signature: self
+                    .signature
+                    .as_ref()
+                    .ok_or_else(|| BridgeError::invalid_input("there is no signature"))?
+                    .to_signature()?,
             },
             PdfTransformKind::Arrange => Transform::Arrange {
                 order: self.order.clone(),
@@ -636,6 +713,7 @@ mod tests {
             compress_level: PdfCompressLevel::Balanced,
             clean: PdfClean::default(),
             order: Vec::new(),
+            signature: None,
         }
     }
 
@@ -787,6 +865,72 @@ mod tests {
         )
         .unwrap();
         assert!(done.bytes > 0);
+    }
+
+    #[test]
+    fn signing_sends_the_strokes_to_the_service() {
+        let dirs = Dirs::new("sign");
+        let signature = PdfSignature {
+            page: 2,
+            x: 10,
+            y: 20,
+            width: 3000,
+            height: 1000,
+            ink: PdfInk::Blue,
+            stroke_lengths: vec![2, 1],
+            points: vec![1, 2, 3, 4, 5, 6],
+        };
+        let sign = PdfTransform {
+            kind: PdfTransformKind::Sign,
+            signature: Some(signature.clone()),
+            ..rewrite()
+        };
+        let input = corpus("valid/pdf/two-pages-flate.pdf");
+        let done = run(&dirs, &input, &sign, |request| {
+            assert_eq!(
+                Transform::decode(&request.transform),
+                Some(Transform::Sign {
+                    signature: Signature {
+                        page: 2,
+                        place: Placement {
+                            x: 10,
+                            y: 20,
+                            width: 3000,
+                            height: 1000
+                        },
+                        ink: Ink::Blue,
+                        strokes: vec![vec![(1, 2), (3, 4)], vec![(5, 6)]],
+                    }
+                })
+            );
+            fs::copy(&request.input, &request.output).unwrap();
+            finished(ServiceStatus::Transformed)
+        })
+        .unwrap();
+        assert!(done.bytes > 0);
+
+        // Points that don't match the strokes, and no signature at all, are
+        // refused before any job starts.
+        for bad in [
+            Some(PdfSignature {
+                points: vec![1, 2, 3],
+                ..signature.clone()
+            }),
+            Some(PdfSignature {
+                stroke_lengths: vec![2, 2],
+                ..signature
+            }),
+            None,
+        ] {
+            let sign = PdfTransform {
+                kind: PdfTransformKind::Sign,
+                signature: bad,
+                ..rewrite()
+            };
+            let error = run(&dirs, &input, &sign, |_| unreachable!("no job runs")).unwrap_err();
+            assert_eq!(error.kind, BridgeErrorKind::InvalidInput);
+        }
+        dirs.assert_no_workspace();
     }
 
     #[test]
