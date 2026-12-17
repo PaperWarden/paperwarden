@@ -142,6 +142,7 @@ PdfTransform transformOf(
       links: false,
       comments: false),
   List<int> order = const [],
+  PdfSignature? signature,
 }) =>
     PdfTransform(
       kind: kind,
@@ -153,6 +154,7 @@ PdfTransform transformOf(
       compressLevel: compressLevel,
       clean: clean,
       order: Uint32List.fromList(order),
+      signature: signature,
     );
 
 int count(List<int> haystack, String needle) {
@@ -325,6 +327,56 @@ void main() {
     final past = destination();
     await expectLater(
       run(three, transformOf(PdfTransformKind.arrange, order: [4]), out: past),
+      throwsA(isA<BridgeError>()),
+    );
+    expect(File(past).existsSync(), isFalse);
+    expectNoWorkspace();
+  });
+
+  test('a signature is drawn on its page in the service', () async {
+    final signed = destination();
+    await run(
+      three,
+      transformOf(
+        PdfTransformKind.sign,
+        signature: PdfSignature(
+          page: 2,
+          x: 32768,
+          y: 49152,
+          width: 16384,
+          height: 8192,
+          ink: PdfInk.blue,
+          strokeLengths: Uint16List.fromList([3, 1]),
+          points: Uint16List.fromList([0, 0, 32768, 65535, 65535, 0, 1, 1]),
+        ),
+      ),
+      out: signed,
+    );
+    final check = await checkPdf(path: signed, cancel: CancelHandle());
+    expect(check.refusal, isNull);
+    expect(count(File(signed).readAsBytesSync(), '/Type /Page '), 3);
+    expectNoWorkspace();
+
+    // A page past the end is refused, and leaves nothing behind.
+    final past = destination();
+    await expectLater(
+      run(
+        three,
+        transformOf(
+          PdfTransformKind.sign,
+          signature: PdfSignature(
+            page: 4,
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            ink: PdfInk.black,
+            strokeLengths: Uint16List.fromList([1]),
+            points: Uint16List.fromList([0, 0]),
+          ),
+        ),
+        out: past,
+      ),
       throwsA(isA<BridgeError>()),
     );
     expect(File(past).existsSync(), isFalse);

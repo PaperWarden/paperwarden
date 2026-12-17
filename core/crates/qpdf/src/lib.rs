@@ -28,6 +28,13 @@ mod ffi;
 )]
 mod images;
 pub mod service;
+#[cfg_attr(
+    not(paperwarden_qpdf),
+    allow(dead_code, reason = "the drawing is used only when qpdf is built in")
+)]
+mod sign;
+
+pub use sign::{Ink, Placement, Signature, MAX_SIGNATURE_POINTS, MAX_SIGNATURE_STROKES};
 
 use paperwarden_core::engine::{
     EngineError, Interruption, OutputVerifier, ProcessContext, Processor,
@@ -330,6 +337,14 @@ pub enum Transform {
         /// The source page for each page of the result.
         order: Vec<u32>,
     },
+    /// Draw a signature on a page, as vector strokes in the page's content
+    /// (roadmap phase 10). The page's own content is kept as it was, in its
+    /// own graphics state. A visible signature only, not a digital one.
+    /// Runs in memory only ([`transform_bytes`]).
+    Sign {
+        /// What to draw, and where.
+        signature: Signature,
+    },
 }
 
 impl Transform {
@@ -440,6 +455,9 @@ fn job_json(input: &Path, output: &Path, transform: &Transform) -> Result<String
             return Err(QpdfError::InvalidArgument(
                 "arranging pages runs in memory only",
             ))
+        }
+        Transform::Sign { .. } => {
+            return Err(QpdfError::InvalidArgument("signing runs in memory only"))
         }
     }
     json.push('}');
@@ -611,6 +629,10 @@ pub fn transform_bytes(
                     .collect::<Result<_, _>>()?,
             )
         }
+        Transform::Sign { signature } => {
+            signature.check()?;
+            MemoryOp::Sign(signature.clone())
+        }
     };
     memory(
         input,
@@ -705,6 +727,8 @@ enum MemoryOp {
     Sanitize(Clean),
     /// Zero-based source pages, in result order.
     Arrange(Vec<u32>),
+    /// A checked signature.
+    Sign(Signature),
 }
 
 #[cfg(paperwarden_qpdf)]
@@ -745,6 +769,7 @@ fn memory(
         (&MemoryOp::Compress(settings), _) => Op::Compress(settings),
         (&MemoryOp::Sanitize(clean), _) => Op::Sanitize(clean),
         (MemoryOp::Arrange(order), _) => Op::Arrange(order),
+        (MemoryOp::Sign(signature), _) => Op::Sign(signature),
     };
     ffi::transform_memory(input, password.map(Secret::get), &op, limit)
         .map(transformed)
@@ -782,6 +807,10 @@ impl<'a> SpecReader<'a> {
 
     fn byte(&mut self) -> Option<u8> {
         self.take(1)?.first().copied()
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
     }
 
     fn u32(&mut self) -> Option<u32> {
@@ -864,6 +893,27 @@ impl Transform {
                 out.push(8);
                 out.push(clean.bits());
             }
+            Self::Sign { signature } => {
+                out.push(10);
+                out.extend_from_slice(&signature.page.to_le_bytes());
+                let place = signature.place;
+                for value in [place.x, place.y, place.width, place.height] {
+                    out.extend_from_slice(&value.to_le_bytes());
+                }
+                out.push(match signature.ink {
+                    Ink::Black => 1,
+                    Ink::Blue => 2,
+                });
+                let count = |len: usize| u16::try_from(len).unwrap_or(u16::MAX).to_le_bytes();
+                out.extend_from_slice(&count(signature.strokes.len()));
+                for stroke in &signature.strokes {
+                    out.extend_from_slice(&count(stroke.len()));
+                    for (x, y) in stroke {
+                        out.extend_from_slice(&x.to_le_bytes());
+                        out.extend_from_slice(&y.to_le_bytes());
+                    }
+                }
+            }
             Self::Arrange { order } => {
                 out.push(9);
                 let count = u32::try_from(order.len()).unwrap_or(u32::MAX);
@@ -931,6 +981,36 @@ impl Transform {
                     .map(|_| reader.u32())
                     .collect::<Option<Vec<_>>>()?;
                 Self::Arrange { order }
+            }
+            10 => {
+                let page = reader.u32()?;
+                let place = Placement {
+                    x: reader.u16()?,
+                    y: reader.u16()?,
+                    width: reader.u16()?,
+                    height: reader.u16()?,
+                };
+                let ink = match reader.byte()? {
+                    1 => Ink::Black,
+                    2 => Ink::Blue,
+                    _ => return None,
+                };
+                let strokes = (0..reader.u16()?)
+                    .map(|_| {
+                        (0..reader.u16()?)
+                            .map(|_| Some((reader.u16()?, reader.u16()?)))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let signature = Signature {
+                    page,
+                    place,
+                    ink,
+                    strokes,
+                };
+                // Only what could be signed is read back.
+                signature.check().ok()?;
+                Self::Sign { signature }
             }
             _ => return None,
         };
@@ -1337,6 +1417,36 @@ mod tests {
             Transform::Arrange {
                 order: (1..=1000).collect(),
             },
+            Transform::Sign {
+                signature: Signature {
+                    page: 3,
+                    place: Placement {
+                        x: 100,
+                        y: 200,
+                        width: 3000,
+                        height: 1000,
+                    },
+                    ink: Ink::Blue,
+                    strokes: vec![vec![(1, 2), (3, 4)], vec![(65_535, 0)]],
+                },
+            },
+            // The largest signature fits in a spec.
+            Transform::Sign {
+                signature: Signature {
+                    page: u32::MAX,
+                    place: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 65_535,
+                        height: 65_535,
+                    },
+                    ink: Ink::Black,
+                    strokes: vec![
+                        vec![(7, 7); MAX_SIGNATURE_POINTS / MAX_SIGNATURE_STROKES];
+                        MAX_SIGNATURE_STROKES
+                    ],
+                },
+            },
         ];
         for transform in transforms {
             let bytes = transform.encode().unwrap();
@@ -1359,6 +1469,19 @@ mod tests {
             },
             Transform::Sanitize { clean: Clean::ALL },
             Transform::Arrange { order: vec![1] },
+            Transform::Sign {
+                signature: Signature {
+                    page: 1,
+                    place: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    },
+                    ink: Ink::Black,
+                    strokes: vec![vec![(0, 0)]],
+                },
+            },
         ] {
             assert!(matches!(
                 job_json(Path::new("a"), Path::new("b"), &transform),
@@ -1400,6 +1523,15 @@ mod tests {
             b"PWT1\x08",
             b"PWT1\x08\x20",
             b"PWT1\x08\xff",
+            b"PWT1\x0a",
+            // A signature in an ink that doesn't exist.
+            b"PWT1\x0a\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x00\x03\x01\x00\x01\x00\x00\x00\x00\x00",
+            // With no strokes.
+            b"PWT1\x0a\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00",
+            // Reaching past the right edge.
+            b"PWT1\x0a\x01\x00\x00\x00\x01\x00\x00\x00\xff\xff\x01\x00\x01\x01\x00\x01\x00\x00\x00\x00\x00",
+            // On page 0.
+            b"PWT1\x0a\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x00\x01\x01\x00\x01\x00\x00\x00\x00\x00",
         ] {
             assert_eq!(Transform::decode(bad), None, "{bad:?}");
         }
@@ -1410,6 +1542,19 @@ mod tests {
         let one = b"%PDF-1.7\n";
         let invalid = [
             Transform::Merge { others: Vec::new() },
+            Transform::Sign {
+                signature: Signature {
+                    page: 1,
+                    place: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    },
+                    ink: Ink::Black,
+                    strokes: Vec::new(),
+                },
+            },
             Transform::Encrypt {
                 user: "u".into(),
                 owner: String::new(),

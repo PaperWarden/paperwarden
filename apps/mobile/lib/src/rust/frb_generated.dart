@@ -75,7 +75,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -677409563;
+  int get rustContentHash => 1427756026;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -154,6 +154,10 @@ abstract class RustLibApi extends BaseApi {
   Future<SettingsStore> crateApiSettingsOpenSettings({required String path});
 
   Future<PdfClean> crateApiTransformPdfCleanDefault();
+
+  Future<PdfInk> crateApiTransformPdfInkDefault();
+
+  Future<PdfSignature> crateApiTransformPdfSignatureDefault();
 
   Future<PickedCopy> crateApiPickedPreparePickedCopy(
       {required String pickedDir});
@@ -878,6 +882,54 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<PdfInk> crateApiTransformPdfInkDefault() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 25, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_pdf_ink,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiTransformPdfInkDefaultConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiTransformPdfInkDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "pdf_ink_default",
+        argNames: [],
+      );
+
+  @override
+  Future<PdfSignature> crateApiTransformPdfSignatureDefault() {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 26, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_pdf_signature,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiTransformPdfSignatureDefaultConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiTransformPdfSignatureDefaultConstMeta =>
+      const TaskConstMeta(
+        debugName: "pdf_signature_default",
+        argNames: [],
+      );
+
+  @override
   Future<PickedCopy> crateApiPickedPreparePickedCopy(
       {required String pickedDir}) {
     return handler.executeNormal(NormalTask(
@@ -885,7 +937,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 25, port: port_);
+            funcId: 27, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData:
@@ -920,7 +972,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 26, port: port_);
+            funcId: 28, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_recognized_text,
@@ -944,7 +996,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(jobsDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 27, port: port_);
+            funcId: 29, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -968,7 +1020,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(pickedDir, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 28, port: port_);
+            funcId: 30, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -1010,7 +1062,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 29, port: port_);
+            funcId: 31, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_rendered_pdf,
@@ -1058,7 +1110,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 30, port: port_);
+            funcId: 32, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -1082,7 +1134,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_scan_mode(that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 31, port: port_);
+            funcId: 33, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_i_32,
@@ -1119,7 +1171,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 32, port: port_);
+            funcId: 34, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_scanned_page,
@@ -1163,7 +1215,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 33, port: port_);
+            funcId: 35, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -1194,7 +1246,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(id, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 34)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 36)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -1589,6 +1641,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfSignature dco_decode_box_autoadd_pdf_signature(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_pdf_signature(raw);
+  }
+
+  @protected
   PdfTransform dco_decode_box_autoadd_pdf_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_pdf_transform(raw);
@@ -1734,6 +1792,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint16List dco_decode_list_prim_u_16_strict(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as Uint16List;
+  }
+
+  @protected
   Uint32List dco_decode_list_prim_u_32_strict(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as Uint32List;
@@ -1797,6 +1861,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfSignature? dco_decode_opt_box_autoadd_pdf_signature(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_pdf_signature(raw);
+  }
+
+  @protected
   RefusalReason? dco_decode_opt_box_autoadd_refusal_reason(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_refusal_reason(raw);
@@ -1836,6 +1906,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfInk dco_decode_pdf_ink(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return PdfInk.values[raw as int];
+  }
+
+  @protected
   PdfInspection dco_decode_pdf_inspection(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -1864,11 +1940,29 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfSignature dco_decode_pdf_signature(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 8)
+      throw Exception('unexpected arr length: expect 8 but see ${arr.length}');
+    return PdfSignature(
+      page: dco_decode_u_32(arr[0]),
+      x: dco_decode_u_16(arr[1]),
+      y: dco_decode_u_16(arr[2]),
+      width: dco_decode_u_16(arr[3]),
+      height: dco_decode_u_16(arr[4]),
+      ink: dco_decode_pdf_ink(arr[5]),
+      strokeLengths: dco_decode_list_prim_u_16_strict(arr[6]),
+      points: dco_decode_list_prim_u_16_strict(arr[7]),
+    );
+  }
+
+  @protected
   PdfTransform dco_decode_pdf_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 9)
-      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
     return PdfTransform(
       kind: dco_decode_pdf_transform_kind(arr[0]),
       quarterTurns: dco_decode_u_8(arr[1]),
@@ -1879,6 +1973,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       compressLevel: dco_decode_pdf_compress_level(arr[6]),
       clean: dco_decode_pdf_clean(arr[7]),
       order: dco_decode_list_prim_u_32_strict(arr[8]),
+      signature: dco_decode_opt_box_autoadd_pdf_signature(arr[9]),
     );
   }
 
@@ -1981,6 +2076,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       bytes: dco_decode_u_64(arr[0]),
       notices: dco_decode_list_document_notice(arr[1]),
     );
+  }
+
+  @protected
+  int dco_decode_u_16(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as int;
   }
 
   @protected
@@ -2171,6 +2272,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfSignature sse_decode_box_autoadd_pdf_signature(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_pdf_signature(deserializer));
+  }
+
+  @protected
   PdfTransform sse_decode_box_autoadd_pdf_transform(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -2343,6 +2451,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  Uint16List sse_decode_list_prim_u_16_strict(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final len_ = sse_decode_i_32(deserializer);
+    return deserializer.buffer.getUint16List(len_);
+  }
+
+  @protected
   Uint32List sse_decode_list_prim_u_32_strict(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final len_ = sse_decode_i_32(deserializer);
@@ -2426,6 +2541,18 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfSignature? sse_decode_opt_box_autoadd_pdf_signature(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_pdf_signature(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   RefusalReason? sse_decode_opt_box_autoadd_refusal_reason(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -2479,6 +2606,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfInk sse_decode_pdf_ink(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final inner = sse_decode_i_32(deserializer);
+    return PdfInk.values[inner];
+  }
+
+  @protected
   PdfInspection sse_decode_pdf_inspection(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final var_refusal = sse_decode_opt_box_autoadd_refusal_reason(deserializer);
@@ -2505,6 +2639,28 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  PdfSignature sse_decode_pdf_signature(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    final var_page = sse_decode_u_32(deserializer);
+    final var_x = sse_decode_u_16(deserializer);
+    final var_y = sse_decode_u_16(deserializer);
+    final var_width = sse_decode_u_16(deserializer);
+    final var_height = sse_decode_u_16(deserializer);
+    final var_ink = sse_decode_pdf_ink(deserializer);
+    final var_strokeLengths = sse_decode_list_prim_u_16_strict(deserializer);
+    final var_points = sse_decode_list_prim_u_16_strict(deserializer);
+    return PdfSignature(
+        page: var_page,
+        x: var_x,
+        y: var_y,
+        width: var_width,
+        height: var_height,
+        ink: var_ink,
+        strokeLengths: var_strokeLengths,
+        points: var_points);
+  }
+
+  @protected
   PdfTransform sse_decode_pdf_transform(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     final var_kind = sse_decode_pdf_transform_kind(deserializer);
@@ -2516,6 +2672,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     final var_compressLevel = sse_decode_pdf_compress_level(deserializer);
     final var_clean = sse_decode_pdf_clean(deserializer);
     final var_order = sse_decode_list_prim_u_32_strict(deserializer);
+    final var_signature =
+        sse_decode_opt_box_autoadd_pdf_signature(deserializer);
     return PdfTransform(
         kind: var_kind,
         quarterTurns: var_quarterTurns,
@@ -2525,7 +2683,8 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         ownerPassword: var_ownerPassword,
         compressLevel: var_compressLevel,
         clean: var_clean,
-        order: var_order);
+        order: var_order,
+        signature: var_signature);
   }
 
   @protected
@@ -2625,6 +2784,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     final var_bytes = sse_decode_u_64(deserializer);
     final var_notices = sse_decode_list_document_notice(deserializer);
     return TransformedPdf(bytes: var_bytes, notices: var_notices);
+  }
+
+  @protected
+  int sse_decode_u_16(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return deserializer.buffer.getUint16();
   }
 
   @protected
@@ -2877,6 +3042,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_box_autoadd_pdf_signature(
+      PdfSignature self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_pdf_signature(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_pdf_transform(
       PdfTransform self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -3020,6 +3192,14 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_list_prim_u_16_strict(
+      Uint16List self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    serializer.buffer.putUint16List(self);
+  }
+
+  @protected
   void sse_encode_list_prim_u_32_strict(
       Uint32List self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -3090,6 +3270,17 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_pdf_signature(
+      PdfSignature? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_pdf_signature(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_refusal_reason(
       RefusalReason? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -3135,6 +3326,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_pdf_ink(PdfInk self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_pdf_inspection(PdfInspection self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_opt_box_autoadd_refusal_reason(self.refusal, serializer);
@@ -3153,6 +3350,19 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   }
 
   @protected
+  void sse_encode_pdf_signature(PdfSignature self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.page, serializer);
+    sse_encode_u_16(self.x, serializer);
+    sse_encode_u_16(self.y, serializer);
+    sse_encode_u_16(self.width, serializer);
+    sse_encode_u_16(self.height, serializer);
+    sse_encode_pdf_ink(self.ink, serializer);
+    sse_encode_list_prim_u_16_strict(self.strokeLengths, serializer);
+    sse_encode_list_prim_u_16_strict(self.points, serializer);
+  }
+
+  @protected
   void sse_encode_pdf_transform(PdfTransform self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_pdf_transform_kind(self.kind, serializer);
@@ -3164,6 +3374,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     sse_encode_pdf_compress_level(self.compressLevel, serializer);
     sse_encode_pdf_clean(self.clean, serializer);
     sse_encode_list_prim_u_32_strict(self.order, serializer);
+    sse_encode_opt_box_autoadd_pdf_signature(self.signature, serializer);
   }
 
   @protected
@@ -3240,6 +3451,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_64(self.bytes, serializer);
     sse_encode_list_document_notice(self.notices, serializer);
+  }
+
+  @protected
+  void sse_encode_u_16(int self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    serializer.buffer.putUint16(self);
   }
 
   @protected

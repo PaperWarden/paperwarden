@@ -7,6 +7,7 @@ import 'organize_screen.dart';
 import 'pdf_tool_screen.dart';
 import 'privacy_screen.dart';
 import 'scan_screen.dart';
+import 'sign_screen.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -56,6 +57,12 @@ class ToolsScreen extends StatelessWidget {
       (BuildContext context) => const OcrScreen(),
     ),
     (
+      Icons.draw_outlined,
+      'Sign',
+      'Draw your signature on a PDF',
+      (BuildContext context) => const SignScreen(),
+    ),
+    (
       Icons.privacy_tip_outlined,
       'Privacy',
       'See and remove hidden data',
@@ -72,7 +79,6 @@ class ToolsScreen extends StatelessWidget {
 
   static const _tools = [
     (Icons.sync, 'Convert', 'Export between formats'),
-    (Icons.draw_outlined, 'Sign', 'Add and place signatures'),
   ];
 
   @override

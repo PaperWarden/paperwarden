@@ -13,7 +13,7 @@
 //! data.
 
 use crate::images::{self, Data, Settings, Source};
-use crate::Clean;
+use crate::{Clean, Signature};
 use std::collections::{HashMap, HashSet};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
@@ -150,6 +150,9 @@ extern "C" {
     fn qpdf_oh_erase_item(qpdf: *mut QpdfData, oh: u32, at: c_int);
     fn qpdf_set_deterministic_ID(qpdf: *mut QpdfData, value: c_int);
     fn qpdf_is_encrypted(qpdf: *mut QpdfData) -> c_int;
+    fn qpdf_oh_new_stream(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_new_array(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_append_item(qpdf: *mut QpdfData, oh: u32, item: u32);
     fn qpdf_oh_replace_stream_data(
         qpdf: *mut QpdfData,
         stream: u32,
@@ -293,6 +296,8 @@ pub(crate) enum MemoryOp<'a> {
     /// A new document of these zero-based pages, in this order, repeats
     /// allowed.
     Arrange(&'a [u32]),
+    /// Draw a checked signature on its page.
+    Sign(&'a Signature),
 }
 
 /// Why [`transform_memory`] failed.
@@ -1073,6 +1078,17 @@ pub(crate) fn transform_memory(
             let warned = target.warned();
             (bytes, expected, source.warned() | warned)
         }
+        MemoryOp::Sign(signature) => {
+            let index = signature.page.checked_sub(1).ok_or(MemoryError::Outside)?;
+            if index >= pages {
+                return Err(MemoryError::Outside);
+            }
+            // SAFETY: the handle is live and holds a document. The page's
+            // boxes and rotation may be inherited; this puts them on it.
+            source.result(unsafe { qpdf_push_inherited_attributes_to_page(source.0) })?;
+            source.sign(source.page(index)?, signature);
+            (source.write(limit, None, false)?, pages, source.warned())
+        }
         MemoryOp::Arrange(order) => {
             // As for Extract, only the listed pages are copied.
             let target = Document::new()?;
@@ -1250,4 +1266,141 @@ pub(crate) fn get_global(param: c_int) -> Option<u32> {
     // SAFETY: `value` is a valid, writable u32 for the duration of the call.
     let result = unsafe { qpdf_global_get_uint32(param, &mut value) };
     (result <= 0xffff).then_some(value)
+}
+
+/// The page size used when a page has no usable `/MediaBox`, as PDFium
+/// does: US Letter.
+const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
+
+impl Document {
+    /// `dict`'s `key`, if it is an array of four finite numbers making a
+    /// box at least a point across each way, corners in order.
+    fn rect(&self, dict: u32, key: &CStr) -> Option<[f64; 4]> {
+        let value = self.key(dict, key);
+        let items = self.items(value);
+        let numbers: Vec<f64> = items
+            .iter()
+            // SAFETY: the handle is live; the value is read only if it is a
+            // number.
+            .filter_map(|&item| unsafe {
+                (qpdf_oh_is_number(self.0, item) != 0)
+                    .then(|| qpdf_oh_get_numeric_value(self.0, item))
+            })
+            .collect();
+        for item in items {
+            self.release(item);
+        }
+        self.release(value);
+        match numbers[..] {
+            [x1, y1, x2, y2]
+                if numbers.iter().all(|n| n.is_finite())
+                    && (x2 - x1).abs() >= 1.0
+                    && (y2 - y1).abs() >= 1.0 =>
+            {
+                Some([x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2)])
+            }
+            _ => None,
+        }
+    }
+
+    /// The part of `page` that is shown, as PDFium shows it: its crop box
+    /// within its media box.
+    fn shown_box(&self, page: u32) -> [f64; 4] {
+        let media = self.rect(page, c"/MediaBox").unwrap_or(LETTER);
+        let Some(crop) = self.rect(page, c"/CropBox") else {
+            return media;
+        };
+        let shown = [
+            crop[0].max(media[0]),
+            crop[1].max(media[1]),
+            crop[2].min(media[2]),
+            crop[3].min(media[3]),
+        ];
+        if shown[2] - shown[0] >= 1.0 && shown[3] - shown[1] >= 1.0 {
+            shown
+        } else {
+            media
+        }
+    }
+
+    /// How far `page` is turned clockwise, in quarter turns, read as PDFium
+    /// reads `/Rotate`.
+    fn quarter_turns(&self, page: u32) -> u8 {
+        let value = self.key(page, c"/Rotate");
+        // SAFETY: the handle is live; the value is read only if it is an
+        // integer.
+        let degrees = unsafe {
+            if qpdf_oh_is_integer(self.0, value) != 0 {
+                qpdf_oh_get_int_value_as_int(self.0, value)
+            } else {
+                0
+            }
+        };
+        self.release(value);
+        u8::try_from((degrees / 90).rem_euclid(4)).unwrap_or(0)
+    }
+
+    /// A new stream holding `data`, unfiltered: qpdf compresses it when it
+    /// writes.
+    fn new_stream(&self, data: &[u8]) -> u32 {
+        // SAFETY: the handle is live; `data` is valid for its length and
+        // copied by qpdf; the filter and its parameters are null, as for
+        // data that is not encoded.
+        unsafe {
+            let stream = qpdf_oh_new_stream(self.0);
+            let null = qpdf_oh_new_null(self.0);
+            qpdf_oh_replace_stream_data(self.0, stream, data.as_ptr(), data.len(), null, null);
+            self.release(null);
+            stream
+        }
+    }
+
+    /// Draws `signature` over `page`. The page's own content is wrapped in
+    /// `q` … `Q`, so nothing it leaves set (a colour, a transformation)
+    /// changes the signature, and is otherwise left as it is: it may be
+    /// shared with other pages, so only this page's `/Contents` changes.
+    fn sign(&self, page: u32, signature: &Signature) {
+        let content = signature.content(self.shown_box(page), self.quarter_turns(page));
+        let old = self.key(page, c"/Contents");
+        let (stream, _, array) = self.is_container(old);
+        let parts = if stream {
+            vec![old]
+        } else if array {
+            self.items(old)
+        } else {
+            Vec::new()
+        };
+        // SAFETY: the handle is live.
+        let contents = unsafe { qpdf_oh_new_array(self.0) };
+        // With content of its own, the page's is wrapped; without, the
+        // signature is all there is.
+        let (open, close) = if parts.is_empty() {
+            (None, self.new_stream(&content))
+        } else {
+            let mut closing = b"\nQ\n".to_vec();
+            closing.extend_from_slice(&content);
+            (Some(self.new_stream(b"q\n")), self.new_stream(&closing))
+        };
+        // SAFETY: the handle is live, and every handle appended or set
+        // belongs to this document.
+        unsafe {
+            if let Some(open) = open {
+                qpdf_oh_append_item(self.0, contents, open);
+            }
+            for &part in &parts {
+                qpdf_oh_append_item(self.0, contents, part);
+            }
+            qpdf_oh_append_item(self.0, contents, close);
+            qpdf_oh_replace_key(self.0, page, c"/Contents".as_ptr(), contents);
+        }
+        for handle in open.into_iter().chain([close, contents]) {
+            self.release(handle);
+        }
+        if array {
+            for part in parts {
+                self.release(part);
+            }
+        }
+        self.release(old);
+    }
 }
