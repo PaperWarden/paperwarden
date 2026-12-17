@@ -28,6 +28,10 @@ mod ffi;
 )]
 mod images;
 pub mod service;
+#[cfg_attr(
+    not(paperwarden_qpdf),
+    allow(dead_code, reason = "the drawing is used only when qpdf is built in")
+)]
 mod sign;
 
 pub use sign::{Ink, Placement, Signature, MAX_SIGNATURE_POINTS, MAX_SIGNATURE_STROKES};
