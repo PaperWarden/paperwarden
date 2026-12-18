@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
+import android.provider.DocumentsContract
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.MethodCall
@@ -23,6 +24,10 @@ import java.util.concurrent.Executors
  *   Instead of bytes, `path` names a finished file in this app's caches
  *   (a merged PDF, #111), which is copied without loading it whole.
  *   `mimeType` is one of [SAVE_TYPES].
+ * - `saveAll` (Convert, #126): the Storage Access Framework's "open
+ *   document tree", then each of `files` (a finished file in this app's
+ *   caches, a `name` and a `mimeType`) is copied into a new document in the
+ *   folder the user chose. The provider renames a name already taken.
  * - `open`: "open document", then at most `maxBytes` are read and handed to
  *   the core, which checks them. Nothing here reads the content.
  *
@@ -35,7 +40,11 @@ class BackupFiles(private val activity: Activity) {
         val bytes: ByteArray?,
         val maxBytes: Long,
         val source: File? = null,
+        val files: List<Saved> = emptyList(),
     )
+
+    /** One file for `saveAll`. */
+    private class Saved(val source: File, val name: String, val type: String)
 
     private var pending: Pending? = null
     private val io = Executors.newSingleThreadExecutor()
@@ -46,6 +55,7 @@ class BackupFiles(private val activity: Activity) {
             "databaseDir" -> result.success(activity.noBackupFilesDir.absolutePath)
             "save" -> save(call, result)
             "open" -> open(call, result)
+            "saveAll" -> saveAll(call, result)
             else -> result.notImplemented()
         }
     }
@@ -63,6 +73,21 @@ class BackupFiles(private val activity: Activity) {
             .setType(type)
             .putExtra(Intent.EXTRA_TITLE, name)
         start(Pending(SAVE, result, bytes, 0, source), intent)
+    }
+
+    private fun saveAll(call: MethodCall, result: MethodChannel.Result) {
+        if (pending != null) return result.error("busy", "a file dialog is already open", null)
+        val files = call.argument<List<Map<String, Any?>>>("files")?.map { file ->
+            val source = (file["path"] as? String)?.let(::cachedFile)
+            val name = file["name"] as? String
+            val type = file["mimeType"] as? String
+            if (source == null || name.isNullOrBlank() || type !in SAVE_TYPES) {
+                return result.error("invalid", "a file to save is not valid", null)
+            }
+            Saved(source, name, type!!)
+        }
+        if (files.isNullOrEmpty() || files.size > MAX_SAVE_ALL) return result.error("invalid", "no files", null)
+        start(Pending(SAVE_ALL, result, null, 0, files = files), Intent(Intent.ACTION_OPEN_DOCUMENT_TREE))
     }
 
     /**
@@ -99,7 +124,7 @@ class BackupFiles(private val activity: Activity) {
 
     /** From [MainActivity.onActivityResult]; true if the result was ours. */
     fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?): Boolean {
-        if (requestCode != SAVE && requestCode != OPEN) return false
+        if (requestCode != SAVE && requestCode != OPEN && requestCode != SAVE_ALL) return false
         val request = pending ?: return true
         pending = null
         val uri = data?.data
@@ -108,7 +133,11 @@ class BackupFiles(private val activity: Activity) {
             return true
         }
         io.execute {
-            val answer: Any = if (requestCode == SAVE) write(uri, request) else read(uri, request.maxBytes)
+            val answer: Any = when (requestCode) {
+                SAVE -> write(uri, request)
+                SAVE_ALL -> writeAll(uri, request.files)
+                else -> read(uri, request.maxBytes)
+            }
             main.post { request.result.success(answer) }
         }
         return true
@@ -131,6 +160,31 @@ class BackupFiles(private val activity: Activity) {
         "failed"
     } catch (error: SecurityException) {
         "failed"
+    }
+
+    /** Copies [files] into new documents in the folder [tree]; stops at the first failure. */
+    private fun writeAll(tree: Uri, files: List<Saved>): Map<String, Any> {
+        var saved = 0
+        fun failed() = mapOf("result" to "failed", "count" to saved)
+        try {
+            val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            for (file in files) {
+                val document = DocumentsContract.createDocument(activity.contentResolver, folder, file.type, file.name)
+                    ?: return failed()
+                val copied = activity.contentResolver.openOutputStream(document, "wt")?.use { output ->
+                    file.source.inputStream().use { it.copyTo(output) }
+                }
+                if (copied == null) return failed()
+                saved++
+            }
+        } catch (error: IOException) {
+            return failed()
+        } catch (error: SecurityException) {
+            return failed()
+        } catch (error: IllegalArgumentException) {
+            return failed()
+        }
+        return mapOf("result" to "saved", "count" to saved)
     }
 
     private fun read(uri: Uri, maxBytes: Long): Map<String, Any> = try {
@@ -158,8 +212,12 @@ class BackupFiles(private val activity: Activity) {
         // app-wide.
         private const val SAVE = 0x5058
         private const val OPEN = 0x5059
+        private const val SAVE_ALL = 0x505B
+
+        /** The most files one `saveAll` copies: a PDF's pages, bounded. */
+        private const val MAX_SAVE_ALL = 5000
 
         /** What `save` may be asked to create. */
-        private val SAVE_TYPES = setOf("application/json", "application/pdf", "text/plain")
+        private val SAVE_TYPES = setOf("application/json", "application/pdf", "text/plain", "image/png", "image/jpeg")
     }
 }

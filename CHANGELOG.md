@@ -4,6 +4,22 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Convert (Tools and Home, #126), built only on engines the app
+  already runs in its isolated service:
+  - PDF to pictures: each page drawn by PDFium as PNG or JPEG, at up to
+    1200, 2000 or 3500 pixels, saved together in a folder the user chooses
+    (the Storage Access Framework's folder picker; no permission).
+  - PDF to text: the text PDFium reads on every page, shown, copied or
+    saved as a .txt file. A PDF without text points to Recognize text.
+  - Picture to PNG or JPEG: decoded and written again in the image service,
+    optionally no larger than 2048 or 1024 pixels. The result is upright and
+    keeps no metadata (no camera details or location).
+  - The app never decodes a picture: it checks a converted file's structure
+    (format, size, complete) before saving it, and encodes page pictures
+    from the render service's verified PPM.
+  - Pictures to PDF links to Images to PDF. Word, Excel and PowerPoint are
+    not offered, and the screen says why: there is no Office engine
+    (`ARCHITECTURE.md`, PW-013).
 - Added Redact (Tools, #125, phase 9): drag boxes over what others must not
   see, on any pages, and save a redacted copy as a new PDF.
   - Nothing is just covered. In the isolated service, PDFium draws each
