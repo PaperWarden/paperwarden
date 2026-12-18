@@ -190,7 +190,7 @@ class PdfPicker(private val activity: Activity) {
         private val PICKABLE = setOf("application/pdf", "image/png", "image/jpeg")
         // Activity request codes are app-wide, and MainActivity offers each
         // result to the picker first: keep them distinct from BackupFiles'
-        // 0x5058 and 0x5059, or the picker swallows their results.
+        // 0x5058, 0x5059 and 0x505B, or the picker swallows their results.
         private const val REQUEST = 0x5057
         private const val CAPTURE = 0x505A
         private const val UNREADABLE = "unreadable"

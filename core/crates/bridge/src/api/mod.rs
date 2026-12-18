@@ -2,6 +2,7 @@
 //! generates bindings for everything public under this module, so keep it
 //! narrow (`ARCHITECTURE.md`: "Narrow, generated Flutter-to-Rust contract").
 
+pub mod convert;
 pub mod document;
 pub mod ocr;
 pub mod picked;
