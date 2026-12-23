@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 
+import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
+import 'ocr_screen.dart';
+import 'pdf_tool_screen.dart';
+import 'scan_screen.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -25,12 +29,35 @@ class ToolsScreen extends StatelessWidget {
       'Combine PDFs into one',
       (BuildContext context) => const MergeScreen(),
     ),
+    (
+      Icons.photo_camera_outlined,
+      'Scan',
+      'Photograph pages into a PDF',
+      (BuildContext context) => const ScanScreen(),
+    ),
+    (
+      Icons.collections_outlined,
+      'Images to PDF',
+      'Put photos and pictures in a PDF',
+      (BuildContext context) => const ImagesToPdfScreen(),
+    ),
+    (
+      Icons.document_scanner_outlined,
+      'Recognize text',
+      'Copy the text from a photo or scan',
+      (BuildContext context) => const OcrScreen(),
+    ),
+    for (final tool in PdfTool.values)
+      (
+        tool.icon,
+        tool.title,
+        tool.subtitle,
+        (BuildContext context) => PdfToolScreen(tool: tool),
+      ),
   ];
 
   static const _tools = [
     (Icons.sync, 'Convert', 'Export between formats'),
-    (Icons.picture_as_pdf_outlined, 'PDF Tools', 'Split, compress'),
-    (Icons.document_scanner_outlined, 'Scan & OCR', 'Scan and recognize text'),
     (Icons.privacy_tip_outlined, 'Privacy', 'Sanitize, redact, inspect'),
     (Icons.draw_outlined, 'Sign', 'Add and place signatures'),
   ];

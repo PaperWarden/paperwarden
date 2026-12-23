@@ -26,7 +26,7 @@ use paperwarden_core::validation::{MagicBytes, Rejection};
 use paperwarden_core::{JobLimits, JobRunner, Notice, Operation};
 use paperwarden_pdf::precheck;
 use paperwarden_pdf_scan::{scan, ScanLimits};
-use paperwarden_qpdf::{PageRange, Rotation, Transform};
+use paperwarden_qpdf::{CompressLevel, PageRange, Rotation, Transform};
 use paperwarden_service::{ServiceStatus, DEFAULT_MEMORY_BUDGET, MAX_TIME_LIMIT};
 
 use super::document::{document_notice, DocumentNotice};
@@ -46,6 +46,17 @@ pub enum PdfTransformKind {
     Encrypt,
     /// Remove encryption.
     Decrypt,
+    /// Make the document smaller (#118).
+    Compress,
+}
+
+/// How hard [`PdfTransformKind::Compress`] works on images.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PdfCompressLevel {
+    /// Images at most 150 pixels per inch, JPEG quality 75.
+    Balanced,
+    /// Images at most 100 pixels per inch, JPEG quality 55.
+    Smallest,
 }
 
 /// A structural transform of one PDF.
@@ -64,6 +75,8 @@ pub struct PdfTransform {
     pub password: String,
     /// For Encrypt: the owner password, which must not be empty.
     pub owner_password: String,
+    /// For Compress: how hard.
+    pub compress_level: PdfCompressLevel,
 }
 
 impl PdfTransform {
@@ -90,6 +103,12 @@ impl PdfTransform {
             },
             PdfTransformKind::Decrypt => Transform::Decrypt {
                 password: self.password.clone(),
+            },
+            PdfTransformKind::Compress => Transform::Compress {
+                level: match self.compress_level {
+                    PdfCompressLevel::Balanced => CompressLevel::Balanced,
+                    PdfCompressLevel::Smallest => CompressLevel::Smallest,
+                },
             },
         })
     }
@@ -472,13 +491,15 @@ fn outcome_result(outcome: EngineOutcome) -> Result<bool, EngineError> {
             | ServiceStatus::Unreadable
             | ServiceStatus::WriteFailed,
         ) => EngineError::Failed("the PDF engine could not run"),
-        // Render answers are never valid for a transform.
+        // Render, OCR and scan answers are never valid for a transform.
         Some(
             ServiceStatus::Rendered
             | ServiceStatus::OpenFailed
             | ServiceStatus::NoPages
             | ServiceStatus::TooManyPages
-            | ServiceStatus::PageFailed,
+            | ServiceStatus::PageFailed
+            | ServiceStatus::Recognized
+            | ServiceStatus::Scanned,
         )
         | None => EngineError::Failed("the PDF engine gave an unknown answer"),
     })
@@ -576,6 +597,7 @@ mod tests {
             last_page: None,
             password: String::new(),
             owner_password: String::new(),
+            compress_level: PdfCompressLevel::Balanced,
         }
     }
 
@@ -727,6 +749,31 @@ mod tests {
         )
         .unwrap();
         assert!(done.bytes > 0);
+    }
+
+    #[test]
+    fn compressing_sends_its_level_to_the_service() {
+        let dirs = Dirs::new("compress");
+        let compress = PdfTransform {
+            kind: PdfTransformKind::Compress,
+            compress_level: PdfCompressLevel::Smallest,
+            ..rewrite()
+        };
+        let input = corpus("valid/pdf/one-page.pdf");
+        let done = run(&dirs, &input, &compress, |request| {
+            assert_eq!(
+                Transform::decode(&request.transform),
+                Some(Transform::Compress {
+                    level: CompressLevel::Smallest
+                })
+            );
+            // The service's answer: the same document, rewritten.
+            fs::copy(&request.input, &request.output).unwrap();
+            finished(ServiceStatus::Transformed)
+        })
+        .unwrap();
+        assert!(done.bytes > 0);
+        dirs.assert_no_workspace();
     }
 
     #[test]

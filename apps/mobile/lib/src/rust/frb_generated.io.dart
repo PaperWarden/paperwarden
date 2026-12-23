@@ -4,9 +4,11 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/document.dart';
+import 'api/ocr.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
 import 'api/render.dart';
+import 'api/scan.dart';
 import 'api/settings.dart';
 import 'api/transform.dart';
 import 'dart:async';
@@ -80,6 +82,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   FutureOr<EngineOutcome> Function(MergeRequest)
       dco_decode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
+          dynamic raw);
+
+  @protected
+  FutureOr<EngineOutcome> Function(OcrServiceRequest)
+      dco_decode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
+          dynamic raw);
+
+  @protected
+  FutureOr<EngineOutcome> Function(ScanServiceRequest)
+      dco_decode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
           dynamic raw);
 
   @protected
@@ -187,6 +199,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergeRequest dco_decode_merge_request(dynamic raw);
 
   @protected
+  OcrServiceRequest dco_decode_ocr_service_request(dynamic raw);
+
+  @protected
   String? dco_decode_opt_String(dynamic raw);
 
   @protected
@@ -199,16 +214,31 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  PdfCompressLevel dco_decode_pdf_compress_level(dynamic raw);
+
+  @protected
   PdfTransform dco_decode_pdf_transform(dynamic raw);
 
   @protected
   PdfTransformKind dco_decode_pdf_transform_kind(dynamic raw);
 
   @protected
+  RecognizedText dco_decode_recognized_text(dynamic raw);
+
+  @protected
   RefusalReason dco_decode_refusal_reason(dynamic raw);
 
   @protected
   RenderedPdf dco_decode_rendered_pdf(dynamic raw);
+
+  @protected
+  ScanMode dco_decode_scan_mode(dynamic raw);
+
+  @protected
+  ScanServiceRequest dco_decode_scan_service_request(dynamic raw);
+
+  @protected
+  ScannedPage dco_decode_scanned_page(dynamic raw);
 
   @protected
   TransformRequest dco_decode_transform_request(dynamic raw);
@@ -375,6 +405,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   MergeRequest sse_decode_merge_request(SseDeserializer deserializer);
 
   @protected
+  OcrServiceRequest sse_decode_ocr_service_request(
+      SseDeserializer deserializer);
+
+  @protected
   String? sse_decode_opt_String(SseDeserializer deserializer);
 
   @protected
@@ -389,16 +423,32 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  PdfCompressLevel sse_decode_pdf_compress_level(SseDeserializer deserializer);
+
+  @protected
   PdfTransform sse_decode_pdf_transform(SseDeserializer deserializer);
 
   @protected
   PdfTransformKind sse_decode_pdf_transform_kind(SseDeserializer deserializer);
 
   @protected
+  RecognizedText sse_decode_recognized_text(SseDeserializer deserializer);
+
+  @protected
   RefusalReason sse_decode_refusal_reason(SseDeserializer deserializer);
 
   @protected
   RenderedPdf sse_decode_rendered_pdf(SseDeserializer deserializer);
+
+  @protected
+  ScanMode sse_decode_scan_mode(SseDeserializer deserializer);
+
+  @protected
+  ScanServiceRequest sse_decode_scan_service_request(
+      SseDeserializer deserializer);
+
+  @protected
+  ScannedPage sse_decode_scanned_page(SseDeserializer deserializer);
 
   @protected
   TransformRequest sse_decode_transform_request(SseDeserializer deserializer);
@@ -470,6 +520,18 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void
       sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
           FutureOr<EngineOutcome> Function(MergeRequest) self,
+          SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_DartFn_Inputs_ocr_service_request_Output_engine_outcome_AnyhowException(
+          FutureOr<EngineOutcome> Function(OcrServiceRequest) self,
+          SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
+          FutureOr<EngineOutcome> Function(ScanServiceRequest) self,
           SseSerializer serializer);
 
   @protected
@@ -588,6 +650,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_merge_request(MergeRequest self, SseSerializer serializer);
 
   @protected
+  void sse_encode_ocr_service_request(
+      OcrServiceRequest self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_String(String? self, SseSerializer serializer);
 
   @protected
@@ -602,6 +668,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_pdf_compress_level(
+      PdfCompressLevel self, SseSerializer serializer);
+
+  @protected
   void sse_encode_pdf_transform(PdfTransform self, SseSerializer serializer);
 
   @protected
@@ -609,10 +679,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       PdfTransformKind self, SseSerializer serializer);
 
   @protected
+  void sse_encode_recognized_text(
+      RecognizedText self, SseSerializer serializer);
+
+  @protected
   void sse_encode_refusal_reason(RefusalReason self, SseSerializer serializer);
 
   @protected
   void sse_encode_rendered_pdf(RenderedPdf self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_scan_mode(ScanMode self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_scan_service_request(
+      ScanServiceRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_scanned_page(ScannedPage self, SseSerializer serializer);
 
   @protected
   void sse_encode_transform_request(

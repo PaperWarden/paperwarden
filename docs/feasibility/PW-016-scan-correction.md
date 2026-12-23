@@ -135,6 +135,31 @@ should matter for OCR too, and they are not tested yet (finding 1).
    on Android. But two different scanners would give different results on
    each platform, which the cross-platform design avoids.
 
+## Shipped (#117)
+
+The Scan tool runs this pipeline in the isolated service, one photo per job:
+`paperwarden_scan::service::serve`, via the bridge's `scan_photo`. Photos are
+decoded in safe Rust (PNG and JPEG, from PW-015's decoders) and capped at
+4096 px a side. Three steps were added on the way:
+
+- **True proportions.** A page tilted away from the camera is foreshortened,
+  so its edge lengths understate its depth (an A4 page read 1 : 1.16 in a
+  test photo). `page_aspect` estimates the real proportions from the corners
+  with a pinhole camera model (Zhang and He, 2007), measuring the focal
+  length when it can and otherwise assuming a phone's main camera. Because
+  cropped photos and other lenses break those assumptions, the estimate is
+  only used to recognise A-series, Letter or Legal paper within 6%; anything
+  else keeps its edge lengths. The pixel count stays what the edges give.
+- **Trim.** 2% of each side is cut after the lighting is evened out, so
+  slivers of desk left by slightly-off corners neither show nor skew the
+  lighting estimate (the steep, dim case went from 89% to 97% white).
+- **Whitening and a one-page PDF.** The paper is scaled to white, and the
+  page is written as an 8-bit grey image in a one-page PDF (Flate, PNG Up
+  predictor; the long side is A4 length). The four test cases save at 47 to
+  193 KB, against 1.6 to 2 MB for an unwhitened noisy page.
+
+A 12-megapixel JPEG takes about 5 seconds on the x86-64 emulator.
+
 ## Follow-ups
 
 - A real-photo corpus: phone photos of printed test pages on varied
@@ -142,7 +167,6 @@ should matter for OCR too, and they are not tested yet (finding 1).
   measurements on it.
 - Edge-based page detection if real photos need it. Curled-page dewarping is
   out of scope for a first scanner.
-- A JPEG decoder in safe Rust, for camera input.
 - Timing on arm64 phone hardware and on iOS (with #91's Mac work).
 
 ## Reproducing

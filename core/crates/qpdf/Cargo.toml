@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "PDF structural transforms and encryption through qpdf (feasibility, PW-012)"
+description = "PDF structural transforms, encryption and compression through qpdf (PW-012)"
 build = "build.rs"
 links = "pw_qpdf"
 
@@ -14,6 +14,15 @@ paperwarden-core = { path = "../.." }
 paperwarden-pdf-scan = { path = "../pdf-scan" }
 # Confinement in the isolated Android service (src/service.rs, #80).
 paperwarden-service = { path = "../service" }
+# Compress (#118), in safe Rust (src/images.rs): decoding images' JPEGs,
+# SIMD (its only unsafe code) off at run time; encoding their replacements,
+# without the `simd` feature, so it forbids unsafe code.
+zune-jpeg = { version = "0.5.15", default-features = false }
+jpeg-encoder = { version = "0.7.1", default-features = false, features = ["std"] }
+
+[dev-dependencies]
+# Compressing photos stored with Flate, in tests/qpdf.rs.
+miniz_oxide = "0.9.1"
 
 [build-dependencies]
 cc = "1.11.3"

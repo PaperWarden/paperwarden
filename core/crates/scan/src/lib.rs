@@ -18,6 +18,10 @@
 
 use std::fmt;
 
+pub mod pdf;
+pub mod photo;
+pub mod service;
+
 /// The most pixels an input or output image may have: an A4 page at 600 dpi
 /// is about 35 million.
 pub const MAX_PIXELS: u64 = 50_000_000;
@@ -426,9 +430,63 @@ fn apply(h: &[f64; 8], x: f64, y: f64) -> (f64, f64) {
 /// [`ScanError::TooLarge`] if the result would exceed [`MAX_PIXELS`];
 /// [`ScanError::NoPage`] if the corners are degenerate.
 pub fn rectify(image: &Gray, quad: &Quad) -> Result<Gray, ScanError> {
+    let (width, height) = edge_size(quad);
+    rectify_to(image, quad, width, height)
+}
+
+/// The longer horizontal and vertical edge of `quad`.
+fn edge_size(quad: &Quad) -> (f64, f64) {
     let [tl, tr, br, bl] = *quad;
-    let width = distance(tl, tr).max(distance(bl, br)).round();
-    let height = distance(tl, bl).max(distance(tr, br)).round();
+    (
+        distance(tl, tr).max(distance(bl, br)),
+        distance(tl, bl).max(distance(tr, br)),
+    )
+}
+
+/// The size to flatten the page at `quad` in `photo` to: as many pixels as
+/// its edge lengths give, in the proportions of the standard paper size
+/// [`page_aspect`] says it is, if any ([`paper_aspect`]). Otherwise just its
+/// edge lengths: the estimate rests on assumptions about the camera that a
+/// cropped photo or an unusual lens breaks, so it only ever picks a known
+/// size. The far side of a tilted page has fewer pixels in the photo than
+/// the near side, so stretching to the near side's resolution would only add
+/// size, not detail.
+pub fn page_size(quad: &Quad, photo: &Gray) -> (f64, f64) {
+    let (width, height) = edge_size(quad);
+    match page_aspect(quad, photo.width(), photo.height()).and_then(paper_aspect) {
+        Some(aspect) => {
+            let area = width * height;
+            ((area * aspect).sqrt(), (area / aspect).sqrt())
+        }
+        None => (width, height),
+    }
+}
+
+/// The width over height of the standard paper size nearest `aspect`, if one
+/// is within [`PAPER_TOLERANCE`]: A-series, US Letter or US Legal, upright or
+/// on its side.
+pub fn paper_aspect(aspect: f64) -> Option<f64> {
+    let upright = if aspect > 1.0 { 1.0 / aspect } else { aspect };
+    let (paper, off) = PAPER
+        .iter()
+        .map(|&paper| (paper, (upright / paper - 1.0).abs()))
+        .min_by(|a, b| a.1.total_cmp(&b.1))?;
+    (off <= PAPER_TOLERANCE).then(|| if aspect > 1.0 { 1.0 / paper } else { paper })
+}
+
+/// Width over height, upright: A-series (A4, A5...), US Letter, US Legal.
+const PAPER: [f64; 3] = [std::f64::consts::FRAC_1_SQRT_2, 8.5 / 11.0, 8.5 / 14.0];
+
+/// How far [`page_aspect`] may be from a paper size and still be taken for it.
+pub const PAPER_TOLERANCE: f64 = 0.06;
+
+/// [`rectify`] to a `width` x `height` page.
+///
+/// # Errors
+///
+/// As [`rectify`].
+pub fn rectify_to(image: &Gray, quad: &Quad, width: f64, height: f64) -> Result<Gray, ScanError> {
+    let (width, height) = (width.round(), height.round());
     if !(width >= 2.0 && height >= 2.0) {
         return Err(ScanError::NoPage);
     }
@@ -593,6 +651,126 @@ pub fn enhance(image: &Gray) -> Gray {
     out
 }
 
+/// `image` without a thin margin, [`TRIM`] of each side: found corners can
+/// be a few pixels off, which leaves slivers of the desk along the edges.
+/// Unchanged if too small to trim.
+pub fn trim(image: &Gray) -> Gray {
+    let cut = |side: u32| ((f64::from(side) * TRIM).ceil() as u32).max(2);
+    let (dx, dy) = (cut(image.width), cut(image.height));
+    if image.width <= 4 * dx || image.height <= 4 * dy {
+        return image.clone();
+    }
+    let (width, height) = (image.width - 2 * dx, image.height - 2 * dy);
+    let mut out = Gray::filled(width, height, u8::MAX);
+    for y in 0..height {
+        for x in 0..width {
+            out.set(x, y, image.at(x + dx, y + dy));
+        }
+    }
+    out
+}
+
+/// The share of each side [`trim`] cuts.
+const TRIM: f64 = 0.02;
+
+/// Turns the paper of an [`enhance`]d page white, keeping the shades of
+/// everything darker (#117).
+///
+/// After enhancement the paper is even but still noisy, a band of light
+/// greys that compresses poorly. The paper's level is the most common light
+/// shade; the band starts at the 2nd percentile of the pixels within
+/// [`PAPER_BAND`] of it. That level and everything lighter becomes white, and
+/// darker pixels are stretched to match, so text keeps its anti-aliasing.
+/// A page with no light shade (a photo of a dark surface) is unchanged.
+pub fn whiten(page: &Gray) -> Gray {
+    let counts = histogram(page);
+    let Some(paper) = (128_u8..=255)
+        .zip(counts.iter().skip(128))
+        .max_by_key(|&(_, &count)| count)
+        .filter(|&(_, &count)| count > 0)
+        .map(|(level, _)| level)
+    else {
+        return page.clone();
+    };
+    let floor = paper.saturating_sub(PAPER_BAND);
+    let band = counts.iter().skip(usize::from(floor));
+    let total: u64 = band.clone().sum();
+    let (mut seen, mut white) = (0, paper);
+    for (level, &count) in (floor..=255).zip(band) {
+        seen += count;
+        if seen * 50 >= total {
+            white = level;
+            break;
+        }
+    }
+    let white = f64::from(white.max(1));
+    let mut out = page.clone();
+    for pixel in &mut out.data {
+        *pixel = to_u8(f64::from(*pixel) * 255.0 / white);
+    }
+    out
+}
+
+/// How far below the paper's most common shade its noise is looked for.
+const PAPER_BAND: u8 = 48;
+
+/// The page's true width over height, from where its corners are in a
+/// `width` x `height` photo (#117).
+///
+/// A page tilted away from the camera is foreshortened, so its edge lengths
+/// in the photo understate its depth: an A4 page can measure 1 : 1.04 instead
+/// of 1 : 1.41. For a pinhole camera with square pixels and its principal
+/// point at the photo's centre, the corners and the focal length fix the
+/// rectangle's proportions (Zhang and He, "Whiteboard scanning and image
+/// enhancement", 2007). The corners also fix the focal length when neither
+/// pair of edges is parallel in the photo; otherwise, or when what they give
+/// is implausible, a phone's main camera is assumed ([`TYPICAL_FOCAL`]).
+/// Straight on, this is the edge lengths' ratio whatever the focal length.
+/// `None` when the corners give no sensible proportions.
+pub fn page_aspect(quad: &Quad, width: u32, height: u32) -> Option<f64> {
+    let [tl, tr, br, bl] = *quad;
+    let (u0, v0) = (f64::from(width) / 2.0, f64::from(height) / 2.0);
+    let point = |p: Point| [p.x, p.y, 1.0];
+    let (m1, m2, m3, m4) = (point(tl), point(tr), point(bl), point(br));
+    let k2 = dot(cross(m1, m4), m3) / dot(cross(m2, m4), m3);
+    let k3 = dot(cross(m1, m4), m2) / dot(cross(m3, m4), m2);
+    let n2 = [k2 * m2[0] - m1[0], k2 * m2[1] - m1[1], k2 * m2[2] - m1[2]];
+    let n3 = [k3 * m3[0] - m1[0], k3 * m3[1] - m1[1], k3 * m3[2] - m1[2]];
+    let longest = f64::from(width.max(height));
+    let typical = (TYPICAL_FOCAL * longest).powi(2);
+    // Measured only when both vanishing points are near enough to pin it
+    // down; a few pixels of error in the corners otherwise swamp it.
+    let measured = (n2[2].abs() > 0.05 && n3[2].abs() > 0.05).then(|| {
+        let depth = n2[2] * n3[2];
+        -((n2[0] * n3[0] - (n2[0] * n3[2] + n2[2] * n3[0]) * u0 + depth * u0 * u0)
+            + (n2[1] * n3[1] - (n2[1] * n3[2] + n2[2] * n3[1]) * v0 + depth * v0 * v0))
+            / depth
+    });
+    let f2 = measured
+        .filter(|f2| (typical / 4.0..=typical * 4.0).contains(f2))
+        .unwrap_or(typical);
+    let norm =
+        |n: [f64; 3]| ((n[0] - u0 * n[2]).powi(2) + (n[1] - v0 * n[2]).powi(2)) / f2 + n[2] * n[2];
+    let aspect = (norm(n2) / norm(n3)).sqrt();
+    (aspect.is_finite() && (0.2..=5.0).contains(&aspect)).then_some(aspect)
+}
+
+/// A phone's main camera: a 26 mm-equivalent lens, whose focal length is
+/// about 0.72 of the longer side of its photos.
+pub const TYPICAL_FOCAL: f64 = 0.72;
+
+fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
 /// What [`correct`] found and made.
 #[derive(Clone, Debug)]
 pub struct Corrected {
@@ -604,19 +782,21 @@ pub struct Corrected {
     pub skew: f64,
 }
 
-/// Finds the page, undoes the perspective, removes the remaining tilt (up to
-/// 10 degrees) and evens out the lighting.
+/// Finds the page, undoes the perspective at the page's true proportions
+/// where they can be measured ([`page_size`]), removes the remaining tilt (up
+/// to 10 degrees), evens out the lighting and trims the edges ([`trim`]).
 ///
 /// # Errors
 ///
 /// As [`find_page`] and [`rectify`].
 pub fn correct(photo: &Gray) -> Result<Corrected, ScanError> {
     let corners = find_page(photo)?;
-    let flat = rectify(photo, &corners)?;
+    let (width, height) = page_size(&corners, photo);
+    let flat = rectify_to(photo, &corners, width, height)?;
     let skew = skew_angle(&flat, 10.0);
     let upright = rotate(&flat, skew);
     Ok(Corrected {
-        page: enhance(&upright),
+        page: trim(&enhance(&upright)),
         corners,
         skew,
     })
@@ -744,6 +924,157 @@ mod tests {
             dark_left < 90 && dark_right < 90,
             "{dark_left} {dark_right}"
         );
+    }
+
+    /// Where a pinhole camera (focal length `f`, principal point at the
+    /// centre of a 4000 x 3000 photo) sees the corners of a `w` x `h` page
+    /// tilted `tilt` degrees away from it and turned `turn` degrees, `depth`
+    /// away.
+    fn photographed(w: f64, h: f64, tilt: f64, turn: f64, depth: f64, f: f64) -> Quad {
+        let (tilt, turn) = (tilt.to_radians(), turn.to_radians());
+        let corner = |x: f64, y: f64| {
+            // Turn about the vertical axis, then tilt about the horizontal.
+            let (x1, z1) = (x * turn.cos(), x * turn.sin());
+            let (y2, z2) = (
+                y * tilt.cos() - z1 * tilt.sin(),
+                y * tilt.sin() + z1 * tilt.cos(),
+            );
+            let z = z2 + depth;
+            Point {
+                x: 2000.0 + f * x1 / z,
+                y: 1500.0 + f * y2 / z,
+            }
+        };
+        [
+            corner(-w / 2.0, -h / 2.0),
+            corner(w / 2.0, -h / 2.0),
+            corner(w / 2.0, h / 2.0),
+            corner(-w / 2.0, h / 2.0),
+        ]
+    }
+
+    #[test]
+    fn a_tilted_page_gets_its_true_proportions_back() {
+        let a4 = 210.0 / 297.0;
+        // Measured focal lengths, then the assumed one, which a real lens
+        // differs from a little.
+        for (tilt, turn, f, within) in [
+            (35.0, 10.0, 3000.0, 0.01),
+            (25.0, -15.0, 3400.0, 0.01),
+            (30.0, 0.0, 2880.0, 0.01),
+            (20.0, 0.0, 3200.0, 0.02),
+            (45.0, 0.0, 2600.0, 0.06),
+        ] {
+            let quad = photographed(0.21, 0.297, tilt, turn, 0.55, f);
+            let (w, h) = edge_size(&quad);
+            let measured = page_aspect(&quad, 4000, 3000).unwrap();
+            assert!(
+                (measured / a4 - 1.0).abs() < within,
+                "{tilt}/{turn}: {measured:.3}, edges gave {:.3}",
+                w / h
+            );
+            // The edges alone are well off: that is what this corrects.
+            assert!(
+                (w / h / a4 - 1.0).abs() > 0.1,
+                "{tilt}/{turn}: {:.3}",
+                w / h
+            );
+            // Flattened to exactly A4, with as many pixels as before.
+            let (pw, ph) = page_size(&quad, &Gray::filled(4000, 3000, 0));
+            let a_series = std::f64::consts::FRAC_1_SQRT_2;
+            assert!((pw / ph - a_series).abs() < 1e-9, "{tilt}/{turn}");
+            assert!((pw * ph / (w * h) - 1.0).abs() < 1e-9);
+        }
+    }
+
+    #[test]
+    fn a_page_photographed_straight_on_keeps_its_edge_lengths() {
+        let quad = photographed(0.21, 0.297, 0.0, 0.0, 0.5, 3000.0);
+        let (w, h) = edge_size(&quad);
+        let measured = page_aspect(&quad, 4000, 3000).unwrap();
+        assert!((measured - w / h).abs() < 1e-9);
+        let (pw, ph) = page_size(&quad, &Gray::filled(4000, 3000, 0));
+        // A4 is 1 : sqrt(2) rounded to the millimetre: a hair off.
+        assert!((pw - w).abs() < 0.1 && (ph - h).abs() < 0.1);
+    }
+
+    #[test]
+    fn only_standard_paper_sizes_are_snapped_to() {
+        let letter = 8.5 / 11.0;
+        assert_eq!(paper_aspect(0.69), Some(std::f64::consts::FRAC_1_SQRT_2));
+        assert_eq!(paper_aspect(0.78), Some(letter));
+        assert_eq!(paper_aspect(1.0 / 0.78), Some(1.0 / letter));
+        assert_eq!(paper_aspect(0.62), Some(8.5 / 14.0));
+        // A receipt, a square note, a page half as wide as tall.
+        assert_eq!(paper_aspect(0.3), None);
+        assert_eq!(paper_aspect(1.0), None);
+        assert_eq!(paper_aspect(2.0), None);
+        // Implausible proportions keep the edge lengths.
+        let steep = [
+            Point { x: 560.0, y: 300.0 },
+            Point {
+                x: 1180.0,
+                y: 250.0,
+            },
+            Point {
+                x: 1640.0,
+                y: 2180.0,
+            },
+            Point { x: 70.0, y: 2230.0 },
+        ];
+        let photo = Gray::filled(1700, 2300, 0);
+        assert!(page_aspect(&steep, 1700, 2300).unwrap() < 0.5);
+        assert_eq!(page_size(&steep, &photo), edge_size(&steep));
+    }
+
+    #[test]
+    fn trimming_cuts_a_thin_margin() {
+        let mut framed = Gray::filled(400, 600, 255);
+        for x in 0..400 {
+            framed.set(x, 0, 0);
+            framed.set(x, 599, 0);
+        }
+        let trimmed = trim(&framed);
+        assert_eq!((trimmed.width(), trimmed.height()), (384, 576));
+        assert!(trimmed.pixels().iter().all(|&p| p == 255));
+        let tiny = Gray::filled(6, 6, 0);
+        assert_eq!(trim(&tiny), tiny);
+    }
+
+    #[test]
+    fn whitening_clears_noisy_paper_and_keeps_text() {
+        let mut seed = 7_u32;
+        let mut noisy = page(256, 256);
+        for y in 0..256 {
+            for x in 0..256 {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                let jitter = f64::from((seed >> 16) % 25) - 12.0;
+                let value = f64::from(noisy.at(x, y)) * 0.88 + jitter;
+                noisy.set(x, y, to_u8(value));
+            }
+        }
+        let white = whiten(&noisy);
+        let paper = (0..256)
+            .flat_map(|y| (0..256).map(move |x| (x, y)))
+            .filter(|&(x, y)| page(256, 256).at(x, y) == 240)
+            .filter(|&(x, y)| white.at(x, y) == 255)
+            .count();
+        let total = page(256, 256)
+            .pixels()
+            .iter()
+            .filter(|&&p| p == 240)
+            .count();
+        assert!(
+            paper * 100 >= total * 97,
+            "{paper} of {total} paper pixels white"
+        );
+        assert!(white.at(40, 45) < 90, "text {}", white.at(40, 45));
+    }
+
+    #[test]
+    fn whitening_leaves_a_page_with_no_light_shade_alone() {
+        let dark = Gray::filled(64, 64, 60);
+        assert_eq!(whiten(&dark), dark);
     }
 
     #[test]

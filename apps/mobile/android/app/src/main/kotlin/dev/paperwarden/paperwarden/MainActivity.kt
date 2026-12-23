@@ -25,6 +25,8 @@ class MainActivity : FlutterActivity() {
                     "render" -> parse(call)?.let { request -> { client.render(request) } }
                     "transform" -> parseTransform(call)?.let { request -> { client.transform(request) } }
                     "merge" -> parseMerge(call)?.let { request -> { client.merge(request) } }
+                    "ocr" -> parseImage(call)?.let { request -> { client.ocr(request) } }
+                    "scan" -> parseImage(call)?.let { request -> { client.scan(request) } }
                     else -> return@setMethodCallHandler result.notImplemented()
                 } ?: return@setMethodCallHandler result.error("invalid", "missing argument", null)
                 renders.execute {
@@ -80,6 +82,20 @@ class MainActivity : FlutterActivity() {
             maxOutputBytes = long("maxOutputBytes") ?: return null,
             timeLimitMs = long("timeLimitMs") ?: return null,
             memoryBudgetBytes = long("memoryBudgetBytes") ?: return null,
+        )
+    }
+
+    private fun parseImage(call: MethodCall): RenderClient.ImageRequest? {
+        fun long(name: String): Long? = (call.argument<Any>(name) as? Number)?.toLong()
+        return RenderClient.ImageRequest(
+            input = call.argument<String>("input") ?: return null,
+            output = call.argument<String>("output") ?: return null,
+            maxInputBytes = long("maxInputBytes") ?: return null,
+            maxOutputBytes = long("maxOutputBytes") ?: return null,
+            timeLimitMs = long("timeLimitMs") ?: return null,
+            memoryBudgetBytes = long("memoryBudgetBytes") ?: return null,
+            // Scans only (#121); absent for OCR, and for a plain scan.
+            mode = (call.argument<Any>("mode") as? Number)?.toInt() ?: 0,
         )
     }
 

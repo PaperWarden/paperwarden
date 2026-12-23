@@ -4,8 +4,10 @@
 //! with the staged input and the job's output as file descriptors it has
 //! detached from their `ParcelFileDescriptor`s. Everything after taking
 //! ownership of the descriptors is safe Rust in
-//! [`paperwarden_pdf::service::serve`] (PDFium) or
-//! [`paperwarden_qpdf::service::serve`] (qpdf).
+//! [`paperwarden_pdf::service::serve`] (PDFium),
+//! [`paperwarden_qpdf::service::serve`] (qpdf),
+//! [`paperwarden_ocr::service::serve`] (Tesseract) or
+//! [`paperwarden_scan::service::serve`] (scan correction).
 //!
 //! The arguments are JNI primitives only (`jint`, `jlong`), so no JNI
 //! environment calls are needed. The answer is a `ServiceStatus` code.
@@ -172,4 +174,71 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_merge(
     let mut spec = spec;
     spec.fill(0);
     status
+}
+
+/// `dev.paperwarden.paperwarden.RenderNative.ocr`: Tesseract recognising the
+/// image read from `input` with the model read from `model`, both opened
+/// read-only by the service (#116).
+#[no_mangle]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the JNI signature is flat by design"
+)]
+pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_ocr(
+    _env: *mut c_void,
+    _class: *mut c_void,
+    input: i32,
+    model: i32,
+    output: i32,
+    max_input_bytes: i64,
+    max_output_bytes: i64,
+    time_limit_ms: i64,
+    memory_budget_bytes: i64,
+) -> i32 {
+    // All three descriptors are owned from here on, and closed on every path.
+    let (input, model, output) = (take(input), take(model), take(output));
+    let request = (|| {
+        Some(paperwarden_ocr::service::OcrRequest {
+            max_input_bytes: unsigned(max_input_bytes)?,
+            max_output_bytes: unsigned(max_output_bytes)?,
+            time_limit: Duration::from_millis(unsigned(time_limit_ms)?),
+            memory_budget: unsigned(memory_budget_bytes)?,
+        })
+    })();
+    let (Some(input), Some(model), Some(output), Some(request)) = (input, model, output, request)
+    else {
+        return ServiceStatus::InvalidRequest.code();
+    };
+    paperwarden_ocr::service::serve(input, model, output, &request).code()
+}
+
+/// `dev.paperwarden.paperwarden.RenderNative.scan`: the photo read from
+/// `input` corrected and written to `output` as a one-page PDF (#117).
+#[no_mangle]
+pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_scan(
+    _env: *mut c_void,
+    _class: *mut c_void,
+    input: i32,
+    output: i32,
+    max_input_bytes: i64,
+    max_output_bytes: i64,
+    time_limit_ms: i64,
+    memory_budget_bytes: i64,
+    mode: i32,
+) -> i32 {
+    // Both descriptors are owned from here on, and closed on every path.
+    let (input, output) = (take(input), take(output));
+    let request = (|| {
+        Some(paperwarden_scan::service::ScanRequest {
+            max_input_bytes: unsigned(max_input_bytes)?,
+            max_output_bytes: unsigned(max_output_bytes)?,
+            time_limit: Duration::from_millis(unsigned(time_limit_ms)?),
+            memory_budget: unsigned(memory_budget_bytes)?,
+            mode: paperwarden_scan::service::ScanMode::from_code(mode)?,
+        })
+    })();
+    let (Some(input), Some(output), Some(request)) = (input, output, request) else {
+        return ServiceStatus::InvalidRequest.code();
+    };
+    paperwarden_scan::service::serve(input, output, &request).code()
 }

@@ -12,6 +12,75 @@ All notable changes will be documented here after the first release baseline.
     builds, and the bridge's podspec embeds and signs them in the app.
   - iOS CI builds the app with PDFium, records the release app's size, and
     runs the viewer's corpus test on a simulator.
+- Added Images to PDF (Tools, #121): choose PNG or JPEG images, one page
+  each, reorder or remove them, and make one PDF.
+  - Pictures are kept as they are, in colour; PNGs stay lossless. Pages can
+    be the shape of the image, or A4 or Letter with a 1 cm margin (turned
+    for landscape images), and changing the size remakes every page.
+  - Each image is decoded in safe Rust (`png`, `zune-jpeg`, turned upright
+    by its orientation tag) and written again in the isolated service, so
+    no camera metadata, location included, reaches the PDF. JPEGs are
+    re-encoded at quality 90 with `jpeg-encoder`; transparency is flattened
+    onto white.
+  - It shares Scan's service call, which now carries a mode (correct, or
+    keep on a page size). Every page passes the PDF pre-check, and pages
+    are combined with the merge job.
+- Added Compress (Tools, #118): make a PDF smaller, at Balanced (150 ppi,
+  sharp on screen and in print) or Smallest (100 ppi, for sending).
+  - Photos and scans larger than their page needs are scaled down and
+    re-encoded as JPEG, only where that saves at least a tenth. Text,
+    vector graphics, masks, CMYK and other images are left exactly as they
+    are, and objects are packed into object streams.
+  - It runs as a qpdf transform in the isolated service: qpdf reads the
+    image data and PaperWarden decodes, scales and encodes it in safe Rust
+    (`zune-jpeg`, `jpeg-encoder`). The result is pre-checked and its page
+    count verified like every transform.
+  - The result shows the size before and after; a copy that is not smaller
+    is not offered for saving.
+  - `jpeg-encoder` is inventoried. Its licence includes the IJG term the
+    bundled libjpeg already carries, allowed for that crate only in
+    `deny.toml` and `check_licenses.py`.
+- Added Scan (Tools and the Home quick action, #117): take a photo of each
+  page, or choose photos, and PaperWarden makes one PDF of them.
+  - Each photo is decoded, its page found, flattened, straightened, evened
+    out and whitened in the isolated service, then written as a one-page PDF.
+    Pages can be reordered and removed; several are combined with the merge
+    job, and the result can be viewed and saved.
+  - The page keeps its true proportions when it is recognisably A-series,
+    Letter or Legal paper, and its edges are trimmed so no desk shows.
+  - Photos are taken by the device's camera app through a private, unexported
+    content provider. PaperWarden asks for no camera permission. The photo is
+    copied, capped in size, into a private file, and deleted once scanned.
+- Added Recognize text (Tools, #116): pick a PNG or JPEG photo or scan, and
+  PaperWarden reads its printed text on the device, to copy or save as a
+  `.txt` file.
+  - The image is staged and its type checked by the job runner. It is
+    decoded in safe Rust (`png`, `zune-jpeg`, with EXIF orientation) and
+    read by Tesseract 5.5.5 in the isolated service, never in the app
+    process. The bundled model is tessdata_fast English.
+  - Text read with low confidence is flagged. There is no image preview,
+    because Flutter would decode the untrusted image in the app process.
+  - The picker takes MIME types (PDF by default; PNG and JPEG for OCR).
+  - Tesseract's and Leptonica's licences are in the open-source notices, and
+    `zune-jpeg` and `zune-core` are inventoried. CI fetches the Tesseract
+    sources and checks that the APK carries Tesseract and the stored model.
+  - The OCR build renames its zlib's `z_errmsg`, so it can link beside
+    qpdf's zlib in one library.
+  - Tesseract is built with `TESSERACT_IMAGEDATA_AS_PIX`, so it keeps line
+    images in memory. Otherwise Leptonica round-trips them through
+    `tmpfile()`, which the isolated service cannot create, and Tesseract
+    aborted on the first line.
+- Added five PDF tools under Tools, each one qpdf transform in the isolated
+  service: Rotate pages, Extract pages, Add password (AES-256), Remove
+  password and Repair PDF.
+  - Rotate and Extract draw page 1 first to show the page count, and check
+    the page range before running.
+  - Passwords are typed twice when added, and are cleared once used.
+  - As with Merge, the result can be viewed and saved, and is deleted when
+    the screen closes. Results from every tool now live in `<temp>/results`,
+    cleared at startup.
+- Fixed: two PDFs drawn at the same moment, before any other, could make one
+  of them fail, because PDFium was loaded twice.
 - The PDF viewer shows the document as one continuous vertical scroll instead
   of one page at a time. Pages are drawn in the isolated renderer one at a
   time, nearest first: the pages on screen, then the next three, then the one

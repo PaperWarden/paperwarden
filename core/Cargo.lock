@@ -122,9 +122,9 @@ checksum = "776dfebd015e2d8732c684a2c71003674ccb49457b539b9e82151ba38e96dd7c"
 
 [[package]]
 name = "cc"
-version = "1.12.0"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "95e45cf2980b2d467be49a9ed942c9179b701063a7ca3d037de7ee9bd67f8d66"
+checksum = "53b4e5299ae8fd0d9e848f3efafd5b4feed729b8c731df9d62375cb1efdc3f4e"
 dependencies = [
  "find-msvc-tools",
  "shlex",
@@ -510,6 +510,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
+name = "jpeg-encoder"
+version = "0.7.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a0370574b86f7eca156b9f298392b5e69a23f8c86f3f865add60bbc2e79467a6"
+
+[[package]]
 name = "js-sys"
 version = "0.3.107"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -659,7 +665,9 @@ dependencies = [
  "cc",
  "paperwarden-core",
  "paperwarden-pdf-scan",
+ "paperwarden-service",
  "png",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -689,17 +697,26 @@ name = "paperwarden-qpdf"
 version = "0.0.1"
 dependencies = [
  "cc",
+ "jpeg-encoder",
+ "miniz_oxide 0.9.1",
  "paperwarden-core",
  "paperwarden-pdf-scan",
  "paperwarden-service",
+ "zune-jpeg",
 ]
 
 [[package]]
 name = "paperwarden-scan"
 version = "0.0.1"
 dependencies = [
+ "jpeg-encoder",
+ "miniz_oxide 0.9.1",
  "paperwarden-core",
  "paperwarden-ocr",
+ "paperwarden-pdf-scan",
+ "paperwarden-service",
+ "png",
+ "zune-jpeg",
 ]
 
 [[package]]
@@ -724,9 +741,11 @@ dependencies = [
  "flutter_rust_bridge",
  "futures-executor",
  "paperwarden-core",
+ "paperwarden-ocr",
  "paperwarden-pdf",
  "paperwarden-pdf-scan",
  "paperwarden-qpdf",
+ "paperwarden-scan",
  "paperwarden-service",
  "paperwarden-store",
 ]
@@ -1111,3 +1130,18 @@ name = "zmij"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "29666d0abbfad1e3dc4dcf6144730dd3a3ab225bbbdac83319345b1b44ccfc1b"
+
+[[package]]
+name = "zune-core"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1a65ee146f41cb456b005bc898af3ab1495ded4ee61ac3637103f40ccacac18"
+
+[[package]]
+name = "zune-jpeg"
+version = "0.5.15"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "27bc9d5b815bc103f142aa054f561d9187d191692ec7c2d1e2b4737f8dbd7296"
+dependencies = [
+ "zune-core",
+]
