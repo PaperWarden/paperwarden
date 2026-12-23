@@ -11,7 +11,8 @@
 //! puts replacements back. Sanitize (roadmap phase 7) walks every object the
 //! document reaches and removes keys and array items; it changes no stream
 //! data. Redact (roadmap phase 9) puts a picture burnt in by `redact.rs` in
-//! place of each redacted page's content, and removes what referred to it.
+//! place of each redacted page's content, and empties what belonged to it, so
+//! that nothing is left for the rest of the document to refer to.
 
 use crate::images::{self, Data, Settings, Source};
 use crate::{Burned, Clean, Signature};
@@ -972,8 +973,9 @@ impl Document {
 
     /// Removes what `clean` chooses from every object the document reaches:
     /// the trailer's `/Info`, then everything from the catalog down. What is
-    /// cut off is not written.
-    fn sanitize(&self, clean: Clean) -> Result<(), MemoryError> {
+    /// cut off is not written. With `structure`, what is left of a removed
+    /// structure tree goes too.
+    fn sanitize(&self, clean: Clean, structure: bool) -> Result<(), MemoryError> {
         // SAFETY: the handle is live and holds a document.
         let trailer = unsafe { qpdf_get_trailer(self.0) };
         if clean.metadata {
@@ -1007,6 +1009,9 @@ impl Document {
                     oh
                 };
                 self.clean_dict(dict, clean);
+                if structure {
+                    self.clean_structure(dict);
+                }
                 let values: Vec<u32> = self
                     .pairs(dict)
                     .into_iter()
@@ -1103,22 +1108,23 @@ pub(crate) fn transform_memory(
             // rotation, boxes and resources may be inherited: this puts them
             // on the page, so none is left for the picture to inherit.
             source.result(unsafe { qpdf_push_inherited_attributes_to_page(source.0) })?;
-            let mut removed = HashSet::new();
+            let mut gone = source.keep_unmarked(pages, burned)?;
             for page in *burned {
                 let handle = source.page(page.index)?;
-                source.picture_page(handle, page, &mut removed);
+                source.picture_page(handle, page, &mut gone)?;
                 source.release(handle);
             }
-            source.forget(&removed)?;
+            source.forget(gone)?;
             // Properties, XMP metadata (which can hold a thumbnail of a page),
             // thumbnails and application data can repeat what was redacted.
-            source.sanitize(Clean {
+            let clean = Clean {
                 metadata: true,
                 active: false,
                 attachments: false,
                 links: false,
                 comments: false,
-            })?;
+            };
+            source.sanitize(clean, true)?;
             // SAFETY: the handle is live and holds a document.
             let encrypted = unsafe { qpdf_is_encrypted(source.0) } != 0;
             (
@@ -1191,7 +1197,7 @@ pub(crate) fn transform_memory(
             )
         }
         MemoryOp::Sanitize(clean) => {
-            source.sanitize(*clean)?;
+            source.sanitize(*clean, false)?;
             // An encrypted document keeps its encryption, and with it its ID,
             // from which its key is made.
             // SAFETY: the handle is live and holds a document.
@@ -1448,7 +1454,173 @@ impl Document {
 const MAX_FIELD_DEPTH: u32 = 32;
 const MAX_FIELD_VISITS: u32 = 100_000;
 
+/// What Redact empties, and what it must not.
+///
+/// Taking an object off its page or out of the form is not enough: qpdf
+/// writes whatever the document still reaches, and a bookmark, an action or
+/// a reply elsewhere can point straight at a comment, a field or a structure
+/// element. So the objects themselves are emptied.
+#[derive(Default)]
+struct Gone {
+    /// The pages, the catalog, and the annotations unmarked pages list.
+    kept: HashSet<c_int>,
+    /// The fields above those annotations: they hold what is still shown.
+    shown: HashSet<c_int>,
+    /// The annotations and fields emptied.
+    emptied: HashSet<c_int>,
+    /// How many objects were looked at.
+    visits: u32,
+}
+
 impl Document {
+    /// What to keep when the pages in `burned` are redacted.
+    fn keep_unmarked(&self, pages: u32, burned: &[Burned]) -> Result<Gone, MemoryError> {
+        let mut gone = Gone::default();
+        // SAFETY: the handle is live and holds a document.
+        let trailer = unsafe { qpdf_get_trailer(self.0) };
+        let root = self.key(trailer, c"/Root");
+        gone.kept.insert(self.object_id(root));
+        self.release(root);
+        self.release(trailer);
+        for index in 0..pages {
+            let page = self.page(index)?;
+            gone.kept.insert(self.object_id(page));
+            if !burned.iter().any(|burned| burned.index == index) {
+                let annotations = self.key(page, c"/Annots");
+                for annotation in self.items(annotations) {
+                    gone.kept.insert(self.object_id(annotation));
+                    let mut field = self.field_above(annotation);
+                    self.release(annotation);
+                    while let Some(shown) = field {
+                        let id = self.object_id(shown);
+                        field = if id != 0 && gone.shown.insert(id) {
+                            self.field_above(shown)
+                        } else {
+                            None
+                        };
+                        self.release(shown);
+                    }
+                }
+                self.release(annotations);
+            }
+            self.release(page);
+        }
+        // 0 stands for every direct object, not for one.
+        gone.kept.remove(&0);
+        Ok(gone)
+    }
+
+    /// The field above the widget or field `object`. A pop-up's parent is its
+    /// comment, not a field. qpdf warns about a key of what is not a
+    /// dictionary, and a warning would report the document as damaged.
+    fn field_above(&self, object: u32) -> Option<u32> {
+        if !self.is_container(object).1 || self.name_in(object, c"/Subtype", &[c"/Popup"]) {
+            return None;
+        }
+        let above = self.key(object, c"/Parent");
+        if self.is_container(above).1 {
+            Some(above)
+        } else {
+            self.release(above);
+            None
+        }
+    }
+
+    /// Empties the dictionary `dict` where it is, for everything that refers
+    /// to it.
+    fn empty(&self, dict: u32) {
+        for (key, value) in self.pairs(dict) {
+            self.release(value);
+            self.remove(dict, &key);
+        }
+    }
+
+    /// Empties the annotation or field `object`, its pop-up, and every field
+    /// above and below it that no unmarked page shows.
+    fn take(&self, object: u32, gone: &mut Gone) -> Result<(), MemoryError> {
+        let mut stack = self.empty_field(object, gone);
+        while let Some(oh) = stack.pop() {
+            gone.visits += 1;
+            if gone.visits > MAX_CLEAN_VISITS {
+                return Err(MemoryError::Failed);
+            }
+            stack.extend(self.empty_field(oh, gone));
+            self.release(oh);
+        }
+        Ok(())
+    }
+
+    /// Empties the annotation or field `oh`, unless it is kept, shown or
+    /// already empty, and returns its pop-up and the fields next to it.
+    fn empty_field(&self, oh: u32, gone: &mut Gone) -> Vec<u32> {
+        let id = self.object_id(oh);
+        if !self.is_container(oh).1
+            || gone.kept.contains(&id)
+            || gone.shown.contains(&id)
+            || (id != 0 && !gone.emptied.insert(id))
+        {
+            return Vec::new();
+        }
+        let kids = self.key(oh, c"/Kids");
+        let mut next = self.items(kids);
+        self.release(kids);
+        next.push(self.key(oh, c"/Popup"));
+        next.extend(self.field_above(oh));
+        self.empty(oh);
+        next
+    }
+
+    /// Empties every element of the structure tree `tree`: any of them can
+    /// hold a page's text, and refers to all the others through its parent.
+    fn empty_structure(&self, tree: u32, gone: &mut Gone) -> Result<(), MemoryError> {
+        if !self.is_container(tree).1 {
+            return Ok(());
+        }
+        let mut stack = vec![self.key(tree, c"/K")];
+        while let Some(oh) = stack.pop() {
+            gone.visits += 1;
+            if gone.visits > MAX_CLEAN_VISITS {
+                return Err(MemoryError::Failed);
+            }
+            let (_, dictionary, array) = self.is_container(oh);
+            if array {
+                stack.extend(self.items(oh));
+            } else if dictionary && !gone.kept.contains(&self.object_id(oh)) {
+                // Emptied before its kids are looked at, so a loop ends.
+                let kids = self.key(oh, c"/K");
+                self.empty(oh);
+                stack.push(kids);
+            }
+            self.release(oh);
+        }
+        self.empty(tree);
+        Ok(())
+    }
+
+    /// Removes from `dict` what can lead to a structure element the tree did
+    /// not list: a bookmark's `/SE`, and the structure destination `/SD` of
+    /// an action or a named destination. Empties `dict` if it is one itself.
+    fn clean_structure(&self, dict: u32) {
+        if self.name_in(dict, c"/Type", &[c"/StructElem", c"/StructTreeRoot"]) {
+            self.empty(dict);
+            return;
+        }
+        // Both keys could also be the name of a font or a picture in a
+        // page's resources, which looks like neither of these.
+        if self.has_key(dict, c"/Title") {
+            self.remove(dict, c"/SE");
+        }
+        let destination = self.key(dict, c"/SD");
+        let items = self.items(destination);
+        if items.first().is_some_and(|&to| self.is_container(to).1) {
+            self.remove(dict, c"/SD");
+        }
+        for item in items {
+            self.release(item);
+        }
+        self.release(destination);
+    }
+
     /// A name object.
     fn name(&self, name: &CStr) -> u32 {
         // SAFETY: the handle is live; `name` is NUL-terminated, with its
@@ -1484,14 +1656,13 @@ impl Document {
     /// it), but of its dictionary only `/Type` and `/Parent` are kept: its
     /// content, resources, annotations, thumbnail, metadata, actions and
     /// structure entries all go, and with them anything only they reached.
-    /// The object IDs of its annotations go into `removed`.
-    fn picture_page(&self, page: u32, burned: &Burned, removed: &mut HashSet<c_int>) {
+    /// Its annotations and their fields are emptied ([`Self::take`]).
+    fn picture_page(&self, page: u32, burned: &Burned, gone: &mut Gone) -> Result<(), MemoryError> {
         let annotations = self.key(page, c"/Annots");
         for annotation in self.items(annotations) {
-            let id = self.object_id(annotation);
-            if id != 0 {
-                removed.insert(id);
-            }
+            // It is on this page, so it goes even if one of its own is shown.
+            gone.shown.remove(&self.object_id(annotation));
+            self.take(annotation, gone)?;
             self.release(annotation);
         }
         self.release(annotations);
@@ -1553,25 +1724,29 @@ impl Document {
         let content = format!("q\n{width:.4} 0 0 {height:.4} 0 0 cm\n/R0 Do\nQ\n");
         self.set(page, c"/Contents", self.new_stream(content.as_bytes()));
         self.set(page, c"/Type", self.name(c"/Page"));
+        Ok(())
     }
 
-    /// Removes what still refers to redacted pages' content: form fields
-    /// whose widgets (`removed`) were on them, with their values; any XFA
-    /// form, which holds every field's value again; and the structure tree,
-    /// which can hold a page's text as alternate text. If the form cannot be
-    /// pruned within bounds, it goes whole.
-    fn forget(&self, removed: &HashSet<c_int>) -> Result<(), MemoryError> {
+    /// Removes what the document itself keeps of redacted pages' content:
+    /// the form fields emptied with them (`gone`); any XFA form, which holds
+    /// every field's value again; and the structure tree, which can hold a
+    /// page's text as alternate text. If the form cannot be pruned within
+    /// bounds, it goes whole.
+    fn forget(&self, mut gone: Gone) -> Result<(), MemoryError> {
         // SAFETY: the handle is live and holds a document.
         let trailer = unsafe { qpdf_get_trailer(self.0) };
         let root = self.key(trailer, c"/Root");
         self.release(trailer);
+        let tree = self.key(root, c"/StructTreeRoot");
+        self.empty_structure(tree, &mut gone)?;
+        self.release(tree);
         for key in [c"/StructTreeRoot", c"/MarkInfo"] {
             self.remove(root, key);
         }
         let form = self.key(root, c"/AcroForm");
         if self.is_container(form).1 {
             self.remove(form, c"/XFA");
-            let gone = RefCell::new(removed.clone());
+            let gone = RefCell::new(gone);
             let visits = Cell::new(0_u32);
             let fields = self.key(form, c"/Fields");
             let pruned = self.prune_fields(fields, 0, &visits, &gone);
@@ -1580,7 +1755,7 @@ impl Document {
                 let order = self.key(form, c"/CO");
                 self.erase_where(order, |field| {
                     let id = self.object_id(field);
-                    id != 0 && gone.borrow().contains(&id)
+                    id != 0 && gone.borrow().emptied.contains(&id)
                 });
                 self.release(order);
             } else {
@@ -1592,15 +1767,15 @@ impl Document {
         Ok(())
     }
 
-    /// Erases from the field list `fields` every field in `gone`, and every
-    /// field all of whose kids were erased, adding those to `gone`. `false`
-    /// if the fields nest too deep or are too many to finish.
+    /// Erases from the field list `fields` every field emptied, and every
+    /// field all of whose kids were erased, which is emptied too. `false` if
+    /// the fields nest too deep or are too many to finish.
     fn prune_fields(
         &self,
         fields: u32,
         depth: u32,
         visits: &Cell<u32>,
-        gone: &RefCell<HashSet<c_int>>,
+        gone: &RefCell<Gone>,
     ) -> bool {
         if depth > MAX_FIELD_DEPTH {
             return false;
@@ -1613,7 +1788,7 @@ impl Document {
                 return false;
             }
             let id = self.object_id(field);
-            if id != 0 && gone.borrow().contains(&id) {
+            if id != 0 && gone.borrow().emptied.contains(&id) {
                 return true;
             }
             let kids = self.key(field, c"/Kids");
@@ -1625,8 +1800,8 @@ impl Document {
                 erase = self.length(kids) == 0;
             }
             self.release(kids);
-            if erase && id != 0 {
-                gone.borrow_mut().insert(id);
+            if erase && self.take(field, &mut gone.borrow_mut()).is_err() {
+                finished.set(false);
             }
             erase
         });
