@@ -3,7 +3,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/security_copy.dart';
-import 'package:paperwarden/documents/viewer_backend.dart';
 import 'package:paperwarden/screens/security_screen.dart';
 import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/inspect.dart';
