@@ -5,6 +5,7 @@ import 'package:paperwarden/app.dart';
 import 'package:paperwarden/screens/files_screen.dart';
 import 'package:paperwarden/screens/home_screen.dart';
 import 'package:paperwarden/screens/merge_screen.dart';
+import 'package:paperwarden/screens/pdf_tool_screen.dart';
 import 'package:paperwarden/screens/tools_screen.dart';
 import 'package:paperwarden/widgets/grouped_list.dart';
 import 'package:paperwarden/widgets/quick_action.dart';
@@ -75,8 +76,15 @@ void main() {
   });
 
   group('Tools', () {
-    const built = ['Merge PDFs'];
-    const tools = ['Convert', 'PDF Tools', 'Scan & OCR', 'Privacy', 'Sign'];
+    const built = [
+      'Merge PDFs',
+      'Rotate pages',
+      'Extract pages',
+      'Add password',
+      'Remove password',
+      'Repair PDF',
+    ];
+    const tools = ['Convert', 'Compress', 'Scan & OCR', 'Privacy', 'Sign'];
 
     testWidgets('shows the privacy banner and every tool', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
@@ -127,6 +135,29 @@ void main() {
         ),
         findsNWidgets(tools.length),
       );
+    });
+
+    testWidgets('each PDF tool opens its screen', (tester) async {
+      await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+      await _openTools(tester);
+
+      for (final tool in PdfTool.values) {
+        final row = find.descendant(
+          of: find.byType(ToolsScreen),
+          matching: find.text(tool.title),
+        );
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        expect(
+          tester.widget<PdfToolScreen>(find.byType(PdfToolScreen)).tool,
+          tool,
+        );
+        expect(
+            find.widgetWithText(OutlinedButton, 'Choose PDF'), findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('Merge PDFs opens the merge screen', (tester) async {

@@ -4,6 +4,15 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added five PDF tools under Tools, each one qpdf transform in the isolated
+  service: Rotate pages, Extract pages, Add password (AES-256), Remove
+  password and Repair PDF.
+  - Rotate and Extract draw page 1 first to show the page count, and check
+    the page range before running.
+  - Passwords are typed twice when added, and are cleared once used.
+  - As with Merge, the result can be viewed and saved, and is deleted when
+    the screen closes. Results from every tool now live in `<temp>/results`,
+    cleared at startup.
 - Fixed: two PDFs drawn at the same moment, before any other, could make one
   of them fail, because PDFium was loaded twice.
 - The PDF viewer shows the document as one continuous vertical scroll instead

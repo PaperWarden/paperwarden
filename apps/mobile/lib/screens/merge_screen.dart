@@ -10,6 +10,7 @@ import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
 import '../widgets/document_notices.dart';
+import '../widgets/tool_status.dart';
 import 'viewer_screen.dart';
 
 /// The core the merge screen uses. Tests override it.
@@ -52,7 +53,7 @@ final class _Merging extends _Phase {
 final class _Merged extends _Phase {
   const _Merged(this.result);
 
-  final MergedPdf result;
+  final ResultPdf result;
 }
 
 final class _Failed extends _Phase {
@@ -146,7 +147,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     setState(() => _phase = next);
   }
 
-  Future<void> _save(MergedPdf result) async {
+  Future<void> _save(ResultPdf result) async {
     setState(() => _saving = true);
     String? message;
     try {
@@ -159,7 +160,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     if (message != null) _show(message);
   }
 
-  void _view(MergedPdf result) => Navigator.of(context).push(
+  void _view(ResultPdf result) => Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ViewerScreen(path: result.path, name: mergedFileName),
         ),
@@ -189,7 +190,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
               onReorder: _reorder,
               onMerge: _merge,
             ),
-          _Merging(:final cancel) => _Status(
+          _Merging(:final cancel) => ToolStatus(
               busy: true,
               title: mergingTitle(_files.length),
               action: TextButton(
@@ -206,7 +207,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
               onView: () => _view(result),
               onAgain: _again,
             ),
-          _Failed(:final kind) => _Status(
+          _Failed(:final kind) => ToolStatus(
               icon: Icons.error_outline,
               title: mergeFailedTitle,
               body: mergeFailureReason(kind),
@@ -349,7 +350,7 @@ class _Done extends StatelessWidget {
     required this.onAgain,
   });
 
-  final MergedPdf result;
+  final ResultPdf result;
   final int count;
   final bool saving;
   final VoidCallback onSave;
@@ -403,65 +404,6 @@ class _Done extends StatelessWidget {
           child: const Text('Back to files'),
         ),
       ],
-    );
-  }
-}
-
-class _Status extends StatelessWidget {
-  const _Status({
-    required this.title,
-    this.body,
-    this.icon,
-    this.busy = false,
-    this.action,
-  });
-
-  final String title;
-  final String? body;
-  final IconData? icon;
-  final bool busy;
-  final Widget? action;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(Space.lg),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (busy)
-              const CircularProgressIndicator()
-            else if (icon != null)
-              ExcludeSemantics(
-                child: Icon(icon, size: 40, color: palette.textSecondary),
-              ),
-            const SizedBox(height: Space.lg),
-            Semantics(
-              liveRegion: true,
-              child: Text(
-                title,
-                textAlign: TextAlign.center,
-                style: text.titleMedium?.copyWith(color: palette.text),
-              ),
-            ),
-            if (body != null) ...[
-              const SizedBox(height: Space.sm),
-              Text(
-                body!,
-                textAlign: TextAlign.center,
-                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-              ),
-            ],
-            if (action != null) ...[
-              const SizedBox(height: Space.lg),
-              action!,
-            ],
-          ],
-        ),
-      ),
     );
   }
 }
