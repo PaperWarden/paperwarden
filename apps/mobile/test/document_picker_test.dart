@@ -89,7 +89,24 @@ void main() {
     expect(pick.arguments, {
       'destination': '/data/picked/pw-open-1/input/document.pdf',
       'maxBytes': 256 << 20,
+      'mimeTypes': ['application/pdf'],
     });
+  });
+
+  test('an image picker offers PNG and JPEG images only', () async {
+    answerPick((_) => {'result': 'picked', 'name': 'receipt.jpg'});
+
+    final result = await DocumentPicker(
+      prepare: (_) async => copy,
+      types: imageTypes,
+    ).pick();
+
+    expect(result, isA<PickedPdf>());
+    final pick = calls.singleWhere((call) => call.method == 'pickPdf');
+    expect(
+      (pick.arguments as Map)['mimeTypes'],
+      ['image/png', 'image/jpeg'],
+    );
   });
 
   test('a verified copy is returned with its path, name and size', () async {

@@ -4,6 +4,25 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Recognize text (Tools, #116): pick a PNG or JPEG photo or scan, and
+  PaperWarden reads its printed text on the device, to copy or save as a
+  `.txt` file.
+  - The image is staged and its type checked by the job runner. It is
+    decoded in safe Rust (`png`, `zune-jpeg`, with EXIF orientation) and
+    read by Tesseract 5.5.5 in the isolated service, never in the app
+    process. The bundled model is tessdata_fast English.
+  - Text read with low confidence is flagged. There is no image preview,
+    because Flutter would decode the untrusted image in the app process.
+  - The picker takes MIME types (PDF by default; PNG and JPEG for OCR).
+  - Tesseract's and Leptonica's licences are in the open-source notices, and
+    `zune-jpeg` and `zune-core` are inventoried. CI fetches the Tesseract
+    sources and checks that the APK carries Tesseract and the stored model.
+  - The OCR build renames its zlib's `z_errmsg`, so it can link beside
+    qpdf's zlib in one library.
+  - Tesseract is built with `TESSERACT_IMAGEDATA_AS_PIX`, so it keeps line
+    images in memory. Otherwise Leptonica round-trips them through
+    `tmpfile()`, which the isolated service cannot create, and Tesseract
+    aborted on the first line.
 - Added five PDF tools under Tools, each one qpdf transform in the isolated
   service: Rotate pages, Extract pages, Add password (AES-256), Remove
   password and Repair PDF.
