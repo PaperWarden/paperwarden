@@ -15,3 +15,7 @@ updates:
     directory: /
     schedule: {interval: weekly}
     cooldown: {default-days: 7}
+    # init and analyze must be the same version, so they update together.
+    groups:
+      codeql-action:
+        patterns: ["github/codeql-action/*"]
