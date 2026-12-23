@@ -59,7 +59,8 @@ REQUIRED_WORKFLOW_COMMANDS = {
     ),
     "licenses.yml": ("python scripts/check_licenses.py",),
     "corpus.yml": ("python scripts/check_corpus.py",),
-    "security.yml": ("cargo audit", "cargo-deny-action"),
+    # `--workspace`: without it cargo-deny checks only paperwarden-core (#119).
+    "security.yml": ("cargo audit", "cargo-deny-action", "--workspace"),
     "dependency-review.yml": ("dependency-review-action",),
 }
 
