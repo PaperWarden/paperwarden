@@ -34,6 +34,7 @@ impl Scanner<'_, '_> {
             }
             if let Ok(Token::Object(Object::Dict(dict))) = parser.next() {
                 self.note_encryption(&dict);
+                self.note_info(&dict);
             }
         }
 
@@ -74,6 +75,8 @@ impl Scanner<'_, '_> {
                 break;
             };
             self.note_encryption(&trailer);
+            self.note_info(&trailer);
+            self.sections = u32::try_from(visited.len()).unwrap_or(u32::MAX);
             if let Some(stream_offset) = trailer
                 .int(b"XRefStm")
                 .and_then(|v| usize::try_from(v).ok())

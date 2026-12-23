@@ -187,6 +187,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
 
   @protected
+  List<PdfHiddenData> dco_decode_list_pdf_hidden_data(dynamic raw);
+
+  @protected
+  List<PdfProperty> dco_decode_list_pdf_property(dynamic raw);
+
+  @protected
   List<int> dco_decode_list_prim_u_8_loose(dynamic raw);
 
   @protected
@@ -211,7 +217,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  PdfClean dco_decode_pdf_clean(dynamic raw);
+
+  @protected
   PdfCompressLevel dco_decode_pdf_compress_level(dynamic raw);
+
+  @protected
+  PdfHiddenData dco_decode_pdf_hidden_data(dynamic raw);
+
+  @protected
+  PdfInspection dco_decode_pdf_inspection(dynamic raw);
+
+  @protected
+  PdfProperty dco_decode_pdf_property(dynamic raw);
 
   @protected
   PdfTransform dco_decode_pdf_transform(dynamic raw);
@@ -389,6 +407,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<PdfHiddenData> sse_decode_list_pdf_hidden_data(
+      SseDeserializer deserializer);
+
+  @protected
+  List<PdfProperty> sse_decode_list_pdf_property(SseDeserializer deserializer);
+
+  @protected
   List<int> sse_decode_list_prim_u_8_loose(SseDeserializer deserializer);
 
   @protected
@@ -416,7 +441,19 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
 
   @protected
+  PdfClean sse_decode_pdf_clean(SseDeserializer deserializer);
+
+  @protected
   PdfCompressLevel sse_decode_pdf_compress_level(SseDeserializer deserializer);
+
+  @protected
+  PdfHiddenData sse_decode_pdf_hidden_data(SseDeserializer deserializer);
+
+  @protected
+  PdfInspection sse_decode_pdf_inspection(SseDeserializer deserializer);
+
+  @protected
+  PdfProperty sse_decode_pdf_property(SseDeserializer deserializer);
 
   @protected
   PdfTransform sse_decode_pdf_transform(SseDeserializer deserializer);
@@ -629,6 +666,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<DocumentNotice> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_pdf_hidden_data(
+      List<PdfHiddenData> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_pdf_property(
+      List<PdfProperty> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_prim_u_8_loose(List<int> self, SseSerializer serializer);
 
   @protected
@@ -657,8 +702,20 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_pdf_clean(PdfClean self, SseSerializer serializer);
+
+  @protected
   void sse_encode_pdf_compress_level(
       PdfCompressLevel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_hidden_data(PdfHiddenData self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_inspection(PdfInspection self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_property(PdfProperty self, SseSerializer serializer);
 
   @protected
   void sse_encode_pdf_transform(PdfTransform self, SseSerializer serializer);

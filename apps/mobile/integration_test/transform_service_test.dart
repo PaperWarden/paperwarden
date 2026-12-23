@@ -32,10 +32,11 @@ const corpusRoot = String.fromEnvironment('PW_CORPUS');
 /// `ServiceStatus` codes (core/crates/service/src/lib.rs).
 const transformed = 14;
 
-/// A PDF with [pages] pages and a correct cross-reference table.
-List<int> pdfWith({int pages = 1}) {
+/// A PDF with [pages] pages and a correct cross-reference table, with
+/// [catalog] added to the catalog and [info] as its properties.
+List<int> pdfWith({int pages = 1, String catalog = '', String? info}) {
   final objects = <String>[
-    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Catalog /Pages 2 0 R $catalog>>',
     '<< /Type /Pages /Kids [${[
       for (var i = 0; i < pages; i++) '${3 + 2 * i} 0 R'
     ].join(' ')}] /Count $pages >>',
@@ -47,6 +48,7 @@ List<int> pdfWith({int pages = 1}) {
         '/Contents ${4 + 2 * i} 0 R >>');
     objects.add('<< /Length ${content.length} >>\nstream\n$content\nendstream');
   }
+  if (info != null) objects.add(info);
   final out = StringBuffer('%PDF-1.7\n');
   final offsets = <int>[];
   for (final (index, body) in objects.indexed) {
@@ -58,7 +60,8 @@ List<int> pdfWith({int pages = 1}) {
   for (final offset in offsets) {
     out.write('${offset.toString().padLeft(10, '0')} 00000 n \n');
   }
-  out.write('trailer\n<< /Size ${objects.length + 1} /Root 1 0 R >>\n');
+  final infoRef = info == null ? '' : '/Info ${objects.length} 0 R ';
+  out.write('trailer\n<< /Size ${objects.length + 1} /Root 1 0 R $infoRef>>\n');
   out.write('startxref\n$xref\n%%EOF\n');
   return latin1.encode(out.toString());
 }
@@ -132,6 +135,12 @@ PdfTransform transformOf(
   String password = '',
   String ownerPassword = '',
   PdfCompressLevel compressLevel = PdfCompressLevel.balanced,
+  PdfClean clean = const PdfClean(
+      metadata: false,
+      active: false,
+      attachments: false,
+      links: false,
+      comments: false),
 }) =>
     PdfTransform(
       kind: kind,
@@ -141,6 +150,7 @@ PdfTransform transformOf(
       password: password,
       ownerPassword: ownerPassword,
       compressLevel: compressLevel,
+      clean: clean,
     );
 
 int count(List<int> haystack, String needle) {
@@ -261,6 +271,41 @@ void main() {
     final plain = File(decrypted).readAsBytesSync();
     expect(count(plain, '/Encrypt'), 0);
     expect(count(plain, user), 0);
+    expectNoWorkspace();
+  });
+
+  test('a clean copy made in the service has nothing left to find', () async {
+    final hidden = '${root.path}/hidden.pdf';
+    await File(hidden).writeAsBytes(pdfWith(
+      pages: 2,
+      catalog: '/OpenAction << /S /JavaScript /JS (/* inert */) >> ',
+      info: '<< /Author (Example Author) /Producer (Test) >>',
+    ));
+    final before = await inspectPdf(path: hidden, cancel: CancelHandle());
+    expect(before.active, [DocumentNotice.scripts]);
+    expect(before.hidden, [PdfHiddenData.properties]);
+    expect(before.properties.first.value, 'Example Author');
+
+    final clean = destination();
+    await run(
+      hidden,
+      transformOf(
+        PdfTransformKind.sanitize,
+        clean: const PdfClean(
+          metadata: true,
+          active: true,
+          attachments: true,
+          links: true,
+          comments: true,
+        ),
+      ),
+      out: clean,
+    );
+    final after = await inspectPdf(path: clean, cancel: CancelHandle());
+    expect(after.refusal, isNull);
+    expect(after.active, isEmpty);
+    expect(after.hidden, isEmpty);
+    expect(count(File(clean).readAsBytesSync(), 'Example Author'), 0);
     expectNoWorkspace();
   });
 

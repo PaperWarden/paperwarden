@@ -4,6 +4,25 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Privacy (Tools, #122): see what a PDF carries besides its pages,
+  then make a clean copy without what you choose.
+  - The check is the app's safe-Rust pre-check, which now also reports
+    hidden data: document properties (shown with their values, decoded and
+    cleaned of control and bidi characters, at most 32 of 200 characters;
+    not shown for encrypted files), XMP metadata, comments and markups,
+    page thumbnails, application data, earlier versions saved by
+    incremental updates (a linearized file's first section is not counted)
+    and digital signatures.
+  - The clean copy is a new qpdf transform (`Sanitize`) in the isolated
+    service. It removes, as chosen: properties and metadata, comments and
+    markups, attached files, scripts and actions (JavaScript, launch, form
+    submission, data import, other documents, media, XFA), and links. It
+    always keeps only the newest version, and gets a new ID derived from
+    its content. The copy is checked again, and the screen lists what was
+    removed, what was kept and anything chosen that is still there.
+  - Comments and links are kept unless the user turns them off; a signed
+    PDF warns that the copy is no longer signed. True redaction is still
+    to come (phase 9).
 - Added Images to PDF (Tools, #121): choose PNG or JPEG images, one page
   each, reorder or remove them, and make one PDF.
   - Pictures are kept as they are, in colour; PNGs stay lossless. Pages can

@@ -16,6 +16,9 @@
 //! - **Active content is flagged**, for the `neutralize` outcome, including
 //!   inside compressed object streams: JavaScript, Launch, URI, SubmitForm,
 //!   ImportData, remote go-to actions, embedded files, rich media and XFA.
+//! - **Hidden data is reported**, for the privacy check (roadmap phase 7):
+//!   the document's properties and their values, XMP metadata, comments,
+//!   thumbnails, application data, signatures and earlier saved versions.
 //!
 //! Objects are found the way PDFium rebuilds a damaged file, by scanning for
 //! `N G obj` headers rather than trusting the cross-reference table, so damage
@@ -31,9 +34,12 @@
 
 mod crypt;
 mod filters;
+mod properties;
 mod scan;
 mod syntax;
 mod xref;
+
+pub use properties::{Property, MAX_PROPERTIES, MAX_PROPERTY_CHARS};
 
 use paperwarden_core::{Inert, Notice};
 use std::fmt;
@@ -188,6 +194,43 @@ impl ActiveContent {
     ];
 }
 
+/// Data a document carries besides what its pages show, which can say who
+/// made it, with what, when, or what it used to say. Reported by the privacy
+/// check; PaperWarden opens such documents as any other.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum HiddenData {
+    /// Document properties (`/Info`): title, author, the app that made it,
+    /// dates. Their values are in [`Report::properties`].
+    Properties,
+    /// An XMP metadata stream, which holds properties of its own, often an
+    /// editing history.
+    XmpMetadata,
+    /// Comments, highlights and other markups, which carry their authors'
+    /// names.
+    Comments,
+    /// Page thumbnails, which can show how a page used to look.
+    Thumbnails,
+    /// Private data left by the application that edited the document.
+    ApplicationData,
+    /// Earlier saved versions, kept by incremental updates; how many is in
+    /// [`Report::earlier_versions`].
+    EarlierVersions,
+    /// A digital signature, which any change to the document invalidates.
+    Signature,
+}
+
+impl HiddenData {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Properties,
+        Self::XmpMetadata,
+        Self::Comments,
+        Self::Thumbnails,
+        Self::ApplicationData,
+        Self::EarlierVersions,
+        Self::Signature,
+    ];
+}
+
 /// Why the pre-check refused a document.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ScanError {
@@ -235,6 +278,13 @@ pub struct Report {
     pub damage: Vec<Damage>,
     /// Active content found, each kind once, in a fixed order.
     pub active_content: Vec<ActiveContent>,
+    /// Hidden data found, each kind once, in a fixed order.
+    pub hidden: Vec<HiddenData>,
+    /// The document's properties, in a fixed order: the standard ones, then
+    /// any others by name. Values are `None` in an encrypted document.
+    pub properties: Vec<Property>,
+    /// How many earlier versions incremental updates keep in the file.
+    pub earlier_versions: u32,
     /// Indirect objects found, including inside object streams.
     pub objects: u32,
     /// Streams found.
