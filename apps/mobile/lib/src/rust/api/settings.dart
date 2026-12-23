@@ -7,9 +7,9 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
 
-// These functions are ignored because they are not marked as `pub`: `backup_change`, `lock`, `refusal`, `store_error`
+// These functions are ignored because they are not marked as `pub`: `backup_change`, `lock`, `now`, `pin_result`, `refusal`, `store_error`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Opens, or creates, the database at `path`, an absolute path in
 /// app-private storage.
@@ -34,6 +34,14 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// [`BridgeErrorKind::Storage`] for a database error (nothing is then
   /// written).
   Future<int> applyBackup();
+
+  /// Checks `pin`. Wrong PINs are counted, and after a few of them each
+  /// try must wait. Slow on purpose, so not `sync`.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<PinResult> checkPin({required String pin});
 
   /// Deletes the whole job history, leaving no trace in the database files.
   ///
@@ -64,6 +72,20 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// [`BridgeErrorKind::Storage`] on a database error.
   Future<HistoryPrefs> historyPrefs();
 
+  /// What App Lock is set to.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  LockPrefs lockPrefs();
+
+  /// Seconds until a PIN may be tried.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  int pinWait();
+
   /// Checks a backup file and lists what importing it would change.
   /// Nothing is written; a later [`apply_backup`](Self::apply_backup)
   /// writes exactly this backup.
@@ -74,6 +96,13 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// not an acceptable backup is not an error: it comes back as a
   /// [`BackupPreview`] with a refusal.
   Future<BackupPreview> previewBackup({required List<int> bytes});
+
+  /// Turns App Lock off, if `current` is the PIN.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<PinResult> removePin({required String current});
 
   /// Removes a setting, so its default applies again.
   ///
@@ -95,6 +124,22 @@ abstract class SettingsStore implements RustOpaqueInterface {
   ///
   /// [`BridgeErrorKind::Storage`] on a database error.
   Future<void> setHistoryFileNames({required bool keep});
+
+  /// Allows or refuses fingerprint and face unlock.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> setLockBiometric({required bool allowed});
+
+  /// Sets the PIN to `new`, if `current` is the PIN set now. Without one,
+  /// `current` does not matter.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] unless `new` is 4 to 12 digits, or
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<PinResult> setPin({required String current, required String new_});
 
   /// Stores a setting.
   ///
@@ -231,4 +276,54 @@ class HistoryPrefs {
           runtimeType == other.runtimeType &&
           enabled == other.enabled &&
           fileNames == other.fileNames;
+}
+
+/// What App Lock is set to.
+class LockPrefs {
+  /// Whether a PIN is set.
+  final bool enabled;
+
+  /// Whether fingerprint or face unlock may be used instead.
+  final bool biometric;
+
+  const LockPrefs({
+    required this.enabled,
+    required this.biometric,
+  });
+
+  @override
+  int get hashCode => enabled.hashCode ^ biometric.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LockPrefs &&
+          runtimeType == other.runtimeType &&
+          enabled == other.enabled &&
+          biometric == other.biometric;
+}
+
+/// The answer to a PIN.
+class PinResult {
+  /// Whether the PIN was right.
+  final bool correct;
+
+  /// Seconds until the next PIN may be tried.
+  final int waitSeconds;
+
+  const PinResult({
+    required this.correct,
+    required this.waitSeconds,
+  });
+
+  @override
+  int get hashCode => correct.hashCode ^ waitSeconds.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PinResult &&
+          runtimeType == other.runtimeType &&
+          correct == other.correct &&
+          waitSeconds == other.waitSeconds;
 }

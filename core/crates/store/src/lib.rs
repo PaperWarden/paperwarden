@@ -21,12 +21,15 @@
 //! assumptions.
 
 mod backup;
+mod lock;
 mod migrations;
 
 pub use backup::{
     parse_backup, Backup, BackupError, Change, BACKUP_FORMAT, BACKUP_VERSION, MAX_BACKUP_BYTES,
     MAX_BACKUP_SETTINGS, MAX_BACKUP_WORKFLOWS,
 };
+
+pub use lock::{LockSettings, PinCheck, FREE_TRIES, MAX_PIN_DIGITS, MIN_PIN_DIGITS};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::fmt;

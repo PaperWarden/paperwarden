@@ -248,6 +248,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  LockPrefs dco_decode_lock_prefs(dynamic raw);
+
+  @protected
   MergeRequest dco_decode_merge_request(dynamic raw);
 
   @protected
@@ -312,6 +315,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PictureFormat dco_decode_picture_format(dynamic raw);
+
+  @protected
+  PinResult dco_decode_pin_result(dynamic raw);
 
   @protected
   RecognizedText dco_decode_recognized_text(dynamic raw);
@@ -544,6 +550,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  LockPrefs sse_decode_lock_prefs(SseDeserializer deserializer);
+
+  @protected
   MergeRequest sse_decode_merge_request(SseDeserializer deserializer);
 
   @protected
@@ -614,6 +623,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PictureFormat sse_decode_picture_format(SseDeserializer deserializer);
+
+  @protected
+  PinResult sse_decode_pin_result(SseDeserializer deserializer);
 
   @protected
   RecognizedText sse_decode_recognized_text(SseDeserializer deserializer);
@@ -893,6 +905,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       Uint8List self, SseSerializer serializer);
 
   @protected
+  void sse_encode_lock_prefs(LockPrefs self, SseSerializer serializer);
+
+  @protected
   void sse_encode_merge_request(MergeRequest self, SseSerializer serializer);
 
   @protected
@@ -965,6 +980,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_picture_format(PictureFormat self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pin_result(PinResult self, SseSerializer serializer);
 
   @protected
   void sse_encode_recognized_text(
