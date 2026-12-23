@@ -231,6 +231,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   RenderedPdf dco_decode_rendered_pdf(dynamic raw);
 
   @protected
+  ScanMode dco_decode_scan_mode(dynamic raw);
+
+  @protected
   ScanServiceRequest dco_decode_scan_service_request(dynamic raw);
 
   @protected
@@ -431,6 +434,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RenderedPdf sse_decode_rendered_pdf(SseDeserializer deserializer);
+
+  @protected
+  ScanMode sse_decode_scan_mode(SseDeserializer deserializer);
 
   @protected
   ScanServiceRequest sse_decode_scan_service_request(
@@ -672,6 +678,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rendered_pdf(RenderedPdf self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_scan_mode(ScanMode self, SseSerializer serializer);
 
   @protected
   void sse_encode_scan_service_request(

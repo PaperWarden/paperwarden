@@ -224,6 +224,7 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_scan(
     max_output_bytes: i64,
     time_limit_ms: i64,
     memory_budget_bytes: i64,
+    mode: i32,
 ) -> i32 {
     // Both descriptors are owned from here on, and closed on every path.
     let (input, output) = (take(input), take(output));
@@ -233,6 +234,7 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_scan(
             max_output_bytes: unsigned(max_output_bytes)?,
             time_limit: Duration::from_millis(unsigned(time_limit_ms)?),
             memory_budget: unsigned(memory_budget_bytes)?,
+            mode: paperwarden_scan::service::ScanMode::from_code(mode)?,
         })
     })();
     let (Some(input), Some(output), Some(request)) = (input, output, request) else {

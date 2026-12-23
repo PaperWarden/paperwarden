@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
 import 'pdf_tool_screen.dart';
@@ -33,6 +34,12 @@ class ToolsScreen extends StatelessWidget {
       'Scan',
       'Photograph pages into a PDF',
       (BuildContext context) => const ScanScreen(),
+    ),
+    (
+      Icons.collections_outlined,
+      'Images to PDF',
+      'Put photos and pictures in a PDF',
+      (BuildContext context) => const ImagesToPdfScreen(),
     ),
     (
       Icons.document_scanner_outlined,

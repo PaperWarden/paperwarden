@@ -4,6 +4,19 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Images to PDF (Tools, #121): choose PNG or JPEG images, one page
+  each, reorder or remove them, and make one PDF.
+  - Pictures are kept as they are, in colour; PNGs stay lossless. Pages can
+    be the shape of the image, or A4 or Letter with a 1 cm margin (turned
+    for landscape images), and changing the size remakes every page.
+  - Each image is decoded in safe Rust (`png`, `zune-jpeg`, turned upright
+    by its orientation tag) and written again in the isolated service, so
+    no camera metadata, location included, reaches the PDF. JPEGs are
+    re-encoded at quality 90 with `jpeg-encoder`; transparency is flattened
+    onto white.
+  - It shares Scan's service call, which now carries a mode (correct, or
+    keep on a page size). Every page passes the PDF pre-check, and pages
+    are combined with the merge job.
 - Added Compress (Tools, #118): make a PDF smaller, at Balanced (150 ppi,
   sharp on screen and in print) or Smallest (100 ppi, for sending).
   - Photos and scans larger than their page needs are scaled down and

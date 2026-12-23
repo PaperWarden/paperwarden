@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/app.dart';
 import 'package:paperwarden/screens/files_screen.dart';
 import 'package:paperwarden/screens/home_screen.dart';
+import 'package:paperwarden/screens/images_to_pdf_screen.dart';
 import 'package:paperwarden/screens/merge_screen.dart';
 import 'package:paperwarden/screens/pdf_tool_screen.dart';
 import 'package:paperwarden/screens/scan_screen.dart';
@@ -91,6 +92,7 @@ void main() {
     const built = [
       'Merge PDFs',
       'Scan',
+      'Images to PDF',
       'Recognize text',
       'Compress',
       'Rotate pages',
@@ -175,6 +177,22 @@ void main() {
         await tester.pageBack();
         await tester.pumpAndSettle();
       }
+    });
+
+    testWidgets('Images to PDF opens its screen', (tester) async {
+      await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+      await _openTools(tester);
+
+      final row = find.text('Images to PDF');
+      await Scrollable.ensureVisible(tester.element(row), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(ImagesToPdfScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(ToolsScreen), findsOneWidget);
     });
 
     testWidgets('Merge PDFs opens the merge screen', (tester) async {

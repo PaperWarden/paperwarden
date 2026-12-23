@@ -94,6 +94,8 @@ class MainActivity : FlutterActivity() {
             maxOutputBytes = long("maxOutputBytes") ?: return null,
             timeLimitMs = long("timeLimitMs") ?: return null,
             memoryBudgetBytes = long("memoryBudgetBytes") ?: return null,
+            // Scans only (#121); absent for OCR, and for a plain scan.
+            mode = (call.argument<Any>("mode") as? Number)?.toInt() ?: 0,
         )
     }
 
