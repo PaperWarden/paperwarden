@@ -7,7 +7,6 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
-import android.provider.OpenableColumns
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
@@ -24,14 +23,16 @@ import java.util.concurrent.Executors
  * The Rust core prepares the destination, an empty file in a fresh workspace
  * under [pickedDir], and checks the copy afterwards. This only moves bytes:
  * it reads the picked file once, through the read-only grant the picker
- * gives, stops past `maxBytes`, and never writes the original, keeps a
- * persistent grant, or looks at the content. No permission is needed.
+ * gives, stops past `maxBytes`, and never writes the original or looks at
+ * the content. No permission is needed. Only [KeptFiles] keeps a grant, for
+ * a document the user's library remembers (ADR-0009); `openKept` copies such
+ * a document again, the same way.
  *
  * A photo from the camera (#117) takes the same path: the system camera app
  * writes it to [CaptureProvider]'s file, and it is copied from there into
  * the prepared destination under the same limit, then deleted.
  */
-class PdfPicker(private val activity: Activity) {
+class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
     private class Pending(val destination: File, val maxBytes: Long, val result: MethodChannel.Result)
 
     private var pending: Pending? = null
@@ -46,6 +47,7 @@ class PdfPicker(private val activity: Activity) {
             "pickedDir" -> result.success(pickedDir.absolutePath)
             "pickPdf" -> pick(call, result)
             "capturePhoto" -> capture(call, result)
+            "openKept" -> openKept(call, result)
             else -> result.notImplemented()
         }
     }
@@ -72,6 +74,21 @@ class PdfPicker(private val activity: Activity) {
         } catch (error: ActivityNotFoundException) {
             pending = null
             result.error("unavailable", "no document picker", null)
+        }
+    }
+
+    private fun openKept(call: MethodCall, result: MethodChannel.Result) {
+        val uri = call.argument<String>("address")?.let(Uri::parse)
+        val destination = call.argument<String>("destination")?.let(::File)
+        val maxBytes = (call.argument<Any>("maxBytes") as? Number)?.toLong()
+        if (uri == null || destination == null || maxBytes == null || maxBytes <= 0 || !isPrepared(destination)) {
+            return result.error("invalid", "not a prepared destination", null)
+        }
+        // Only what the user picked and the library kept, never any other address.
+        if (!kept.isKept(uri)) return result.success(mapOf("result" to UNREADABLE))
+        copies.execute {
+            val answer = copy(uri, Pending(destination, maxBytes, result))
+            main.post { result.success(answer) }
         }
     }
 
@@ -173,16 +190,8 @@ class PdfPicker(private val activity: Activity) {
         } catch (error: SecurityException) {
             UNREADABLE
         }
-        return mapOf("result" to outcome, "name" to displayName(uri))
-    }
-
-    /** The name to show; never used as a path. */
-    private fun displayName(uri: Uri): String? = try {
-        activity.contentResolver
-            .query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-            ?.use { cursor -> if (cursor.moveToFirst()) cursor.getString(0) else null }
-    } catch (error: RuntimeException) {
-        null
+        if (outcome == "picked") kept.last = uri
+        return mapOf("result" to outcome, "name" to kept.displayName(uri))
     }
 
     companion object {

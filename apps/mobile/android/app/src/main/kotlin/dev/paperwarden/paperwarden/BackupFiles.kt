@@ -33,7 +33,7 @@ import java.util.concurrent.Executors
  *
  * No permission is needed for either.
  */
-class BackupFiles(private val activity: Activity) {
+class BackupFiles(private val activity: Activity, private val kept: KeptFiles) {
     private class Pending(
         val request: Int,
         val result: MethodChannel.Result,
@@ -134,7 +134,7 @@ class BackupFiles(private val activity: Activity) {
         }
         io.execute {
             val answer: Any = when (requestCode) {
-                SAVE -> write(uri, request)
+                SAVE -> write(uri, request).also { if (it == "saved") kept.last = uri }
                 SAVE_ALL -> writeAll(uri, request.files)
                 else -> read(uri, request.maxBytes)
             }

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app_info.dart';
 import '../documents/convert_backend.dart';
 import '../history/history.dart';
+import '../library/library.dart';
 import '../lock/app_lock.dart';
 import '../lock/pin_setup_screen.dart';
 import '../settings/app_storage.dart';
@@ -15,6 +16,7 @@ import '../theme/tokens.dart';
 import '../widgets/grouped_list.dart';
 import '../widgets/page_scaffold.dart';
 import '../widgets/section_heading.dart';
+import 'history_screen.dart';
 import 'merge_screen.dart' show formatSize;
 import 'privacy_policy_screen.dart';
 
@@ -39,6 +41,8 @@ class SettingsScreen extends ConsumerWidget {
         const _LockSettings(),
         const SectionHeading('History'),
         const _HistorySettings(),
+        const SizedBox(height: Space.md),
+        const _LibrarySettings(),
         const SectionHeading('Appearance'),
         GroupedList(children: [
           ListRow(
@@ -141,6 +145,54 @@ class SettingsScreen extends ConsumerWidget {
         ),
       ),
     );
+  }
+}
+
+/// Whether PDFs the user opens or makes are remembered (ADR-0009).
+class _LibrarySettings extends ConsumerWidget {
+  const _LibrarySettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryProvider).value;
+    final available = ref.watch(libraryBackendProvider) != null;
+    if (library == null || !available) return const SizedBox.shrink();
+    Future<void> toggle() async {
+      if (library.enabled && library.documents.isNotEmpty) {
+        final off = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('Forget your files?'),
+            content: const Text(
+              'This empties the list in Files, folders included. The files '
+              'themselves are not deleted.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(true),
+                child: const Text('Forget'),
+              ),
+            ],
+          ),
+        );
+        if (off != true) return;
+      }
+      await ref.read(libraryProvider.notifier).setEnabled(!library.enabled);
+    }
+
+    return GroupedList(children: [
+      ListRow(
+        title: 'Remember files',
+        subtitle: 'List PDFs you open or make in Files. PaperWarden keeps '
+            'their names and may read them again, but keeps no copies.',
+        trailing: Switch(value: library.enabled, onChanged: (_) => toggle()),
+        onTap: toggle,
+      ),
+    ]);
   }
 }
 
@@ -256,6 +308,14 @@ class _HistorySettings extends ConsumerWidget {
             onTap: value.enabled
                 ? () => notifier.setFileNames(!value.fileNames)
                 : null,
+          ),
+          ListRow(
+            title: 'View history',
+            onTap: value.count == 0
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const HistoryScreen(),
+                    )),
           ),
           ListRow(
             title: 'Clear history',

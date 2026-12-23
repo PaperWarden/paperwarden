@@ -1,0 +1,380 @@
+//! The documents PaperWarden remembers (ADR-0009): references only.
+//!
+//! An entry is the address the system's file picker gave, the file's name,
+//! where it came from, the folder the user put it in and when it was last
+//! used. The document itself is never copied here. The platform holds a
+//! read permission for each address; every call that drops entries returns
+//! their addresses, so that the platform can give the permissions back.
+
+use rusqlite::{params, OptionalExtension, Row};
+
+use crate::{Result, Store, StoreError};
+
+/// Most documents remembered. The oldest outside any folder go first.
+/// Android keeps 128 permissions for one app on older versions.
+pub const MAX_DOCUMENTS: usize = 100;
+/// Most documents in folders, so there is always room for recent ones.
+pub const MAX_IN_FOLDERS: usize = 80;
+/// Longest address, in bytes.
+pub const MAX_ADDRESS_BYTES: usize = 4096;
+/// Longest document or folder name, in characters.
+pub const MAX_NAME_CHARS: usize = 120;
+
+pub(crate) const LIBRARY_ENABLED: &str = "library.enabled";
+
+/// How a document came to be remembered.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum DocumentSource {
+    /// The user opened it.
+    Opened,
+    /// A PaperWarden tool made it and the user saved it.
+    Made,
+    /// The scanner made it and the user saved it.
+    Scanned,
+}
+
+impl DocumentSource {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Opened => "opened",
+            Self::Made => "made",
+            Self::Scanned => "scanned",
+        }
+    }
+
+    fn parse(value: &str) -> Self {
+        match value {
+            "made" => Self::Made,
+            "scanned" => Self::Scanned,
+            _ => Self::Opened,
+        }
+    }
+}
+
+/// A remembered document.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct Document {
+    /// Its number, never used again for another.
+    pub id: i64,
+    /// Where the platform finds it.
+    pub address: String,
+    /// Its name, for display.
+    pub name: String,
+    /// How it came here.
+    pub source: DocumentSource,
+    /// The folder the user put it in.
+    pub folder: Option<String>,
+    /// When it was last used, seconds since the Unix epoch.
+    pub used_at: i64,
+}
+
+fn document(row: &Row<'_>) -> rusqlite::Result<Document> {
+    let source: String = row.get(3)?;
+    Ok(Document {
+        id: row.get(0)?,
+        address: row.get(1)?,
+        name: row.get(2)?,
+        source: DocumentSource::parse(&source),
+        folder: row.get(4)?,
+        used_at: row.get(5)?,
+    })
+}
+
+/// `name` fit to keep: no control or direction-changing characters, no
+/// spaces around it, and at most [`MAX_NAME_CHARS`].
+fn clean(name: &str) -> String {
+    let kept: String = name
+        .chars()
+        .filter(|c| {
+            !c.is_control()
+                && !matches!(c, '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}')
+        })
+        .take(MAX_NAME_CHARS)
+        .collect();
+    kept.trim().to_owned()
+}
+
+impl Store {
+    /// Whether documents are remembered. On unless the user turns it off.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error.
+    pub fn library_enabled(&self) -> Result<bool> {
+        self.flag(LIBRARY_ENABLED)
+    }
+
+    /// Turns remembering on or off. Turning it off forgets every document,
+    /// and returns their addresses.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error.
+    pub fn set_library_enabled(&mut self, enabled: bool) -> Result<Vec<String>> {
+        self.set_flag(LIBRARY_ENABLED, enabled)?;
+        if enabled {
+            Ok(Vec::new())
+        } else {
+            self.clear_documents()
+        }
+    }
+
+    /// Remembers a document, or that a known one was used again; its folder
+    /// and source then stay. Returns the addresses no longer remembered:
+    /// `address` itself if remembering is off.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Invalid`] for an empty or too long address, or
+    /// a database error.
+    pub fn remember_document(
+        &mut self,
+        address: &str,
+        name: &str,
+        source: DocumentSource,
+        now: i64,
+    ) -> Result<Vec<String>> {
+        if address.is_empty() || address.len() > MAX_ADDRESS_BYTES {
+            return Err(StoreError::Invalid(
+                "a document address is empty or too long",
+            ));
+        }
+        if !self.library_enabled()? {
+            return Ok(vec![address.to_owned()]);
+        }
+        let mut name = clean(name);
+        if name.is_empty() {
+            "Document".clone_into(&mut name);
+        }
+        let transaction = self.connection.transaction()?;
+        transaction.execute(
+            "INSERT INTO documents (address, name, source, used_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (address) DO UPDATE SET name = excluded.name, used_at = excluded.used_at",
+            params![address, name, source.as_str(), now],
+        )?;
+        let dropped = {
+            let mut statement = transaction.prepare(
+                "DELETE FROM documents WHERE id IN (
+                     SELECT id FROM documents
+                     ORDER BY folder IS NULL, used_at DESC, id DESC
+                     LIMIT -1 OFFSET ?1)
+                 RETURNING address",
+            )?;
+            let limit = i64::try_from(MAX_DOCUMENTS).unwrap_or(i64::MAX);
+            let rows = statement.query_map([limit], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        transaction.commit()?;
+        Ok(dropped)
+    }
+
+    /// Every remembered document, last used first.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error.
+    pub fn documents(&self) -> Result<Vec<Document>> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, address, name, source, folder, used_at FROM documents
+             ORDER BY used_at DESC, id DESC",
+        )?;
+        let rows = statement.query_map([], document)?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Puts a document in `folder`, or takes it out with `None`. A folder
+    /// exists while something is in it. A folder that differs only in case
+    /// is the same one, under the name it has.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`StoreError::Invalid`] for an empty name or when folders
+    /// hold [`MAX_IN_FOLDERS`] documents, or a database error.
+    pub fn move_document(&mut self, id: i64, folder: Option<&str>) -> Result<()> {
+        let folder = folder.map(clean);
+        if folder.as_ref().is_some_and(String::is_empty) {
+            return Err(StoreError::Invalid("a folder needs a name"));
+        }
+        let folder = match folder {
+            None => None,
+            Some(name) => {
+                let others: i64 = self.connection.query_row(
+                    "SELECT count(*) FROM documents WHERE folder IS NOT NULL AND id <> ?1",
+                    [id],
+                    |row| row.get(0),
+                )?;
+                if usize::try_from(others).unwrap_or(usize::MAX) >= MAX_IN_FOLDERS {
+                    return Err(StoreError::Invalid("folders are full"));
+                }
+                let lower = name.to_lowercase();
+                let known = self
+                    .documents()?
+                    .into_iter()
+                    .filter_map(|document| document.folder)
+                    .find(|known| known.to_lowercase() == lower);
+                Some(known.unwrap_or(name))
+            }
+        };
+        self.connection.execute(
+            "UPDATE documents SET folder = ?2 WHERE id = ?1",
+            params![id, folder],
+        )?;
+        Ok(())
+    }
+
+    /// Forgets a document and returns its address, if it was remembered.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error.
+    pub fn forget_document(&mut self, id: i64) -> Result<Option<String>> {
+        let address = self
+            .connection
+            .query_row(
+                "DELETE FROM documents WHERE id = ?1 RETURNING address",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?;
+        self.purge()?;
+        Ok(address)
+    }
+
+    /// Forgets every document, purges them from the database files and
+    /// returns their addresses.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error.
+    pub fn clear_documents(&mut self) -> Result<Vec<String>> {
+        let addresses = {
+            let mut statement = self
+                .connection
+                .prepare("DELETE FROM documents RETURNING address")?;
+            let rows = statement.query_map([], |row| row.get(0))?;
+            rows.collect::<rusqlite::Result<_>>()?
+        };
+        self.purge()?;
+        Ok(addresses)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use DocumentSource::{Made, Opened, Scanned};
+
+    fn store() -> Store {
+        Store::open_in_memory().expect("open")
+    }
+
+    fn names(store: &Store) -> Vec<String> {
+        store
+            .documents()
+            .unwrap()
+            .into_iter()
+            .map(|document| document.name)
+            .collect()
+    }
+
+    #[test]
+    fn documents_are_listed_last_used_first_and_once() {
+        let mut store = store();
+        store.remember_document("a", "A.pdf", Opened, 1).unwrap();
+        store.remember_document("b", "B.pdf", Scanned, 2).unwrap();
+        assert_eq!(names(&store), ["B.pdf", "A.pdf"]);
+
+        let id = store.documents().unwrap()[1].id;
+        store.move_document(id, Some("Work")).unwrap();
+        // Opened again, under a new name: the same entry, still in Work.
+        store.remember_document("a", "A2.pdf", Made, 3).unwrap();
+        let first = &store.documents().unwrap()[0];
+        assert_eq!((first.id, first.name.as_str()), (id, "A2.pdf"));
+        assert_eq!(
+            (first.source, first.folder.as_deref()),
+            (Opened, Some("Work"))
+        );
+    }
+
+    #[test]
+    fn the_oldest_outside_folders_are_dropped_and_returned() {
+        let mut store = store();
+        for n in 0..MAX_DOCUMENTS {
+            let now = i64::try_from(n).unwrap();
+            let dropped = store.remember_document(&format!("d{n}"), "D", Opened, now);
+            assert!(dropped.unwrap().is_empty());
+        }
+        let oldest = store.documents().unwrap().pop().unwrap();
+        store.move_document(oldest.id, Some("Keep")).unwrap();
+        let dropped = store.remember_document("new", "N", Opened, 1000).unwrap();
+        assert_eq!(dropped, ["d1"]);
+        assert_eq!(store.documents().unwrap().len(), MAX_DOCUMENTS);
+    }
+
+    #[test]
+    fn folders_have_a_name_a_limit_and_one_spelling() {
+        let mut store = store();
+        for n in 0..=MAX_IN_FOLDERS {
+            store
+                .remember_document(&format!("d{n}"), "D", Opened, 0)
+                .unwrap();
+        }
+        let ids: Vec<i64> = store.documents().unwrap().iter().map(|d| d.id).collect();
+        assert!(store.move_document(ids[0], Some(" \u{202E} ")).is_err());
+        store.move_document(ids[0], Some("Work")).unwrap();
+        for id in &ids[1..MAX_IN_FOLDERS] {
+            store.move_document(*id, Some("work")).unwrap();
+        }
+        let folders: Vec<_> = store
+            .documents()
+            .unwrap()
+            .into_iter()
+            .filter_map(|d| d.folder)
+            .collect();
+        assert_eq!(folders.len(), MAX_IN_FOLDERS);
+        assert!(folders.iter().all(|folder| folder == "Work"));
+        assert!(store
+            .move_document(ids[MAX_IN_FOLDERS], Some("Work"))
+            .is_err());
+        // Taking one out makes room, and moving within folders always works.
+        store.move_document(ids[1], Some("Home")).unwrap();
+        store.move_document(ids[0], None).unwrap();
+        store
+            .move_document(ids[MAX_IN_FOLDERS], Some("Work"))
+            .unwrap();
+    }
+
+    #[test]
+    fn turned_off_it_remembers_nothing_and_forgets_all() {
+        let mut store = store();
+        store.remember_document("a", "A", Opened, 1).unwrap();
+        assert_eq!(store.set_library_enabled(false).unwrap(), ["a"]);
+        assert!(store.documents().unwrap().is_empty());
+        assert_eq!(store.remember_document("b", "B", Opened, 2).unwrap(), ["b"]);
+        assert!(store.documents().unwrap().is_empty());
+        assert!(store.set_library_enabled(true).unwrap().is_empty());
+        assert!(store
+            .remember_document("b", "B", Opened, 2)
+            .unwrap()
+            .is_empty());
+        let id = store.documents().unwrap()[0].id;
+        assert_eq!(store.forget_document(id).unwrap().as_deref(), Some("b"));
+        assert_eq!(store.forget_document(id).unwrap(), None);
+    }
+
+    #[test]
+    fn names_are_cleaned_and_nothing_is_backed_up() {
+        let mut store = store();
+        store
+            .remember_document("a", " x\u{202E}fdp.exe\n", Opened, 1)
+            .unwrap();
+        store.remember_document("b", "\u{7}", Opened, 2).unwrap();
+        assert_eq!(names(&store), ["Document", "xfdp.exe"]);
+        assert!(store.remember_document("", "A", Opened, 1).is_err());
+        let backup = String::from_utf8(store.export_backup().unwrap()).unwrap();
+        assert!(
+            !backup.contains("fdp") && !backup.contains("library"),
+            "{backup}"
+        );
+    }
+}

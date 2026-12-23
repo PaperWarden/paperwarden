@@ -6,6 +6,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/scan_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -271,6 +272,8 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     try {
       if (await _backend.save(document, scanFileName(DateTime.now()))) {
         message = savedMessage;
+        noteSaved(ref, 'Scan', scanFileName(DateTime.now()),
+            source: LibrarySource.scanned);
       }
     } on PlatformException {
       message = saveFailedMessage;

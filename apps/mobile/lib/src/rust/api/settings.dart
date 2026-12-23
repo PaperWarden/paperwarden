@@ -9,7 +9,7 @@ import 'probe.dart';
 
 // These functions are ignored because they are not marked as `pub`: `backup_change`, `lock`, `now`, `pin_result`, `refusal`, `store_error`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Opens, or creates, the database at `path`, an absolute path in
 /// app-private storage.
@@ -58,6 +58,20 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// [`BridgeErrorKind::Storage`] for a database error.
   Future<Uint8List> exportBackup();
 
+  /// Forgets a document. Returns its address, if it was remembered.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<String?> forgetDocument({required PlatformInt64 id});
+
+  /// The job history, newest first.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<List<HistoryEntry>> history();
+
   /// How many entries the job history holds.
   ///
   /// # Errors
@@ -72,12 +86,34 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// [`BridgeErrorKind::Storage`] on a database error.
   Future<HistoryPrefs> historyPrefs();
 
+  /// The remembered documents, last used first.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<List<LibraryDocument>> library_();
+
+  /// Whether documents are remembered (ADR-0009).
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<bool> libraryEnabled();
+
   /// What App Lock is set to.
   ///
   /// # Errors
   ///
   /// [`BridgeErrorKind::Storage`] on a database error.
   LockPrefs lockPrefs();
+
+  /// Puts a document in `folder`, or takes it out with `None`.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] for an empty name or full folders,
+  /// or [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> moveDocument({required PlatformInt64 id, String? folder});
 
   /// Seconds until a PIN may be tried.
   ///
@@ -96,6 +132,27 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// not an acceptable backup is not an error: it comes back as a
   /// [`BackupPreview`] with a refusal.
   Future<BackupPreview> previewBackup({required List<int> bytes});
+
+  /// Records that the user saved a result `operation` made, as `name`. The
+  /// history settings apply: with history off nothing is written.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] for an oversized field, or
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> recordSaved({required String operation, required String name});
+
+  /// Remembers a document, or that it was used again. Returns the
+  /// addresses whose permission the platform should give back.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] for an empty or oversized address,
+  /// or [`BridgeErrorKind::Storage`] on a database error.
+  Future<List<String>> rememberDocument(
+      {required String address,
+      required String name,
+      required LibrarySource source});
 
   /// Turns App Lock off, if `current` is the PIN.
   ///
@@ -124,6 +181,14 @@ abstract class SettingsStore implements RustOpaqueInterface {
   ///
   /// [`BridgeErrorKind::Storage`] on a database error.
   Future<void> setHistoryFileNames({required bool keep});
+
+  /// Turns remembering on or off; off forgets every document. Returns the
+  /// addresses whose permission the platform should give back.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<List<String>> setLibraryEnabled({required bool enabled});
 
   /// Allows or refuses fingerprint and face unlock.
   ///
@@ -253,6 +318,36 @@ enum BackupRefusal {
   ;
 }
 
+/// One entry of the job history: a result the user saved.
+class HistoryEntry {
+  /// The tool, as the app names it.
+  final String operation;
+
+  /// The file's name, unless names are not kept.
+  final String? name;
+
+  /// When, in seconds since the Unix epoch.
+  final PlatformInt64 at;
+
+  const HistoryEntry({
+    required this.operation,
+    this.name,
+    required this.at,
+  });
+
+  @override
+  int get hashCode => operation.hashCode ^ name.hashCode ^ at.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is HistoryEntry &&
+          runtimeType == other.runtimeType &&
+          operation == other.operation &&
+          name == other.name &&
+          at == other.at;
+}
+
 /// How job history behaves (#63).
 class HistoryPrefs {
   /// Whether finished jobs are recorded at all.
@@ -276,6 +371,70 @@ class HistoryPrefs {
           runtimeType == other.runtimeType &&
           enabled == other.enabled &&
           fileNames == other.fileNames;
+}
+
+/// A remembered document: a reference, never a copy (ADR-0009).
+class LibraryDocument {
+  /// Its number.
+  final PlatformInt64 id;
+
+  /// Where the platform finds it.
+  final String address;
+
+  /// Its name, for display.
+  final String name;
+
+  /// How it came here.
+  final LibrarySource source;
+
+  /// The folder the user put it in.
+  final String? folder;
+
+  /// When it was last used, in seconds since the Unix epoch.
+  final PlatformInt64 usedAt;
+
+  const LibraryDocument({
+    required this.id,
+    required this.address,
+    required this.name,
+    required this.source,
+    this.folder,
+    required this.usedAt,
+  });
+
+  @override
+  int get hashCode =>
+      id.hashCode ^
+      address.hashCode ^
+      name.hashCode ^
+      source.hashCode ^
+      folder.hashCode ^
+      usedAt.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is LibraryDocument &&
+          runtimeType == other.runtimeType &&
+          id == other.id &&
+          address == other.address &&
+          name == other.name &&
+          source == other.source &&
+          folder == other.folder &&
+          usedAt == other.usedAt;
+}
+
+/// How a document came to be remembered (ADR-0009).
+enum LibrarySource {
+  /// The user opened it.
+  opened,
+
+  /// A tool made it.
+  made,
+
+  /// The scanner made it.
+  scanned,
+  ;
 }
 
 /// What App Lock is set to.

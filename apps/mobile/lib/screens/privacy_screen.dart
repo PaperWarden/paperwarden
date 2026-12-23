@@ -6,6 +6,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/privacy_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/document.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
@@ -317,6 +318,7 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     try {
       if (await _backend.save(result, cleanFileName(_file?.name))) {
         message = savedMessage;
+        noteSaved(ref, 'Privacy', cleanFileName(_file?.name));
       }
     } on PlatformException {
       message = saveFailedMessage;
