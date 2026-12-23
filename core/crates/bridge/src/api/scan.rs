@@ -252,7 +252,8 @@ fn outcome_result(outcome: EngineOutcome) -> Result<(), EngineError> {
             | ServiceStatus::TransformedRepaired
             | ServiceStatus::NotVerified
             | ServiceStatus::TransformFailed
-            | ServiceStatus::Recognized,
+            | ServiceStatus::Recognized
+            | ServiceStatus::Searched,
         )
         | None => EngineError::Failed("the scan engine gave an unknown answer"),
     })

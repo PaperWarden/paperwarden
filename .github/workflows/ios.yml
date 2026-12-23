@@ -152,7 +152,7 @@ jobs:
           export SIMCTL_CHILD_PAPERWARDEN_PDFIUM_LIB="$SIM_LIB/pdfium.framework/pdfium"
           cargo test -p paperwarden-pdf --locked --target aarch64-apple-ios-sim --tests -- --ignored 2>&1             | tee "$EVIDENCE/ios-simulator-tests.txt"
           # Belt and braces: the spawned tests must have run and passed.
-          grep -q 'test result: ok. 5 passed' "$EVIDENCE/ios-simulator-tests.txt"
+          grep -q 'test result: ok. 6 passed' "$EVIDENCE/ios-simulator-tests.txt"
       - name: Probe every corpus PDF on the iOS simulator
         run: |
           cargo build -p paperwarden-pdf --release --locked --target aarch64-apple-ios-sim --example pdf_probe

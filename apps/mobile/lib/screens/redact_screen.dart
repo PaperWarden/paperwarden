@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
+import '../documents/find_backend.dart' show boxesOf;
 import '../documents/pdf_tools_backend.dart';
 import '../documents/redaction_marks.dart';
 import '../documents/viewer_backend.dart';
+import '../src/rust/api/find.dart';
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
@@ -14,6 +16,7 @@ import '../theme/tokens.dart';
 import '../widgets/claimed_pointer.dart';
 import '../widgets/document_notices.dart';
 import '../widgets/tool_status.dart';
+import 'find_to_redact_screen.dart';
 import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
 import 'pdf_tool_screen.dart' show pdfToolsBackendProvider;
 import 'viewer_screen.dart';
@@ -297,6 +300,26 @@ class _RedactScreenState extends ConsumerState<RedactScreen> {
     setState(() {});
   }
 
+  /// Searches the text and marks what the user chooses. The boxes can be
+  /// taken away or added to like any other.
+  Future<void> _find() async {
+    final file = _file;
+    if (file == null) return;
+    final finds = await Navigator.of(context).push(
+      MaterialPageRoute<List<PdfFind>>(
+        builder: (_) => FindToRedactScreen(path: file.path),
+      ),
+    );
+    if (!mounted || finds == null || finds.isEmpty) return;
+    final fitted = _marks.addAll([
+      for (final find in finds)
+        for (final box in boxesOf(find)) (find.page, box),
+    ]);
+    setState(() {});
+    if (!fitted) _show(tooManyBoxesMessage);
+    if (_marks.on(_page).isEmpty) await _showPage(finds.first.page);
+  }
+
   Future<void> _run() async {
     final file = _file;
     if (file == null || _marks.isEmpty) return;
@@ -482,7 +505,16 @@ class _RedactScreenState extends ConsumerState<RedactScreen> {
                 howRedactionWorksMessage,
                 style: text.bodySmall?.copyWith(color: palette.textSecondary),
               ),
-              const SizedBox(height: Space.md),
+              const SizedBox(height: Space.sm),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                  onPressed: _find,
+                  icon: const Icon(Icons.manage_search),
+                  label: const Text('Find text to redact'),
+                ),
+              ),
+              const SizedBox(height: Space.sm),
               Center(
                 child: image == null
                     ? SizedBox(

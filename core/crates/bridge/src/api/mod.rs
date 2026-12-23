@@ -4,6 +4,7 @@
 
 pub mod convert;
 pub mod document;
+pub mod find;
 pub mod ocr;
 pub mod picked;
 pub mod probe;

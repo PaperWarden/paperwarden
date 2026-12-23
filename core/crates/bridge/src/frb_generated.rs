@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1231089597;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 119002104;
 
 // Section: executor
 
@@ -1071,6 +1071,70 @@ fn wire__crate__api__probe__core_version_impl(
         },
     )
 }
+fn wire__crate__api__find__find_in_pdf_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "find_in_pdf",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_jobs_dir = <String>::sse_decode(&mut deserializer);
+            let api_words = <Option<String>>::sse_decode(&mut deserializer);
+            let api_cancel = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CancelHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_engine =
+                decode_DartFn_Inputs_find_service_request_Output_engine_outcome_AnyhowException(
+                    <flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer),
+                );
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_cancel_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_cancel,
+                                0,
+                                false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_cancel_guard = Some(api_cancel.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_cancel_guard = api_cancel_guard.unwrap();
+                    let output_ok = crate::api::find::find_in_pdf(
+                        api_path,
+                        api_jobs_dir,
+                        api_words,
+                        &*api_cancel_guard,
+                        api_engine,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__document__inspect_pdf_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -1911,6 +1975,45 @@ fn decode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
         ))
     }
 }
+fn decode_DartFn_Inputs_find_service_request_Output_engine_outcome_AnyhowException(
+    dart_opaque: flutter_rust_bridge::DartOpaque,
+) -> impl Fn(
+    crate::api::find::FindServiceRequest,
+) -> flutter_rust_bridge::DartFnFuture<crate::api::render::EngineOutcome> {
+    use flutter_rust_bridge::IntoDart;
+
+    async fn body(
+        dart_opaque: flutter_rust_bridge::DartOpaque,
+        arg0: crate::api::find::FindServiceRequest,
+    ) -> crate::api::render::EngineOutcome {
+        let args = vec![arg0.into_into_dart().into_dart()];
+        let message = FLUTTER_RUST_BRIDGE_HANDLER
+            .dart_fn_invoke(dart_opaque, args)
+            .await;
+
+        let mut deserializer = flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+        let action = deserializer.cursor.read_u8().unwrap();
+        let ans = match action {
+            0 => std::result::Result::Ok(<crate::api::render::EngineOutcome>::sse_decode(
+                &mut deserializer,
+            )),
+            1 => std::result::Result::Err(
+                <flutter_rust_bridge::for_generated::anyhow::Error>::sse_decode(&mut deserializer),
+            ),
+            _ => unreachable!(),
+        };
+        deserializer.end();
+        let ans = ans.expect("Dart throws exception but Rust side assume it is not failable");
+        ans
+    }
+
+    move |arg0: crate::api::find::FindServiceRequest| {
+        flutter_rust_bridge::for_generated::convert_into_dart_fn_future(body(
+            dart_opaque.clone(),
+            arg0,
+        ))
+    }
+}
 fn decode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
     dart_opaque: flutter_rust_bridge::DartOpaque,
 ) -> impl Fn(
@@ -2341,6 +2444,45 @@ impl SseDecode for crate::api::render::EngineRequest {
     }
 }
 
+impl SseDecode for crate::api::find::FindKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::find::FindKind::Email,
+            1 => crate::api::find::FindKind::Phone,
+            2 => crate::api::find::FindKind::Card,
+            3 => crate::api::find::FindKind::BankAccount,
+            4 => crate::api::find::FindKind::SocialSecurity,
+            5 => crate::api::find::FindKind::IpAddress,
+            6 => crate::api::find::FindKind::Words,
+            _ => unreachable!("Invalid variant for FindKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::find::FindServiceRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_input = <String>::sse_decode(deserializer);
+        let mut var_output = <String>::sse_decode(deserializer);
+        let mut var_query = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_maxInputBytes = <u64>::sse_decode(deserializer);
+        let mut var_maxOutputBytes = <u64>::sse_decode(deserializer);
+        let mut var_timeLimitMs = <u64>::sse_decode(deserializer);
+        let mut var_memoryBudgetBytes = <u64>::sse_decode(deserializer);
+        return crate::api::find::FindServiceRequest {
+            input: var_input,
+            output: var_output,
+            query: var_query,
+            max_input_bytes: var_maxInputBytes,
+            max_output_bytes: var_maxOutputBytes,
+            time_limit_ms: var_timeLimitMs,
+            memory_budget_bytes: var_memoryBudgetBytes,
+        };
+    }
+}
+
 impl SseDecode for crate::api::settings::HistoryPrefs {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2402,6 +2544,18 @@ impl SseDecode for Vec<crate::api::document::DocumentNotice> {
             ans_.push(<crate::api::document::DocumentNotice>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::find::PdfFind> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::find::PdfFind>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -2613,6 +2767,38 @@ impl SseDecode for crate::api::transform::PdfCompressLevel {
             0 => crate::api::transform::PdfCompressLevel::Balanced,
             1 => crate::api::transform::PdfCompressLevel::Smallest,
             _ => unreachable!("Invalid variant for PdfCompressLevel: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::find::PdfFind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_page = <u32>::sse_decode(deserializer);
+        let mut var_kind = <crate::api::find::FindKind>::sse_decode(deserializer);
+        let mut var_text = <String>::sse_decode(deserializer);
+        let mut var_areas = <Vec<u16>>::sse_decode(deserializer);
+        return crate::api::find::PdfFind {
+            page: var_page,
+            kind: var_kind,
+            text: var_text,
+            areas: var_areas,
+        };
+    }
+}
+
+impl SseDecode for crate::api::find::PdfFindings {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_pageCount = <u32>::sse_decode(deserializer);
+        let mut var_pagesWithoutText = <u32>::sse_decode(deserializer);
+        let mut var_more = <bool>::sse_decode(deserializer);
+        let mut var_finds = <Vec<crate::api::find::PdfFind>>::sse_decode(deserializer);
+        return crate::api::find::PdfFindings {
+            page_count: var_pageCount,
+            pages_without_text: var_pagesWithoutText,
+            more: var_more,
+            finds: var_finds,
         };
     }
 }
@@ -3006,37 +3192,38 @@ fn pde_ffi_dispatcher_primary_impl(
         ),
         19 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
         20 => wire__crate__api__convert__convert_image_impl(port, ptr, rust_vec_len, data_len),
-        22 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
-        26 => {
+        22 => wire__crate__api__find__find_in_pdf_impl(port, ptr, rust_vec_len, data_len),
+        23 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
+        27 => {
             wire__crate__api__transform__pdf_clean_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        27 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
-        28 => wire__crate__api__transform__pdf_redaction_default_impl(
+        28 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
+        29 => wire__crate__api__transform__pdf_redaction_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__crate__api__transform__pdf_signature_default_impl(
+        30 => wire__crate__api__transform__pdf_signature_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
-        31 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
-        33 => {
+        31 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
+        32 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
+        34 => {
             wire__crate__api__picked__recover_picked_copies_impl(port, ptr, rust_vec_len, data_len)
         }
-        34 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
-        35 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3061,7 +3248,7 @@ fn pde_ffi_dispatcher_sync_impl(
         17 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
         18 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
         21 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3370,6 +3557,53 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::render::EngineRequest>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::find::FindKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Email => 0.into_dart(),
+            Self::Phone => 1.into_dart(),
+            Self::Card => 2.into_dart(),
+            Self::BankAccount => 3.into_dart(),
+            Self::SocialSecurity => 4.into_dart(),
+            Self::IpAddress => 5.into_dart(),
+            Self::Words => 6.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::find::FindKind {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::find::FindKind> for crate::api::find::FindKind {
+    fn into_into_dart(self) -> crate::api::find::FindKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::find::FindServiceRequest {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.input.into_into_dart().into_dart(),
+            self.output.into_into_dart().into_dart(),
+            self.query.into_into_dart().into_dart(),
+            self.max_input_bytes.into_into_dart().into_dart(),
+            self.max_output_bytes.into_into_dart().into_dart(),
+            self.time_limit_ms.into_into_dart().into_dart(),
+            self.memory_budget_bytes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::find::FindServiceRequest
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::find::FindServiceRequest>
+    for crate::api::find::FindServiceRequest
+{
+    fn into_into_dart(self) -> crate::api::find::FindServiceRequest {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::settings::HistoryPrefs {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -3483,6 +3717,44 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::transform::PdfCompressLevel>
     for crate::api::transform::PdfCompressLevel
 {
     fn into_into_dart(self) -> crate::api::transform::PdfCompressLevel {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::find::PdfFind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.page.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.areas.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::find::PdfFind {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::find::PdfFind> for crate::api::find::PdfFind {
+    fn into_into_dart(self) -> crate::api::find::PdfFind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::find::PdfFindings {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.page_count.into_into_dart().into_dart(),
+            self.pages_without_text.into_into_dart().into_dart(),
+            self.more.into_into_dart().into_dart(),
+            self.finds.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::find::PdfFindings {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::find::PdfFindings>
+    for crate::api::find::PdfFindings
+{
+    fn into_into_dart(self) -> crate::api::find::PdfFindings {
         self
     }
 }
@@ -4121,6 +4393,40 @@ impl SseEncode for crate::api::render::EngineRequest {
     }
 }
 
+impl SseEncode for crate::api::find::FindKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::find::FindKind::Email => 0,
+                crate::api::find::FindKind::Phone => 1,
+                crate::api::find::FindKind::Card => 2,
+                crate::api::find::FindKind::BankAccount => 3,
+                crate::api::find::FindKind::SocialSecurity => 4,
+                crate::api::find::FindKind::IpAddress => 5,
+                crate::api::find::FindKind::Words => 6,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::find::FindServiceRequest {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.input, serializer);
+        <String>::sse_encode(self.output, serializer);
+        <Vec<u8>>::sse_encode(self.query, serializer);
+        <u64>::sse_encode(self.max_input_bytes, serializer);
+        <u64>::sse_encode(self.max_output_bytes, serializer);
+        <u64>::sse_encode(self.time_limit_ms, serializer);
+        <u64>::sse_encode(self.memory_budget_bytes, serializer);
+    }
+}
+
 impl SseEncode for crate::api::settings::HistoryPrefs {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4172,6 +4478,16 @@ impl SseEncode for Vec<crate::api::document::DocumentNotice> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::document::DocumentNotice>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::find::PdfFind> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::find::PdfFind>::sse_encode(item, serializer);
         }
     }
 }
@@ -4335,6 +4651,26 @@ impl SseEncode for crate::api::transform::PdfCompressLevel {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::find::PdfFind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.page, serializer);
+        <crate::api::find::FindKind>::sse_encode(self.kind, serializer);
+        <String>::sse_encode(self.text, serializer);
+        <Vec<u16>>::sse_encode(self.areas, serializer);
+    }
+}
+
+impl SseEncode for crate::api::find::PdfFindings {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.page_count, serializer);
+        <u32>::sse_encode(self.pages_without_text, serializer);
+        <bool>::sse_encode(self.more, serializer);
+        <Vec<crate::api::find::PdfFind>>::sse_encode(self.finds, serializer);
     }
 }
 

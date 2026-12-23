@@ -105,9 +105,11 @@ pub enum ServiceStatus {
     Recognized,
     /// A photographed page was corrected and written as a PDF (#117).
     Scanned,
+    /// The document's text was searched and the finds were written.
+    Searched,
 }
 
-const STATUSES: [ServiceStatus; 21] = [
+const STATUSES: [ServiceStatus; 22] = [
     ServiceStatus::Rendered,
     ServiceStatus::InvalidRequest,
     ServiceStatus::AlreadyUsed,
@@ -129,6 +131,7 @@ const STATUSES: [ServiceStatus; 21] = [
     ServiceStatus::TransformFailed,
     ServiceStatus::Recognized,
     ServiceStatus::Scanned,
+    ServiceStatus::Searched,
 ];
 
 impl ServiceStatus {
@@ -156,6 +159,7 @@ impl ServiceStatus {
             Self::TransformFailed => 18,
             Self::Recognized => 19,
             Self::Scanned => 20,
+            Self::Searched => 21,
         }
     }
 
@@ -310,8 +314,8 @@ mod tests {
             assert_eq!(ServiceStatus::from_code(status.code()), Some(status));
         }
         let codes: Vec<_> = STATUSES.iter().map(|status| status.code()).collect();
-        assert_eq!(codes, (0..21).collect::<Vec<_>>());
-        assert_eq!(ServiceStatus::from_code(21), None);
+        assert_eq!(codes, (0..22).collect::<Vec<_>>());
+        assert_eq!(ServiceStatus::from_code(22), None);
         assert_eq!(ServiceStatus::from_code(-1), None);
     }
 
