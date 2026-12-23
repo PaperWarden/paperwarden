@@ -141,6 +141,8 @@ All notable changes will be documented here after the first release baseline.
   - As with Merge, the result can be viewed and saved, and is deleted when
     the screen closes. Results from every tool now live in `<temp>/results`,
     cleared at startup.
+- Fixed: two PDFs drawn at the same moment, before any other, could make one
+  of them fail, because PDFium was loaded twice.
 - The PDF viewer shows the document as one continuous vertical scroll instead
   of one page at a time. Pages are drawn in the isolated renderer one at a
   time, nearest first: the pages on screen, then the next three, then the one
