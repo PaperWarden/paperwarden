@@ -24,9 +24,16 @@
 mod ffi;
 #[cfg_attr(
     not(paperwarden_qpdf),
-    allow(dead_code, reason = "used only when qpdf is built in")
+    allow(
+        dead_code,
+        reason = "drawing the answers is used only when qpdf is built in"
+    )
 )]
 pub mod form;
+#[cfg_attr(
+    not(paperwarden_qpdf),
+    allow(dead_code, reason = "used only when qpdf is built in")
+)]
 mod images;
 #[cfg_attr(
     not(paperwarden_qpdf),
