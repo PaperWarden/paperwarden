@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -6,10 +7,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/documents/document_copy.dart';
 import 'package:paperwarden/documents/document_picker.dart';
+import 'package:paperwarden/documents/find_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
 import 'package:paperwarden/screens/files_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart';
 import 'package:paperwarden/src/rust/api/document.dart';
+import 'package:paperwarden/src/rust/api/find.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 import 'package:paperwarden/widgets/document_notices.dart';
@@ -84,6 +87,34 @@ class FakeBackend implements ViewerBackend {
   }
 }
 
+class FakeFinder implements FindBackend {
+  FakeFinder(this.onFind);
+
+  final Future<PdfFindings> Function(ViewerCancel cancel) onFind;
+  final asked = <String?>[];
+
+  @override
+  Future<PdfFindings> find(String path, ViewerCancel cancel, {String? words}) {
+    asked.add(words);
+    return onFind(cancel);
+  }
+}
+
+PdfFindings _findings(List<int> pages, {int without = 0}) => PdfFindings(
+      pageCount: 3,
+      pagesWithoutText: without,
+      more: false,
+      finds: [
+        for (final page in pages)
+          PdfFind(
+            page: page,
+            kind: FindKind.words,
+            text: 'rent',
+            areas: Uint16List.fromList([6553, 6553, 13107, 3276]),
+          ),
+      ],
+    );
+
 void main() {
   late ui.Image image;
   late ui.Image landscape;
@@ -97,10 +128,14 @@ void main() {
     WidgetTester tester,
     FakeBackend backend, {
     ThemeData? theme,
+    FindBackend? finder,
   }) async {
     backend.image = image;
     await tester.pumpWidget(ProviderScope(
-      overrides: [viewerBackendProvider.overrideWithValue(backend)],
+      overrides: [
+        viewerBackendProvider.overrideWithValue(backend),
+        if (finder != null) findBackendProvider.overrideWithValue(finder),
+      ],
       child: MaterialApp(
         theme: theme ?? AppTheme.light(),
         home: const ViewerScreen(path: '/private/copy.pdf', name: 'Report.pdf'),
@@ -126,6 +161,80 @@ void main() {
     // Page 1 first, then the next pages ahead of the reader.
     expect(backend.requested, [0, 1, 2]);
   });
+
+  Future<void> findWords(WidgetTester tester, String words) async {
+    await tester.tap(find.byTooltip('Find in this PDF'));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), words);
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pump();
+  }
+
+  testWidgets('find: steps through the matches and scrolls to them',
+      (tester) async {
+    final finder = FakeFinder((_) async => _findings([1, 3]));
+    await show(tester, FakeBackend(), finder: finder);
+    await tester.pumpAndSettle();
+    await findWords(tester, ' rent ');
+    await tester.pumpAndSettle();
+
+    expect(finder.asked, ['rent']);
+    expect(find.text('1 of 2'), findsOneWidget);
+    double offset() => tester
+        .state<ScrollableState>(find.descendant(
+          of: find.byType(CustomScrollView),
+          matching: find.byType(Scrollable),
+        ))
+        .position
+        .pixels;
+    final start = offset();
+    await tester.tap(find.byTooltip('Next match'));
+    await tester.pumpAndSettle();
+    expect(find.text('2 of 2'), findsOneWidget);
+    expect(offset(), greaterThan(start));
+    await tester.tap(find.byTooltip('Next match'));
+    await tester.pumpAndSettle();
+    expect(find.text('1 of 2'), findsOneWidget);
+    expect(offset(), start);
+  });
+
+  testWidgets('find: Back closes the find bar, not the document',
+      (tester) async {
+    late ViewerCancel searching;
+    final finder = FakeFinder((cancel) {
+      searching = cancel;
+      return _untilCancelled(cancel);
+    });
+    await show(tester, FakeBackend(), finder: finder);
+    await tester.pumpAndSettle();
+    await findWords(tester, 'rent');
+    expect(find.text('Searching…'), findsOneWidget);
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(searching.isCancelled, isTrue);
+    expect(find.text('Report.pdf'), findsOneWidget);
+    expect(find.text(pageLabel(1, 3)), findsOneWidget);
+  });
+
+  final outcomes = <String, Future<PdfFindings> Function(ViewerCancel)>{
+    'Not found': (_) async => _findings([], without: 1),
+    'This PDF has no text to search, as in a scan': (_) async =>
+        _findings([], without: 3),
+    'This took too long and was stopped.': (_) async =>
+        throw _error(BridgeErrorKind.timedOut),
+    'Something went wrong while searching.': (_) async =>
+        throw _error(BridgeErrorKind.engineFailed),
+  };
+  for (final MapEntry(key: says, value: onFind) in outcomes.entries) {
+    testWidgets('find: says "$says"', (tester) async {
+      await show(tester, FakeBackend(), finder: FakeFinder(onFind));
+      await tester.pumpAndSettle();
+      await findWords(tester, 'rent');
+      await tester.pumpAndSettle();
+      expect(find.text(says), findsOneWidget);
+    });
+  }
 
   testWidgets('refused: the refusal shows and nothing renders', (tester) async {
     final backend = await show(
