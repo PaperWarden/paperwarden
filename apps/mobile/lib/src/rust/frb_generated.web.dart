@@ -213,6 +213,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
 
   @protected
+  PdfCompressLevel dco_decode_pdf_compress_level(dynamic raw);
+
+  @protected
   PdfTransform dco_decode_pdf_transform(dynamic raw);
 
   @protected
@@ -410,6 +413,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  PdfCompressLevel sse_decode_pdf_compress_level(SseDeserializer deserializer);
 
   @protected
   PdfTransform sse_decode_pdf_transform(SseDeserializer deserializer);
@@ -645,6 +651,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_compress_level(
+      PdfCompressLevel self, SseSerializer serializer);
 
   @protected
   void sse_encode_pdf_transform(PdfTransform self, SseSerializer serializer);

@@ -2189,6 +2189,18 @@ impl SseDecode for Option<u32> {
     }
 }
 
+impl SseDecode for crate::api::transform::PdfCompressLevel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::transform::PdfCompressLevel::Balanced,
+            1 => crate::api::transform::PdfCompressLevel::Smallest,
+            _ => unreachable!("Invalid variant for PdfCompressLevel: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::transform::PdfTransform {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2198,6 +2210,8 @@ impl SseDecode for crate::api::transform::PdfTransform {
         let mut var_lastPage = <Option<u32>>::sse_decode(deserializer);
         let mut var_password = <String>::sse_decode(deserializer);
         let mut var_ownerPassword = <String>::sse_decode(deserializer);
+        let mut var_compressLevel =
+            <crate::api::transform::PdfCompressLevel>::sse_decode(deserializer);
         return crate::api::transform::PdfTransform {
             kind: var_kind,
             quarter_turns: var_quarterTurns,
@@ -2205,6 +2219,7 @@ impl SseDecode for crate::api::transform::PdfTransform {
             last_page: var_lastPage,
             password: var_password,
             owner_password: var_ownerPassword,
+            compress_level: var_compressLevel,
         };
     }
 }
@@ -2219,6 +2234,7 @@ impl SseDecode for crate::api::transform::PdfTransformKind {
             2 => crate::api::transform::PdfTransformKind::Extract,
             3 => crate::api::transform::PdfTransformKind::Encrypt,
             4 => crate::api::transform::PdfTransformKind::Decrypt,
+            5 => crate::api::transform::PdfTransformKind::Compress,
             _ => unreachable!("Invalid variant for PdfTransformKind: {}", inner),
         };
     }
@@ -2843,6 +2859,27 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::ocr::OcrServiceRequest>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfCompressLevel {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Balanced => 0.into_dart(),
+            Self::Smallest => 1.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::transform::PdfCompressLevel
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::transform::PdfCompressLevel>
+    for crate::api::transform::PdfCompressLevel
+{
+    fn into_into_dart(self) -> crate::api::transform::PdfCompressLevel {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfTransform {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -2852,6 +2889,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfTransform {
             self.last_page.into_into_dart().into_dart(),
             self.password.into_into_dart().into_dart(),
             self.owner_password.into_into_dart().into_dart(),
+            self.compress_level.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -2876,6 +2914,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfTransformKind {
             Self::Extract => 2.into_dart(),
             Self::Encrypt => 3.into_dart(),
             Self::Decrypt => 4.into_dart(),
+            Self::Compress => 5.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -3419,6 +3458,22 @@ impl SseEncode for Option<u32> {
     }
 }
 
+impl SseEncode for crate::api::transform::PdfCompressLevel {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::transform::PdfCompressLevel::Balanced => 0,
+                crate::api::transform::PdfCompressLevel::Smallest => 1,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::transform::PdfTransform {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -3428,6 +3483,7 @@ impl SseEncode for crate::api::transform::PdfTransform {
         <Option<u32>>::sse_encode(self.last_page, serializer);
         <String>::sse_encode(self.password, serializer);
         <String>::sse_encode(self.owner_password, serializer);
+        <crate::api::transform::PdfCompressLevel>::sse_encode(self.compress_level, serializer);
     }
 }
 
@@ -3441,6 +3497,7 @@ impl SseEncode for crate::api::transform::PdfTransformKind {
                 crate::api::transform::PdfTransformKind::Extract => 2,
                 crate::api::transform::PdfTransformKind::Encrypt => 3,
                 crate::api::transform::PdfTransformKind::Decrypt => 4,
+                crate::api::transform::PdfTransformKind::Compress => 5,
                 _ => {
                     unimplemented!("");
                 }

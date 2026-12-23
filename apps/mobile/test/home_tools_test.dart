@@ -92,13 +92,14 @@ void main() {
       'Merge PDFs',
       'Scan',
       'Recognize text',
+      'Compress',
       'Rotate pages',
       'Extract pages',
       'Add password',
       'Remove password',
       'Repair PDF',
     ];
-    const tools = ['Convert', 'Compress', 'Privacy', 'Sign'];
+    const tools = ['Convert', 'Privacy', 'Sign'];
 
     testWidgets('shows the privacy banner and every tool', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));

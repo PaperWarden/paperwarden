@@ -11,7 +11,7 @@ import 'render.dart';
 
 // These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_transform`, `transform_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceMerge`, `ServiceTransform`, `TransformVerifier`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
 
 /// Runs `transform` on the PDF at `path` through the job runner, with qpdf
 /// run by `engine`, and saves the result at `destination`, which must not
@@ -127,6 +127,16 @@ class MergeRequest {
           memoryBudgetBytes == other.memoryBudgetBytes;
 }
 
+/// How hard [`PdfTransformKind::Compress`] works on images.
+enum PdfCompressLevel {
+  /// Images at most 150 pixels per inch, JPEG quality 75.
+  balanced,
+
+  /// Images at most 100 pixels per inch, JPEG quality 55.
+  smallest,
+  ;
+}
+
 /// A structural transform of one PDF.
 class PdfTransform {
   /// Which transform.
@@ -148,6 +158,9 @@ class PdfTransform {
   /// For Encrypt: the owner password, which must not be empty.
   final String ownerPassword;
 
+  /// For Compress: how hard.
+  final PdfCompressLevel compressLevel;
+
   const PdfTransform({
     required this.kind,
     required this.quarterTurns,
@@ -155,6 +168,7 @@ class PdfTransform {
     this.lastPage,
     required this.password,
     required this.ownerPassword,
+    required this.compressLevel,
   });
 
   @override
@@ -164,7 +178,8 @@ class PdfTransform {
       firstPage.hashCode ^
       lastPage.hashCode ^
       password.hashCode ^
-      ownerPassword.hashCode;
+      ownerPassword.hashCode ^
+      compressLevel.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -176,7 +191,8 @@ class PdfTransform {
           firstPage == other.firstPage &&
           lastPage == other.lastPage &&
           password == other.password &&
-          ownerPassword == other.ownerPassword;
+          ownerPassword == other.ownerPassword &&
+          compressLevel == other.compressLevel;
 }
 
 /// Which structural transform to run.
@@ -195,6 +211,9 @@ enum PdfTransformKind {
 
   /// Remove encryption.
   decrypt,
+
+  /// Make the document smaller (#118).
+  compress,
   ;
 }
 

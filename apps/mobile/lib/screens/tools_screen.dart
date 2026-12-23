@@ -51,7 +51,6 @@ class ToolsScreen extends StatelessWidget {
 
   static const _tools = [
     (Icons.sync, 'Convert', 'Export between formats'),
-    (Icons.compress, 'Compress', 'Make PDFs smaller'),
     (Icons.privacy_tip_outlined, 'Privacy', 'Sanitize, redact, inspect'),
     (Icons.draw_outlined, 'Sign', 'Add and place signatures'),
   ];
