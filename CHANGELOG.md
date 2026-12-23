@@ -12,6 +12,11 @@ All notable changes will be documented here after the first release baseline.
     builds, and the bridge's podspec embeds and signs them in the app.
   - iOS CI builds the app with PDFium, records the release app's size, and
     runs the viewer's corpus test on a simulator.
+- The PDF viewer shows the document as one continuous vertical scroll instead
+  of one page at a time. Pages are drawn in the isolated renderer one at a
+  time, nearest first: the pages on screen, then the next three, then the one
+  before. Nearby pages keep their pixels, so scrolling back shows them at
+  once; far pages release them.
 - Added the Merge PDFs screen (Tools → Merge PDFs, #111).
   - Pick PDFs, put them in order, and merge them into one.
   - Every file is checked first, and qpdf runs in the isolated service.
