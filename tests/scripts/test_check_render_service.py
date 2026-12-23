@@ -83,6 +83,15 @@ class ManifestTest(unittest.TestCase):
                 errors = check_render_service.check_manifest(manifest(top=top))
                 self.assertEqual(errors, ["release app requests android.permission.INTERNET"])
 
+    def test_app_locks_fingerprint_prompt_is_the_only_system_permission(self) -> None:
+        allowed = '<uses-permission android:name="android.permission.USE_BIOMETRIC" />'
+        self.assertEqual(check_render_service.check_manifest(manifest(top=allowed)), [])
+        for name in ("INTERNET", "ACCESS_NETWORK_STATE", "CAMERA", "USE_FINGERPRINT"):
+            other = f'<uses-permission android:name="android.permission.{name}" />'
+            with self.subTest(name):
+                errors = check_render_service.check_manifest(manifest(top=allowed + other))
+                self.assertEqual(errors, [f"release app requests android.permission.{name}"])
+
     def test_only_the_apps_own_signature_permission_is_allowed(self) -> None:
         own = "dev.paperwarden.paperwarden.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION"
         declared = f'<permission android:name="{own}" android:protectionLevel="signature" />'
