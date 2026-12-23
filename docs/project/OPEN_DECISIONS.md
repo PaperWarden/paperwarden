@@ -50,9 +50,12 @@ architecture.
 5. **Language packs.** Which OCR languages ship, and whether more can be
    downloaded at the user's explicit request (invariant 7 allows no
    automatic fetch).
-6. **Release signing and pipeline.** These are not designed yet
+6. **Office conversions.** LibreOffice was not adopted (PW-013). A
+   contributor will build and measure it; the plan and what the decision
+   needs are in `LIBREOFFICE_HANDOFF.md`.
+7. **Release signing and pipeline.** These are not designed yet
    (`THREAT_MODEL.md`).
-7. **iOS checks on a Mac.**
+8. **iOS checks on a Mac.**
    - PDFium in the app (#91).
    - The system SQLite on iOS 17.
    - Timing for OCR and scan correction.

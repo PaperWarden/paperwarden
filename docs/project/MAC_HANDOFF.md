@@ -1,6 +1,6 @@
 # Mac handoff: the iOS work
 
-Written 2026-12-09 for a Claude session on a Mac that has just cloned this
+Written 2026-12-09, updated 2026-12-23, for a Claude session on a Mac that has just cloned this
 repository. Read this whole file first. Everything else was finished on a
 Windows laptop. What is left needs Xcode and an iOS simulator.
 
@@ -21,6 +21,17 @@ the engine as unavailable ("Something went wrong"). That is expected for now,
 not a bug to fix here. The iOS picker also ignores the `mimeTypes` argument
 (#116) and keeps offering PDFs only, and has no `capturePhoto` method (#117),
 so Scan's Take photo reports no camera app.
+
+Built since, also on Android only. Each needs a Swift counterpart later; until
+then it reports itself unavailable or does nothing:
+
+| Feature | What iOS lacks |
+| --- | --- |
+| Find text to redact (#130), Find in the viewer (#134), Fill in form (#135) | The service calls above. All run in the isolated service on Android |
+| Security check (#131) | A picker for any file type. The check itself is Rust and needs no service |
+| App Lock (#132) | The channel for the fingerprint or face prompt, and hiding the screen in the app switcher. The PIN itself is Rust |
+| Files library (#133) | The `dev.paperwarden/library` channel. Use security-scoped bookmarks (ADR-0009) |
+| Batch (#136) | `pickPdfs` (several files at once) and `saveAll` (save into a folder) |
 
 ## 2. Install only this
 
