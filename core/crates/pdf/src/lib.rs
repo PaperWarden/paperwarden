@@ -33,7 +33,7 @@ use std::cell::RefCell;
 use std::fmt;
 use std::io::{Read, Write};
 use std::path::Path;
-use std::sync::OnceLock;
+use std::sync::{Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Largest bitmap one render may allocate: 4096 x 4096 pixels, 64 MiB as RGBA.
@@ -95,6 +95,13 @@ impl PdfEngine {
     ///
     /// Returns [`PdfError::Library`] if the library cannot be loaded.
     pub fn load(library: &Path) -> Result<&'static Self, PdfError> {
+        // One thread loads it; the others wait. PDFium refuses to be bound
+        // twice, so two first jobs at once would otherwise fail one of them.
+        static LOADING: Mutex<()> = Mutex::new(());
+        if let Some(engine) = ENGINE.get() {
+            return Ok(engine);
+        }
+        let _loading = LOADING.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(engine) = ENGINE.get() {
             return Ok(engine);
         }
