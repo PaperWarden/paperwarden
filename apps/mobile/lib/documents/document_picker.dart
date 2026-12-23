@@ -104,7 +104,9 @@ class DocumentPicker {
 
   /// Shows the system picker and copies the chosen PDF into app-private
   /// storage. The caller must [PickedPdf.release] a [PickedPdf].
-  Future<PickResult> pick() async {
+  Future<PickResult> pick() => _withCopy('pickPdf');
+
+  Future<PickResult> _withCopy(String method) async {
     final PrivateCopy copy;
     try {
       copy = await _prepare(await _pickedDir());
@@ -113,13 +115,20 @@ class DocumentPicker {
     }
     var keep = false;
     try {
-      final result = await _copyInto(copy);
+      final result = await _copyInto(copy, method);
       keep = result is PickedPdf;
       return result;
     } finally {
       if (!keep) copy.close();
     }
   }
+
+  /// Asks the system camera app for a photo (#117) and copies it into
+  /// app-private storage, like a picked file: the same private copy, limit
+  /// and check. PaperWarden holds no camera permission; the camera app
+  /// writes the photo through a one-time grant. The caller must
+  /// [PickedPdf.release] a [PickedPdf].
+  Future<PickResult> takePhoto() => _withCopy('capturePhoto');
 
   /// Removes copies left by a crash and returns how many. Run at startup,
   /// before [pick]. A copy that cannot be removed now is retried next time.
@@ -131,13 +140,13 @@ class DocumentPicker {
     }
   }
 
-  Future<PickResult> _copyInto(PrivateCopy copy) async {
+  Future<PickResult> _copyInto(PrivateCopy copy, String method) async {
     final Object? answer;
     try {
-      answer = await pickerChannel.invokeMethod<Object?>('pickPdf', {
+      answer = await pickerChannel.invokeMethod<Object?>(method, {
         'destination': copy.destination,
         'maxBytes': copy.maxBytes,
-        'mimeTypes': types,
+        if (method == 'pickPdf') 'mimeTypes': types,
       });
     } on Object {
       return const PickFailed(PickFailure.unavailable);

@@ -7,14 +7,20 @@ license.workspace = true
 publish.workspace = true
 description = "Scan correction in safe Rust: page detection, perspective, deskew, enhancement (feasibility, PW-016)"
 
-# No dependencies: every step is written here, in safe Rust (see the
-# feasibility notes for why imageproc and OpenCV were not used).
+# Every correction step is written here, in safe Rust (see the feasibility
+# notes for why imageproc and OpenCV were not used). miniz_oxide compresses
+# the page in the PDF it is saved as (#117); it is already a runtime
+# dependency of the app.
 [dependencies]
+miniz_oxide = "0.9.1"
+# The service entry point (#117): photos are decoded with the OCR crate's
+# safe-Rust PNG and JPEG decoders, under the service's confinement.
+paperwarden-ocr = { path = "../ocr" }
+paperwarden-service = { path = "../service" }
 
 [dev-dependencies]
 paperwarden-core = { path = "../.." }
-# Decodes the test photos and measures how much correction helps recognition.
-paperwarden-ocr = { path = "../ocr" }
+png = "0.18.1"
 
 [lints]
 workspace = true

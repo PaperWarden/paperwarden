@@ -5,8 +5,9 @@
 //! detached from their `ParcelFileDescriptor`s. Everything after taking
 //! ownership of the descriptors is safe Rust in
 //! [`paperwarden_pdf::service::serve`] (PDFium),
-//! [`paperwarden_qpdf::service::serve`] (qpdf) or
-//! [`paperwarden_ocr::service::serve`] (Tesseract).
+//! [`paperwarden_qpdf::service::serve`] (qpdf),
+//! [`paperwarden_ocr::service::serve`] (Tesseract) or
+//! [`paperwarden_scan::service::serve`] (scan correction).
 //!
 //! The arguments are JNI primitives only (`jint`, `jlong`), so no JNI
 //! environment calls are needed. The answer is a `ServiceStatus` code.
@@ -209,4 +210,33 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_ocr(
         return ServiceStatus::InvalidRequest.code();
     };
     paperwarden_ocr::service::serve(input, model, output, &request).code()
+}
+
+/// `dev.paperwarden.paperwarden.RenderNative.scan`: the photo read from
+/// `input` corrected and written to `output` as a one-page PDF (#117).
+#[no_mangle]
+pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_scan(
+    _env: *mut c_void,
+    _class: *mut c_void,
+    input: i32,
+    output: i32,
+    max_input_bytes: i64,
+    max_output_bytes: i64,
+    time_limit_ms: i64,
+    memory_budget_bytes: i64,
+) -> i32 {
+    // Both descriptors are owned from here on, and closed on every path.
+    let (input, output) = (take(input), take(output));
+    let request = (|| {
+        Some(paperwarden_scan::service::ScanRequest {
+            max_input_bytes: unsigned(max_input_bytes)?,
+            max_output_bytes: unsigned(max_output_bytes)?,
+            time_limit: Duration::from_millis(unsigned(time_limit_ms)?),
+            memory_budget: unsigned(memory_budget_bytes)?,
+        })
+    })();
+    let (Some(input), Some(output), Some(request)) = (input, output, request) else {
+        return ServiceStatus::InvalidRequest.code();
+    };
+    paperwarden_scan::service::serve(input, output, &request).code()
 }

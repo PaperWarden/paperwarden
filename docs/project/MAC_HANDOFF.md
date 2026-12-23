@@ -14,11 +14,12 @@ Windows laptop. What is left needs Xcode and an iOS simulator.
 | D | Optional: system SQLite on iOS 17 | The store's tests pass on an iOS 17 simulator (see 5.4; this needs a large download). |
 
 Out of scope on the Mac: OCR, scan correction, qpdf on iOS and LibreOffice. Do
-not fetch Tesseract. Merge PDFs, the PDF tools (#115) and Recognize text
-(#116) call services that exist on Android only; on iOS they report the engine
-as unavailable ("Something went wrong"). That is expected for now, not a bug
-to fix here. The iOS picker also ignores the `mimeTypes` argument (#116) and
-keeps offering PDFs only.
+not fetch Tesseract. Merge PDFs, the PDF tools (#115), Recognize text (#116)
+and Scan (#117) call services that exist on Android only; on iOS they report
+the engine as unavailable ("Something went wrong"). That is expected for now,
+not a bug to fix here. The iOS picker also ignores the `mimeTypes` argument
+(#116) and keeps offering PDFs only, and has no `capturePhoto` method (#117),
+so Scan's Take photo reports no camera app.
 
 ## 2. Install only this
 

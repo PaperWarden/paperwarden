@@ -7,10 +7,12 @@ import '../widgets/page_scaffold.dart';
 import '../widgets/quick_action.dart';
 import '../widgets/section_heading.dart';
 import '../widgets/trust_footer.dart';
+import 'scan_screen.dart';
 
 /// Home tab: quick actions and recently opened documents.
 ///
-/// Scan and Convert stay "Coming soon" until their engines pass feasibility.
+/// Scan opens the scanner (#117); Convert stays "Coming soon" until its
+/// engine passes feasibility.
 /// Recent documents are empty until file import lands.
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -26,11 +28,15 @@ class HomeScreen extends StatelessWidget {
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Expanded(
+              Expanded(
                 child: QuickAction(
                   icon: Icons.document_scanner_outlined,
                   label: 'Scan',
-                  comingSoon: true,
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ScanScreen(),
+                    ),
+                  ),
                 ),
               ),
               Expanded(

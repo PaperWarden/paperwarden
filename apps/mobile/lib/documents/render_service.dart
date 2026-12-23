@@ -11,6 +11,7 @@
 import 'package:flutter/services.dart';
 
 import '../src/rust/api/ocr.dart';
+import '../src/rust/api/scan.dart';
 import '../src/rust/api/render.dart';
 import '../src/rust/api/transform.dart';
 
@@ -166,6 +167,30 @@ Future<ServiceAnswer> callOcrService(OcrServiceRequest request) async {
   }
 }
 
+/// Sends a photo to the platform service to be corrected and written as a
+/// one-page PDF (#117) and returns its answer. Never throws, like
+/// [callRenderService].
+Future<ServiceAnswer> callScanService(ScanServiceRequest request) async {
+  try {
+    final answer = await renderChannel.invokeMapMethod<String, Object?>(
+      'scan',
+      {
+        'input': request.input,
+        'output': request.output,
+        'maxInputBytes': request.maxInputBytes.toInt(),
+        'maxOutputBytes': request.maxOutputBytes.toInt(),
+        'timeLimitMs': request.timeLimitMs.toInt(),
+        'memoryBudgetBytes': request.memoryBudgetBytes.toInt(),
+      },
+    );
+    return ServiceAnswer.fromMap(answer);
+  } on MissingPluginException {
+    return ServiceAnswer.unavailable;
+  } on PlatformException {
+    return ServiceAnswer.unavailable;
+  }
+}
+
 /// Sends a qpdf merge of [request]'s inputs, in order, to the platform
 /// service (#84) and returns its answer. Never throws, like
 /// [callRenderService].
@@ -202,3 +227,7 @@ Future<EngineOutcome> transformInService(TransformRequest request) async =>
 /// The engine callback for `recognizeImage`.
 Future<EngineOutcome> ocrInService(OcrServiceRequest request) async =>
     (await callOcrService(request)).outcome;
+
+/// [callScanService] as the scan engine the Rust job calls (#117).
+Future<EngineOutcome> scanInService(ScanServiceRequest request) async =>
+    (await callScanService(request)).outcome;

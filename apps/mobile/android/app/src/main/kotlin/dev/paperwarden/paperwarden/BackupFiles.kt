@@ -154,6 +154,8 @@ class BackupFiles(private val activity: Activity) {
     }
 
     companion object {
+        // Distinct from PdfPicker's 0x5057 and 0x505A: request codes are
+        // app-wide.
         private const val SAVE = 0x5058
         private const val OPEN = 0x5059
 

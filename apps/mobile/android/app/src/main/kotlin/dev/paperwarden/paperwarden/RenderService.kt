@@ -13,15 +13,17 @@ import android.os.Process
 import java.io.File
 
 /**
- * Hosts PDFium, qpdf and Tesseract in their own disposable process (#59,
- * #80, #116; ADR-0007, ADR-0008).
+ * Hosts PDFium, qpdf, Tesseract and scan correction in their own disposable
+ * process (#59, #80, #116, #117; ADR-0007, ADR-0008).
  *
  * Declared with `android:isolatedProcess`: the process runs under a fresh
  * user id with no permissions, no network and no access to the app's files.
  * It receives the staged input and the job's output as file descriptors and
  * hands them to Rust (`paperwarden_pdf::service::serve` to render,
  * `paperwarden_qpdf::service::serve` to transform,
- * `paperwarden_ocr::service::serve` to recognise text), which confines the
+ * `paperwarden_ocr::service::serve` to recognise text,
+ * `paperwarden_scan::service::serve` to correct a photographed page), which
+ * confines the
  * process (time limit, memory ceiling) before any engine runs. This class
  * is transport only; it never reads the document.
  *
@@ -32,7 +34,8 @@ class RenderService : Service() {
     private val binder = object : Binder() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code != RenderProtocol.RENDER && code != RenderProtocol.TRANSFORM &&
-                code != RenderProtocol.MERGE && code != RenderProtocol.OCR
+                code != RenderProtocol.MERGE && code != RenderProtocol.OCR &&
+                code != RenderProtocol.SCAN
             ) {
                 return super.onTransact(code, data, reply, flags)
             }
@@ -45,6 +48,7 @@ class RenderService : Service() {
                 RenderProtocol.RENDER -> render(data)
                 RenderProtocol.TRANSFORM -> transform(data)
                 RenderProtocol.OCR -> ocr(data)
+                RenderProtocol.SCAN -> scan(data)
                 else -> merge(data)
             }
             reply?.writeInt(status)
@@ -134,6 +138,25 @@ class RenderService : Service() {
         )
     }
 
+    private fun scan(data: Parcel): Int {
+        val input = data.readFileDescriptor()
+        val output = data.readFileDescriptor()
+        val maxInputBytes = data.readLong()
+        val maxOutputBytes = data.readLong()
+        val timeLimitMs = data.readLong()
+        val memoryBudgetBytes = data.readLong()
+        if (input == null || output == null) {
+            input?.close()
+            output?.close()
+            return RenderProtocol.INVALID_REQUEST
+        }
+        // Ownership of both descriptors passes to Rust, which closes them.
+        return RenderNative.scan(
+            input.detachFd(), output.detachFd(),
+            maxInputBytes, maxOutputBytes, timeLimitMs, memoryBudgetBytes,
+        )
+    }
+
     private fun merge(data: Parcel): Int {
         val count = data.readInt()
         if (count < 2 || count > RenderProtocol.MAX_INPUTS) return RenderProtocol.INVALID_REQUEST
@@ -205,6 +228,7 @@ internal object RenderProtocol {
     const val TRANSFORM = IBinder.FIRST_CALL_TRANSACTION + 1
     const val MERGE = IBinder.FIRST_CALL_TRANSACTION + 2
     const val OCR = IBinder.FIRST_CALL_TRANSACTION + 3
+    const val SCAN = IBinder.FIRST_CALL_TRANSACTION + 4
 
     /** `paperwarden_core::runner::MAX_INPUTS`. */
     const val MAX_INPUTS = 32
@@ -252,6 +276,16 @@ internal object RenderNative {
     external fun ocr(
         input: Int,
         model: Int,
+        output: Int,
+        maxInputBytes: Long,
+        maxOutputBytes: Long,
+        timeLimitMs: Long,
+        memoryBudgetBytes: Long,
+    ): Int
+
+    @JvmStatic
+    external fun scan(
+        input: Int,
         output: Int,
         maxInputBytes: Long,
         maxOutputBytes: Long,

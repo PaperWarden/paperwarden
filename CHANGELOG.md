@@ -4,6 +4,17 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Scan (Tools and the Home quick action, #117): take a photo of each
+  page, or choose photos, and PaperWarden makes one PDF of them.
+  - Each photo is decoded, its page found, flattened, straightened, evened
+    out and whitened in the isolated service, then written as a one-page PDF.
+    Pages can be reordered and removed; several are combined with the merge
+    job, and the result can be viewed and saved.
+  - The page keeps its true proportions when it is recognisably A-series,
+    Letter or Legal paper, and its edges are trimmed so no desk shows.
+  - Photos are taken by the device's camera app through a private, unexported
+    content provider. PaperWarden asks for no camera permission. The photo is
+    copied, capped in size, into a private file, and deleted once scanned.
 - Added Recognize text (Tools, #116): pick a PNG or JPEG photo or scan, and
   PaperWarden reads its printed text on the device, to copy or save as a
   `.txt` file.
