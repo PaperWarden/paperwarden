@@ -86,9 +86,11 @@ class FakeBackend implements ViewerBackend {
 
 void main() {
   late ui.Image image;
+  late ui.Image landscape;
 
   setUpAll(() async {
     image = await createTestImage(width: 60, height: 80);
+    landscape = await createTestImage(width: 160, height: 90);
   });
 
   Future<FakeBackend> show(
@@ -121,7 +123,8 @@ void main() {
 
     checking.complete(const DocumentCheck(notices: []));
     await tester.pumpAndSettle();
-    expect(backend.requested, [0]);
+    // Page 1 first, then the next pages ahead of the reader.
+    expect(backend.requested, [0, 1, 2]);
   });
 
   testWidgets('refused: the refusal shows and nothing renders', (tester) async {
@@ -213,20 +216,86 @@ void main() {
     semantics.dispose();
   });
 
-  testWidgets('pages off screen stop and release their pixels', (tester) async {
-    final backend = await show(tester, FakeBackend(pageCount: 5));
+  testWidgets('far pages release their pixels; near ones are kept',
+      (tester) async {
+    final backend = await show(tester, FakeBackend(pageCount: 12));
     await tester.pumpAndSettle();
-    final first = backend.rendered.single;
+    final first = backend.rendered.first;
+    final kept = PageStore.keepAhead + PageStore.keepBehind + 1;
 
-    for (var i = 0; i < 3; i++) {
+    for (var i = 0; i < 8; i++) {
       await tester.tap(find.byTooltip('Next page'));
       await tester.pumpAndSettle();
     }
 
-    expect(find.text(pageLabel(4, 5)), findsOneWidget);
+    expect(find.text(pageLabel(9, 12)), findsOneWidget);
     expect(first.disposed, isTrue);
-    final shown = backend.rendered.where((page) => !page.disposed);
-    expect(shown, hasLength(1), reason: 'only the page on screen keeps pixels');
+    final held = backend.rendered.where((page) => !page.disposed);
+    expect(held.length, lessThanOrEqualTo(kept));
+
+    // Going back one page shows it at once: it was kept, not drawn again.
+    final drawn = backend.requested.length;
+    await tester.tap(find.byTooltip('Previous page'));
+    await tester.pumpAndSettle();
+    expect(find.text(pageLabel(8, 12)), findsOneWidget);
+    expect(backend.requested, hasLength(drawn));
+  });
+
+  for (final name in ['portrait', 'landscape']) {
+    testWidgets(
+        '$name pages: Next reaches page N of N, then Previous leaves it',
+        (tester) async {
+      // A phone screen: 360x780 dp.
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final backend = FakeBackend(pageCount: 12);
+      backend.image = name == 'portrait' ? image : landscape;
+      await tester.pumpWidget(ProviderScope(
+        overrides: [viewerBackendProvider.overrideWithValue(backend)],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home:
+              const ViewerScreen(path: '/private/copy.pdf', name: 'Report.pdf'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+
+      IconButton button(String tooltip) =>
+          tester.widget<IconButton>(find.ancestor(
+              of: find.byTooltip(tooltip), matching: find.byType(IconButton)));
+
+      // Each tap moves the counter on by one, up to the last page.
+      for (var page = 2; page <= 12; page++) {
+        await tester.tap(find.byTooltip('Next page'));
+        await tester.pumpAndSettle();
+        final counter = tester
+            .widget<Text>(find.textContaining(RegExp(r'^Page \d+ of 12$')))
+            .data!;
+        final shown = int.parse(counter.split(' ')[1]);
+        expect(shown, anyOf(page, 12));
+        if (shown == 12) break;
+      }
+      expect(find.text(pageLabel(12, 12)), findsWidgets);
+      expect(button('Next page').onPressed, isNull);
+
+      // Going back from the end moves the list and the counter.
+      await tester.tap(find.byTooltip('Previous page'));
+      await tester.pumpAndSettle();
+      expect(button('Next page').onPressed, isNotNull);
+      expect(find.text(pageLabel(12, 12)), findsNothing);
+    });
+  }
+
+  testWidgets('pages are one continuous scroll', (tester) async {
+    final backend = await show(tester, FakeBackend(pageCount: 4));
+    await tester.pumpAndSettle();
+
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, -1500));
+    await tester.pumpAndSettle();
+
+    expect(find.text(pageLabel(2, 4)), findsOneWidget);
+    expect(backend.requested.toSet(), {0, 1, 2, 3});
   });
 
   testWidgets('cancelled: stopping while opening', (tester) async {
@@ -257,12 +326,15 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Drawing page 2 of 3…'), findsOneWidget);
+    await tester.ensureVisible(find.widgetWithText(TextButton, 'Cancel'));
     await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
     await tester.pumpAndSettle();
     expect(find.text(pageCancelled), findsOneWidget);
     expect(backend.cancels[1]!.isCancelled, isTrue);
 
     hold = false;
+    await tester
+        .ensureVisible(find.widgetWithText(OutlinedButton, 'Show page'));
     await tester.tap(find.widgetWithText(OutlinedButton, 'Show page'));
     await tester.pumpAndSettle();
     expect(find.byType(RawImage), findsOneWidget);
@@ -304,6 +376,8 @@ void main() {
     expect(find.text(pageFailed), findsOneWidget);
 
     fail = false;
+    await tester
+        .ensureVisible(find.widgetWithText(OutlinedButton, 'Try again'));
     await tester.tap(find.widgetWithText(OutlinedButton, 'Try again'));
     await tester.pumpAndSettle();
     expect(find.byType(RawImage), findsOneWidget);

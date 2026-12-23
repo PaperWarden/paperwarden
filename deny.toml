@@ -4,6 +4,10 @@ yanked = "deny"
 [bans]
 multiple-versions = "warn"
 wildcards = "deny"
+# Path dependencies between our own workspace crates carry no version. This
+# exempts them only in private crates (publish = false, set for every member
+# in core/Cargo.toml); a `*` version on a registry crate is still an error.
+allow-wildcard-paths = true
 
 [licenses]
 confidence-threshold = 0.93
