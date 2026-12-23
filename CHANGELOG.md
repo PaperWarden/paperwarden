@@ -73,6 +73,9 @@ All notable changes will be documented here after the first release baseline.
     thumbnail and private data. The document's properties and XMP, the
     structure tree (which can repeat a page's words) and XFA forms are
     removed too, and older versions are not kept.
+  - The page's comments and fields and the structure tree are emptied, not
+    only taken off the page, so a bookmark, button or reply elsewhere in the
+    PDF cannot keep them in the copy.
   - The copy is written only if PDFium, opening it again, finds no text on
     the redacted pages. Tests try extraction and search after redacting
     (invariant 13), in Rust with a fixture hiding the same word eight ways
