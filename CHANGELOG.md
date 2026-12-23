@@ -4,6 +4,11 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- The PDF viewer shows the document as one continuous vertical scroll instead
+  of one page at a time. Pages are drawn in the isolated renderer one at a
+  time, nearest first: the pages on screen, then the next three, then the one
+  before. Nearby pages keep their pixels, so scrolling back shows them at
+  once; far pages release them.
 - Added the Merge PDFs screen (Tools → Merge PDFs, #111).
   - Pick PDFs, put them in order, and merge them into one.
   - Every file is checked first, and qpdf runs in the isolated service.
