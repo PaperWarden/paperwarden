@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1089459760;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1744011795;
 
 // Section: executor
 
@@ -1860,6 +1860,36 @@ fn wire__crate__api__find__find_in_pdf_impl(
         },
     )
 }
+fn wire__crate__api__form__form_text_drawable_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "form_text_drawable",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_text = <String>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::form::form_text_drawable(api_text))?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__inspect__inspect_file_impl(
     port_: flutter_rust_bridge::for_generated::MessagePort,
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
@@ -2255,6 +2285,68 @@ fn wire__crate__api__picked__prepare_picked_copy_impl(
             move |context| {
                 transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
                     let output_ok = crate::api::picked::prepare_picked_copy(api_picked_dir)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__form__read_form_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "read_form",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_jobs_dir = <String>::sse_decode(&mut deserializer);
+            let api_cancel = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CancelHandle>,
+            >>::sse_decode(&mut deserializer);
+            let api_engine =
+                decode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
+                    <flutter_rust_bridge::DartOpaque>::sse_decode(&mut deserializer),
+                );
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_cancel_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_cancel,
+                                0,
+                                false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_cancel_guard = Some(api_cancel.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_cancel_guard = api_cancel_guard.unwrap();
+                    let output_ok = crate::api::form::read_form(
+                        api_path,
+                        api_jobs_dir,
+                        &*api_cancel_guard,
+                        api_engine,
+                    )?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -3277,6 +3369,59 @@ impl SseDecode for crate::api::find::FindServiceRequest {
     }
 }
 
+impl SseDecode for crate::api::transform::FormAnswer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field = <u32>::sse_decode(deserializer);
+        let mut var_value = <String>::sse_decode(deserializer);
+        return crate::api::transform::FormAnswer {
+            field: var_field,
+            value: var_value,
+        };
+    }
+}
+
+impl SseDecode for crate::api::form::FormField {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_id = <u32>::sse_decode(deserializer);
+        let mut var_page = <u32>::sse_decode(deserializer);
+        let mut var_kind = <crate::api::form::FormFieldKind>::sse_decode(deserializer);
+        let mut var_multiline = <bool>::sse_decode(deserializer);
+        let mut var_maxChars = <u32>::sse_decode(deserializer);
+        let mut var_editable = <bool>::sse_decode(deserializer);
+        let mut var_required_ = <bool>::sse_decode(deserializer);
+        let mut var_label = <String>::sse_decode(deserializer);
+        let mut var_value = <String>::sse_decode(deserializer);
+        let mut var_options = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::form::FormField {
+            id: var_id,
+            page: var_page,
+            kind: var_kind,
+            multiline: var_multiline,
+            max_chars: var_maxChars,
+            editable: var_editable,
+            required: var_required_,
+            label: var_label,
+            value: var_value,
+            options: var_options,
+        };
+    }
+}
+
+impl SseDecode for crate::api::form::FormFieldKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::form::FormFieldKind::Text,
+            1 => crate::api::form::FormFieldKind::Check,
+            2 => crate::api::form::FormFieldKind::Choice,
+            _ => unreachable!("Invalid variant for FormFieldKind: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::settings::HistoryEntry {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3460,6 +3605,32 @@ impl SseDecode for Vec<crate::api::document::DocumentNotice> {
             ans_.push(<crate::api::document::DocumentNotice>::sse_decode(
                 deserializer,
             ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::transform::FormAnswer> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::transform::FormAnswer>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::form::FormField> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::form::FormField>::sse_decode(deserializer));
         }
         return ans_;
     }
@@ -3724,6 +3895,19 @@ impl SseDecode for Option<u32> {
     }
 }
 
+impl SseDecode for Option<Vec<crate::api::transform::FormAnswer>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<Vec<crate::api::transform::FormAnswer>>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for crate::api::transform::PdfClean {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -3901,6 +4085,8 @@ impl SseDecode for crate::api::transform::PdfTransform {
             <Option<crate::api::transform::PdfSignature>>::sse_decode(deserializer);
         let mut var_redaction =
             <Option<crate::api::transform::PdfRedaction>>::sse_decode(deserializer);
+        let mut var_answers =
+            <Option<Vec<crate::api::transform::FormAnswer>>>::sse_decode(deserializer);
         return crate::api::transform::PdfTransform {
             kind: var_kind,
             quarter_turns: var_quarterTurns,
@@ -3913,6 +4099,7 @@ impl SseDecode for crate::api::transform::PdfTransform {
             order: var_order,
             signature: var_signature,
             redaction: var_redaction,
+            answers: var_answers,
         };
     }
 }
@@ -3932,6 +4119,7 @@ impl SseDecode for crate::api::transform::PdfTransformKind {
             7 => crate::api::transform::PdfTransformKind::Arrange,
             8 => crate::api::transform::PdfTransformKind::Sign,
             9 => crate::api::transform::PdfTransformKind::Redact,
+            10 => crate::api::transform::PdfTransformKind::FillForm,
             _ => unreachable!("Invalid variant for PdfTransformKind: {}", inner),
         };
     }
@@ -4260,38 +4448,39 @@ fn pde_ffi_dispatcher_primary_impl(
         33 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
         34 => wire__crate__api__convert__convert_image_impl(port, ptr, rust_vec_len, data_len),
         36 => wire__crate__api__find__find_in_pdf_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__inspect__inspect_file_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
-        42 => {
+        38 => wire__crate__api__inspect__inspect_file_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
+        43 => {
             wire__crate__api__transform__pdf_clean_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        43 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__transform__pdf_redaction_default_impl(
+        44 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__transform__pdf_redaction_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        45 => wire__crate__api__transform__pdf_signature_default_impl(
+        46 => wire__crate__api__transform__pdf_signature_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        46 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
-        47 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
-        49 => {
+        47 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
+        48 => wire__crate__api__form__read_form_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
+        50 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
+        51 => {
             wire__crate__api__picked__recover_picked_copies_impl(port, ptr, rust_vec_len, data_len)
         }
-        50 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
-        54 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
+        55 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4320,7 +4509,8 @@ fn pde_ffi_dispatcher_sync_impl(
         31 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
         32 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
         35 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
-        55 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__form__form_text_drawable_impl(ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4694,6 +4884,75 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::find::FindServiceRequest>
     for crate::api::find::FindServiceRequest
 {
     fn into_into_dart(self) -> crate::api::find::FindServiceRequest {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::transform::FormAnswer {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.field.into_into_dart().into_dart(),
+            self.value.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::transform::FormAnswer
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::transform::FormAnswer>
+    for crate::api::transform::FormAnswer
+{
+    fn into_into_dart(self) -> crate::api::transform::FormAnswer {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::form::FormField {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.id.into_into_dart().into_dart(),
+            self.page.into_into_dart().into_dart(),
+            self.kind.into_into_dart().into_dart(),
+            self.multiline.into_into_dart().into_dart(),
+            self.max_chars.into_into_dart().into_dart(),
+            self.editable.into_into_dart().into_dart(),
+            self.required.into_into_dart().into_dart(),
+            self.label.into_into_dart().into_dart(),
+            self.value.into_into_dart().into_dart(),
+            self.options.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::form::FormField {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::form::FormField>
+    for crate::api::form::FormField
+{
+    fn into_into_dart(self) -> crate::api::form::FormField {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::form::FormFieldKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Text => 0.into_dart(),
+            Self::Check => 1.into_dart(),
+            Self::Choice => 2.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::form::FormFieldKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::form::FormFieldKind>
+    for crate::api::form::FormFieldKind
+{
+    fn into_into_dart(self) -> crate::api::form::FormFieldKind {
         self
     }
 }
@@ -5190,6 +5449,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfTransform {
             self.order.into_into_dart().into_dart(),
             self.signature.into_into_dart().into_dart(),
             self.redaction.into_into_dart().into_dart(),
+            self.answers.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5219,6 +5479,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::transform::PdfTransformKind {
             Self::Arrange => 7.into_dart(),
             Self::Sign => 8.into_dart(),
             Self::Redact => 9.into_dart(),
+            Self::FillForm => 10.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -5736,6 +5997,47 @@ impl SseEncode for crate::api::find::FindServiceRequest {
     }
 }
 
+impl SseEncode for crate::api::transform::FormAnswer {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.field, serializer);
+        <String>::sse_encode(self.value, serializer);
+    }
+}
+
+impl SseEncode for crate::api::form::FormField {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.id, serializer);
+        <u32>::sse_encode(self.page, serializer);
+        <crate::api::form::FormFieldKind>::sse_encode(self.kind, serializer);
+        <bool>::sse_encode(self.multiline, serializer);
+        <u32>::sse_encode(self.max_chars, serializer);
+        <bool>::sse_encode(self.editable, serializer);
+        <bool>::sse_encode(self.required, serializer);
+        <String>::sse_encode(self.label, serializer);
+        <String>::sse_encode(self.value, serializer);
+        <Vec<String>>::sse_encode(self.options, serializer);
+    }
+}
+
+impl SseEncode for crate::api::form::FormFieldKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::form::FormFieldKind::Text => 0,
+                crate::api::form::FormFieldKind::Check => 1,
+                crate::api::form::FormFieldKind::Choice => 2,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::settings::HistoryEntry {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -5904,6 +6206,26 @@ impl SseEncode for Vec<crate::api::document::DocumentNotice> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::document::DocumentNotice>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::transform::FormAnswer> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::transform::FormAnswer>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::form::FormField> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::form::FormField>::sse_encode(item, serializer);
         }
     }
 }
@@ -6101,6 +6423,16 @@ impl SseEncode for Option<u32> {
     }
 }
 
+impl SseEncode for Option<Vec<crate::api::transform::FormAnswer>> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <Vec<crate::api::transform::FormAnswer>>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for crate::api::transform::PdfClean {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -6241,6 +6573,7 @@ impl SseEncode for crate::api::transform::PdfTransform {
         <Vec<u32>>::sse_encode(self.order, serializer);
         <Option<crate::api::transform::PdfSignature>>::sse_encode(self.signature, serializer);
         <Option<crate::api::transform::PdfRedaction>>::sse_encode(self.redaction, serializer);
+        <Option<Vec<crate::api::transform::FormAnswer>>>::sse_encode(self.answers, serializer);
     }
 }
 
@@ -6259,6 +6592,7 @@ impl SseEncode for crate::api::transform::PdfTransformKind {
                 crate::api::transform::PdfTransformKind::Arrange => 7,
                 crate::api::transform::PdfTransformKind::Sign => 8,
                 crate::api::transform::PdfTransformKind::Redact => 9,
+                crate::api::transform::PdfTransformKind::FillForm => 10,
                 _ => {
                     unimplemented!("");
                 }

@@ -91,6 +91,7 @@ void main() {
       'Organize pages',
       'Recognize text',
       'Redact',
+      'Fill in form',
       'Sign',
       'Privacy',
       'Security check',

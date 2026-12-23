@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'convert_screen.dart';
+import 'form_screen.dart';
 import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
@@ -70,6 +71,12 @@ class ToolsScreen extends StatelessWidget {
       'Redact',
       'Black out text and pictures for good',
       (BuildContext context) => const RedactScreen(),
+    ),
+    (
+      Icons.edit_note,
+      'Fill in form',
+      'Type in the fields of a PDF form',
+      (BuildContext context) => const FormScreen(),
     ),
     (
       Icons.draw_outlined,
