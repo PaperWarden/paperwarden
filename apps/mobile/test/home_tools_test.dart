@@ -93,6 +93,7 @@ void main() {
       'Redact',
       'Sign',
       'Privacy',
+      'Security check',
       'Compress',
       'Rotate pages',
       'Extract pages',

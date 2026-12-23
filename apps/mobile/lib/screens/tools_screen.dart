@@ -9,6 +9,7 @@ import 'pdf_tool_screen.dart';
 import 'privacy_screen.dart';
 import 'redact_screen.dart';
 import 'scan_screen.dart';
+import 'security_screen.dart';
 import 'sign_screen.dart';
 
 import '../theme/palette.dart';
@@ -81,6 +82,12 @@ class ToolsScreen extends StatelessWidget {
       'Privacy',
       'See and remove hidden data',
       (BuildContext context) => const PrivacyScreen(),
+    ),
+    (
+      Icons.security,
+      'Security check',
+      'See if a file is what it claims',
+      (BuildContext context) => const SecurityScreen(),
     ),
     for (final tool in PdfTool.values)
       (

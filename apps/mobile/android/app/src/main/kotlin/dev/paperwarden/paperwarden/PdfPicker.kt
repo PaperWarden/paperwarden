@@ -187,7 +187,9 @@ class PdfPicker(private val activity: Activity) {
 
     companion object {
         /** PDFs, and images for OCR (#116). */
-        private val PICKABLE = setOf("application/pdf", "image/png", "image/jpeg")
+        // Any file: only the security check, which identifies it itself.
+        private const val ANY = "*/*"
+        private val PICKABLE = setOf("application/pdf", "image/png", "image/jpeg", ANY)
         // Activity request codes are app-wide, and MainActivity offers each
         // result to the picker first: keep them distinct from BackupFiles'
         // 0x5058, 0x5059 and 0x505B, or the picker swallows their results.
