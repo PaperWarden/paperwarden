@@ -162,19 +162,28 @@ class BackupFiles(private val activity: Activity, private val kept: KeptFiles) {
         "failed"
     }
 
-    /** Copies [files] into new documents in the folder [tree]; stops at the first failure. */
+    /**
+     * Copies [files] into new documents in the folder [tree]; stops at the
+     * first failure, and deletes the document it could not finish.
+     */
     private fun writeAll(tree: Uri, files: List<Saved>): Map<String, Any> {
         var saved = 0
-        fun failed() = mapOf("result" to "failed", "count" to saved)
+        var unfinished: Uri? = null
+        fun failed(): Map<String, Any> {
+            unfinished?.let(::delete)
+            return mapOf("result" to "failed", "count" to saved)
+        }
         try {
             val folder = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
             for (file in files) {
                 val document = DocumentsContract.createDocument(activity.contentResolver, folder, file.type, file.name)
                     ?: return failed()
+                unfinished = document
                 val copied = activity.contentResolver.openOutputStream(document, "wt")?.use { output ->
                     file.source.inputStream().use { it.copyTo(output) }
                 }
                 if (copied == null) return failed()
+                unfinished = null
                 saved++
             }
         } catch (error: IOException) {
@@ -185,6 +194,17 @@ class BackupFiles(private val activity: Activity, private val kept: KeptFiles) {
             return failed()
         }
         return mapOf("result" to "saved", "count" to saved)
+    }
+
+    /** Deletes a document this class made; if the provider can't, it stays. */
+    private fun delete(document: Uri) {
+        try {
+            DocumentsContract.deleteDocument(activity.contentResolver, document)
+        } catch (error: IOException) {
+            // Already gone.
+        } catch (error: RuntimeException) {
+            // Not allowed or not supported by this provider.
+        }
     }
 
     private fun read(uri: Uri, maxBytes: Long): Map<String, Any> = try {
