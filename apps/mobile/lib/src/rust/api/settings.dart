@@ -9,7 +9,7 @@ import 'probe.dart';
 
 // These functions are ignored because they are not marked as `pub`: `backup_change`, `lock`, `now`, `pin_result`, `refusal`, `store_error`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Inner`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Opens, or creates, the database at `path`, an absolute path in
 /// app-private storage.
@@ -49,6 +49,13 @@ abstract class SettingsStore implements RustOpaqueInterface {
   ///
   /// [`BridgeErrorKind::Storage`] on a database error.
   Future<void> clearHistory();
+
+  /// Deletes a saved batch.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> deleteWorkflow({required String name});
 
   /// The backup file of settings and saved workflows: never job history,
   /// the search index or document content.
@@ -168,6 +175,14 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// As [`set_value`](Self::set_value).
   void removeValue({required String key});
 
+  /// Saves a batch's steps, replacing the ones saved under the same name.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::InvalidInput`] for a bad name or steps that are
+  /// not bounded JSON, or [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> saveWorkflow({required String name, required String steps});
+
   /// Turns job history on or off. Existing entries stay until cleared.
   ///
   /// # Errors
@@ -221,6 +236,13 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// [`BridgeErrorKind::InvalidInput`] for a malformed key, or
   /// [`BridgeErrorKind::Storage`] for a database error.
   String? value({required String key});
+
+  /// The saved batches, by name.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<List<SavedWorkflow>> workflows();
 }
 
 /// One change an import would make, for the user to confirm.
@@ -485,4 +507,30 @@ class PinResult {
           runtimeType == other.runtimeType &&
           correct == other.correct &&
           waitSeconds == other.waitSeconds;
+}
+
+/// A batch's steps, saved to run again.
+class SavedWorkflow {
+  /// The name the user gave it.
+  final String name;
+
+  /// The steps, as JSON the app wrote. It can come from a backup file, so
+  /// the app checks it before use.
+  final String steps;
+
+  const SavedWorkflow({
+    required this.name,
+    required this.steps,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ steps.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SavedWorkflow &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          steps == other.steps;
 }

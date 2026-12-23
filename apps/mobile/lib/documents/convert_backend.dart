@@ -20,7 +20,7 @@ import 'result_files.dart';
 import 'viewer_backend.dart';
 
 export '../src/rust/api/convert.dart' show PictureFormat;
-export 'result_files.dart' show ResultPdf;
+export 'result_files.dart' show ResultPdf, SaveAllFailed;
 
 /// A page's text, and how many pages the document has.
 typedef PageText = ({int pageCount, String text});
@@ -67,12 +67,6 @@ abstract interface class ConvertBackend {
 
   /// Deletes [file].
   void discard(ResultPdf file);
-}
-
-/// Saving into a folder stopped after [saved] files.
-class SaveAllFailed implements Exception {
-  const SaveAllFailed(this.saved);
-  final int saved;
 }
 
 /// The MIME type of a [format] file.
@@ -223,26 +217,8 @@ class CoreConvertBackend implements ConvertBackend {
   Future<int?> saveAll(
     List<({ResultPdf file, String name})> files,
     String mimeType,
-  ) async {
-    final answer = await backupChannel.invokeMethod<Map<Object?, Object?>>(
-      'saveAll',
-      {
-        'files': [
-          for (final (:file, :name) in files)
-            {'path': file.path, 'name': name, 'mimeType': mimeType},
-        ],
-      },
-    );
-    final count = answer?['count'];
-    switch (answer?['result']) {
-      case 'saved':
-        return count is int ? count : files.length;
-      case 'cancelled':
-        return null;
-      default:
-        throw SaveAllFailed(count is int ? count : 0);
-    }
-  }
+  ) =>
+      _files.saveAll(files, mimeType);
 
   @override
   void discard(ResultPdf file) => _files.discard(file);

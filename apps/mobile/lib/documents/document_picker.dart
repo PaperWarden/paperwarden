@@ -80,6 +80,24 @@ final class PickFailed extends PickResult {
   final PickFailure reason;
 }
 
+/// What picking several files gave.
+class PickedSeveral {
+  const PickedSeveral({
+    this.files = const [],
+    this.failures = const [],
+    this.left = 0,
+  });
+
+  /// Private copies the caller must release.
+  final List<PickedPdf> files;
+
+  /// Why each file that could not be copied failed.
+  final List<PickFailure> failures;
+
+  /// How many chosen files were over the limit, and not copied.
+  final int left;
+}
+
 /// The types the PDF tools pick.
 const pdfTypes = ['application/pdf'];
 
@@ -111,6 +129,58 @@ class DocumentPicker {
   /// [PickedPdf].
   Future<PickResult> openKept(String address) =>
       _withCopy('openKept', address: address);
+
+  /// Shows the system picker for several PDFs and copies at most [limit] of
+  /// them into app-private storage, each like [pick] does. Nothing is chosen
+  /// if the user cancels.
+  Future<PickedSeveral> pickSeveral(int limit) async {
+    const unavailable = PickedSeveral(failures: [PickFailure.unavailable]);
+    final copies = <PrivateCopy>[];
+    final files = <PickedPdf>[];
+    try {
+      final dir = await _pickedDir();
+      for (var i = 0; i < limit; i++) {
+        copies.add(await _prepare(dir));
+      }
+      if (copies.isEmpty) return const PickedSeveral();
+      final answer = await pickerChannel.invokeMapMethod<String, Object?>(
+        'pickPdfs',
+        {
+          'destinations': [for (final copy in copies) copy.destination],
+          'maxBytes': copies.first.maxBytes,
+        },
+      );
+      if (answer?['result'] == 'cancelled') return const PickedSeveral();
+      final answers = answer?['files'];
+      if (answers is! List || answers.length > copies.length) {
+        return unavailable;
+      }
+      final failures = <PickFailure>[];
+      for (final (index, one) in answers.indexed) {
+        switch (await _picked(copies[index], one)) {
+          case final PickedPdf file:
+            files.add(file);
+          case PickFailed(:final reason):
+            failures.add(reason);
+          case PickCancelled():
+            break;
+        }
+      }
+      final left = answer?['left'];
+      return PickedSeveral(
+        files: files,
+        failures: failures,
+        left: left is int ? left : 0,
+      );
+    } on Object {
+      files.clear();
+      return unavailable;
+    } finally {
+      for (final copy in copies) {
+        if (!files.any((file) => identical(file._copy, copy))) copy.close();
+      }
+    }
+  }
 
   Future<PickResult> _withCopy(String method, {String? address}) async {
     final PrivateCopy copy;
@@ -162,6 +232,11 @@ class DocumentPicker {
     } on Object {
       return const PickFailed(PickFailure.unavailable);
     }
+    return _picked(copy, answer);
+  }
+
+  /// Checks what the platform says about [copy].
+  Future<PickResult> _picked(PrivateCopy copy, Object? answer) async {
     if (answer is! Map) return const PickFailed(PickFailure.unavailable);
     switch (answer['result']) {
       case 'picked':

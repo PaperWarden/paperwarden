@@ -95,6 +95,7 @@ void main() {
       'Sign',
       'Privacy',
       'Security check',
+      'Batch',
       'Compress',
       'Rotate pages',
       'Extract pages',

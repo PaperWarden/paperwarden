@@ -280,6 +280,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<SavedWorkflow> dco_decode_list_saved_workflow(dynamic raw);
+
+  @protected
   LockPrefs dco_decode_lock_prefs(dynamic raw);
 
   @protected
@@ -362,6 +365,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RenderedPdf dco_decode_rendered_pdf(dynamic raw);
+
+  @protected
+  SavedWorkflow dco_decode_saved_workflow(dynamic raw);
 
   @protected
   ScanMode dco_decode_scan_mode(dynamic raw);
@@ -620,6 +626,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<SavedWorkflow> sse_decode_list_saved_workflow(
+      SseDeserializer deserializer);
+
+  @protected
   LockPrefs sse_decode_lock_prefs(SseDeserializer deserializer);
 
   @protected
@@ -709,6 +719,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RenderedPdf sse_decode_rendered_pdf(SseDeserializer deserializer);
+
+  @protected
+  SavedWorkflow sse_decode_saved_workflow(SseDeserializer deserializer);
 
   @protected
   ScanMode sse_decode_scan_mode(SseDeserializer deserializer);
@@ -1017,6 +1030,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       Uint8List self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_saved_workflow(
+      List<SavedWorkflow> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_lock_prefs(LockPrefs self, SseSerializer serializer);
 
   @protected
@@ -1109,6 +1126,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rendered_pdf(RenderedPdf self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_saved_workflow(SavedWorkflow self, SseSerializer serializer);
 
   @protected
   void sse_encode_scan_mode(ScanMode self, SseSerializer serializer);

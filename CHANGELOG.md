@@ -4,6 +4,10 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Batch: repairs, cleans, rotates, compresses and password-protects up to 20
+  PDFs in one go, and saves the copies into a folder. One that fails does not
+  stop the others, and a half-done file is never kept. The steps can be saved
+  to run again (and are in the settings backup); a password never is.
 - Fill in form: lists the fields of a PDF form (text, check boxes, radio
   buttons and lists) to fill in, and writes the answers into a copy, drawn so
   that every viewer shows them. qpdf does it in the isolated service. No
