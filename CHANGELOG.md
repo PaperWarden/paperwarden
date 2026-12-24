@@ -4,6 +4,24 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Redact (Tools, #125, phase 9): drag boxes over what others must not
+  see, on any pages, and save a redacted copy as a new PDF.
+  - Nothing is just covered. In the isolated service, PDFium draws each
+    marked page at 200 dpi, the boxes are blacked out in the pixels, and a
+    new qpdf transform (`Redact`) puts that picture in place of everything
+    the page had: its text, fonts, images, comments, links, form fields,
+    thumbnail and private data. The document's properties and XMP, the
+    structure tree (which can repeat a page's words) and XFA forms are
+    removed too, and older versions are not kept.
+  - The page's comments and fields and the structure tree are emptied, not
+    only taken off the page, so a bookmark, button or reply elsewhere in the
+    PDF cannot keep them in the copy.
+  - The copy is written only if PDFium, opening it again, finds no text on
+    the redacted pages. Tests try extraction and search after redacting
+    (invariant 13), in Rust with a fixture hiding the same word eight ways
+    and on the device with the real PDFium.
+  - Marked pages can no longer be selected or searched, and the screen
+    says so. Pages without boxes are kept as they were.
 - Added Sign (Tools, #124): draw your signature with a finger, drag it
   where it goes on any page, and save a signed copy as a new PDF.
   - The signature is sent to the isolated service as strokes, and a new
@@ -41,8 +59,8 @@ All notable changes will be documented here after the first release baseline.
     its content. The copy is checked again, and the screen lists what was
     removed, what was kept and anything chosen that is still there.
   - Comments and links are kept unless the user turns them off; a signed
-    PDF warns that the copy is no longer signed. True redaction is still
-    to come (phase 9).
+    PDF warns that the copy is no longer signed. True redaction is
+    Redact (#125).
 - Added Images to PDF (Tools, #121): choose PNG or JPEG images, one page
   each, reorder or remove them, and make one PDF.
   - Pictures are kept as they are, in colour; PNGs stay lossless. Pages can

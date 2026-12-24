@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
 import 'render.dart';
 
-// These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_signature`, `to_transform`, `transform_with`
+// These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_marks`, `to_signature`, `to_transform`, `transform_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceMerge`, `ServiceTransform`, `TransformVerifier`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
 
 /// Runs `transform` on the PDF at `path` through the job runner, with qpdf
 /// run by `engine`, and saves the result at `destination`, which must not
@@ -199,6 +199,37 @@ enum PdfInk {
       RustLib.instance.api.crateApiTransformPdfInkDefault();
 }
 
+/// The boxes to redact, for [`PdfTransformKind::Redact`]: for each box, its
+/// page (from 1) in `pages` and four numbers in `areas` (left, top, width,
+/// height, as fractions of the page as shown in units of 1/65535, from the
+/// top-left corner).
+class PdfRedaction {
+  /// Each box's page.
+  final Uint32List pages;
+
+  /// Each box's left, top, width and height, in order.
+  final Uint16List areas;
+
+  const PdfRedaction({
+    required this.pages,
+    required this.areas,
+  });
+
+  static Future<PdfRedaction> default_() =>
+      RustLib.instance.api.crateApiTransformPdfRedactionDefault();
+
+  @override
+  int get hashCode => pages.hashCode ^ areas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfRedaction &&
+          runtimeType == other.runtimeType &&
+          pages == other.pages &&
+          areas == other.areas;
+}
+
 /// A drawn signature and where it goes, for [`PdfTransformKind::Sign`].
 /// Positions are fractions in units of 1/65535: the placement of the page as
 /// shown, the points of the placement, both from the top-left corner.
@@ -300,6 +331,9 @@ class PdfTransform {
   /// For Sign: the signature.
   final PdfSignature? signature;
 
+  /// For Redact: the boxes.
+  final PdfRedaction? redaction;
+
   const PdfTransform({
     required this.kind,
     required this.quarterTurns,
@@ -311,6 +345,7 @@ class PdfTransform {
     required this.clean,
     required this.order,
     this.signature,
+    this.redaction,
   });
 
   @override
@@ -324,7 +359,8 @@ class PdfTransform {
       compressLevel.hashCode ^
       clean.hashCode ^
       order.hashCode ^
-      signature.hashCode;
+      signature.hashCode ^
+      redaction.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -340,7 +376,8 @@ class PdfTransform {
           compressLevel == other.compressLevel &&
           clean == other.clean &&
           order == other.order &&
-          signature == other.signature;
+          signature == other.signature &&
+          redaction == other.redaction;
 }
 
 /// Which structural transform to run.
@@ -371,6 +408,9 @@ enum PdfTransformKind {
 
   /// Draw a signature on a page (roadmap phase 10).
   sign,
+
+  /// Redact areas of pages for good (roadmap phase 9).
+  redact,
   ;
 }
 

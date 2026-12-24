@@ -15,8 +15,18 @@
 //!
 //! The app runs PaperWarden's pre-check before the service starts and again
 //! on an unencrypted result; qpdf itself never runs there.
+//!
+//! Redact (roadmap phase 9) also needs PDFium, which shares the process:
+//! [`serve_drawing`] is handed a way to open a PDF for drawing ([`Pages`]).
+//! Each redacted page is drawn, its boxes burnt in, and qpdf puts the
+//! pictures in place; then PDFium opens the result, which is written only if
+//! no redacted page has any text left (`PRODUCT_INVARIANTS.md` 13).
 
-use crate::{merge_bytes, transform_bytes, Outcome, QpdfError, Transform, MAX_SPEC_BYTES};
+use crate::redact::{self, Drawing, Redaction};
+use crate::{
+    merge_bytes, redact_bytes, transform_bytes, Outcome, QpdfError, Transform, Transformed,
+    MAX_SPEC_BYTES,
+};
 use paperwarden_core::runner::MAX_INPUTS;
 use paperwarden_service::{read_bounded, Capped};
 pub use paperwarden_service::{JobBounds, ServiceStatus};
@@ -24,12 +34,54 @@ use std::fs::File;
 use std::io::{Read, Write};
 use std::time::Instant;
 
+/// A PDF open for drawing, for Redact: PDFium in the service process.
+pub trait Pages {
+    /// The number of pages.
+    fn count(&self) -> u32;
+    /// Page `index`'s size as shown (after its crop box and `/Rotate`), in
+    /// points; `None` if it cannot be read.
+    fn size(&mut self, index: u32) -> Option<(f64, f64)>;
+    /// Page `index` drawn as shown, at most `max_side` pixels along its
+    /// longer side; `None` if it cannot be drawn. Its size in points is
+    /// filled in by the caller.
+    fn draw(&mut self, index: u32, max_side: u32) -> Option<Drawing>;
+    /// Page `index`'s text; `None` if it cannot be read.
+    fn text(&mut self, index: u32) -> Option<String>;
+}
+
+/// Opens a PDF for [`Pages`]: [`ServiceStatus::LibraryUnavailable`] without
+/// the engine, [`ServiceStatus::OpenFailed`] or
+/// [`ServiceStatus::TooManyPages`] for a PDF it cannot open.
+pub type Open<'f> = &'f dyn for<'b> Fn(&'b [u8]) -> Result<Box<dyn Pages + 'b>, ServiceStatus>;
+
 /// Confines this process within `bounds`, then runs the transform read from
 /// `spec` on the PDF read from `input`, writing the result to `output`.
+/// Redact is refused: see [`serve_drawing`].
 ///
 /// Call it only in the service process: it sets process-wide limits that
 /// cannot be undone, and the watchdog kills the process at the time limit.
 pub fn serve(input: File, output: File, spec: File, bounds: &JobBounds) -> ServiceStatus {
+    serve_with_pages(input, output, spec, bounds, None)
+}
+
+/// [`serve`], with `open` to draw pages for Redact.
+pub fn serve_drawing(
+    input: File,
+    output: File,
+    spec: File,
+    bounds: &JobBounds,
+    open: Open<'_>,
+) -> ServiceStatus {
+    serve_with_pages(input, output, spec, bounds, Some(open))
+}
+
+fn serve_with_pages(
+    input: File,
+    output: File,
+    spec: File,
+    bounds: &JobBounds,
+    open: Option<Open<'_>>,
+) -> ServiceStatus {
     if !bounds.is_valid() {
         return ServiceStatus::InvalidRequest;
     }
@@ -38,7 +90,9 @@ pub fn serve(input: File, output: File, spec: File, bounds: &JobBounds) -> Servi
         Ok(Some(spec)) => Spec(spec),
         Ok(None) | Err(_) => return ServiceStatus::InvalidRequest,
     };
-    serve_many(vec![input], output, &spec.0, bounds)
+    paperwarden_service::run_confined(bounds, |deadline| {
+        job(vec![&input], &output, &spec.0, bounds, deadline, open)
+    })
 }
 
 /// [`serve`] for a job over several inputs, in order (#84): a merge of the
@@ -111,6 +165,19 @@ pub fn transform_job(
     transform_job_many(vec![input], output, spec, bounds, deadline)
 }
 
+/// [`transform_job`] with `open` to draw pages for Redact. Public for tests,
+/// which must never confine the test process.
+pub fn transform_job_drawing(
+    input: impl Read,
+    output: impl Write,
+    spec: &[u8],
+    bounds: &JobBounds,
+    deadline: Instant,
+    open: Open<'_>,
+) -> ServiceStatus {
+    job(vec![input], output, spec, bounds, deadline, Some(open))
+}
+
 /// [`transform_job`] over an ordered list of inputs (#84): a merge takes two
 /// or more, every other transform exactly one. The inputs share the input
 /// limit. Public for tests, which must never confine the test process.
@@ -120,6 +187,17 @@ pub fn transform_job_many(
     spec: &[u8],
     bounds: &JobBounds,
     deadline: Instant,
+) -> ServiceStatus {
+    job(inputs, output, spec, bounds, deadline, None)
+}
+
+fn job(
+    inputs: Vec<impl Read>,
+    output: impl Write,
+    spec: &[u8],
+    bounds: &JobBounds,
+    deadline: Instant,
+    open: Option<Open<'_>>,
 ) -> ServiceStatus {
     let Some(transform) = Transform::decode(spec) else {
         return ServiceStatus::InvalidRequest;
@@ -140,16 +218,21 @@ pub fn transform_job_many(
             Err(_) => return ServiceStatus::Unreadable,
         }
     }
-    let result = if merging {
-        let slices: Vec<&[u8]> = documents.iter().map(Vec::as_slice).collect();
-        merge_bytes(&slices, bounds.max_output_bytes)
-    } else {
-        let first = documents.first().map(Vec::as_slice).unwrap_or_default();
-        transform_bytes(first, &transform, bounds.max_output_bytes)
+    let first = documents.first().map(Vec::as_slice).unwrap_or_default();
+    let result = match (&transform, open) {
+        (Transform::Redact { marks }, Some(open)) => {
+            redacted(first, marks, open, bounds.max_output_bytes, deadline)
+        }
+        (Transform::Redact { .. }, None) => Err(ServiceStatus::LibraryUnavailable),
+        _ if merging => {
+            let slices: Vec<&[u8]> = documents.iter().map(Vec::as_slice).collect();
+            merge_bytes(&slices, bounds.max_output_bytes).map_err(status)
+        }
+        _ => transform_bytes(first, &transform, bounds.max_output_bytes).map_err(status),
     };
     let transformed = match result {
         Ok(transformed) => transformed,
-        Err(error) => return status(error),
+        Err(status) => return status,
     };
     drop(documents);
     // qpdf cannot be interrupted; a result that comes too late is dropped.
@@ -168,6 +251,60 @@ pub fn transform_job_many(
         Outcome::Clean => ServiceStatus::Transformed,
         Outcome::Repaired => ServiceStatus::TransformedRepaired,
     }
+}
+
+/// Redacts `input`: draws each page with marks, burns them in, has qpdf put
+/// the pictures in place, and checks that PDFium finds no text left on
+/// those pages of the result.
+fn redacted(
+    input: &[u8],
+    marks: &[Redaction],
+    open: Open<'_>,
+    limit: u64,
+    deadline: Instant,
+) -> Result<Transformed, ServiceStatus> {
+    redact::check(marks).map_err(status)?;
+    let indexes = redact::pages(marks);
+    let mut burned = Vec::with_capacity(indexes.len());
+    {
+        let mut pages = open(input)?;
+        if indexes.iter().any(|&index| index >= pages.count()) {
+            return Err(ServiceStatus::OutsideDocument);
+        }
+        for &index in &indexes {
+            if Instant::now() >= deadline {
+                return Err(ServiceStatus::TimedOut);
+            }
+            let (width_pt, height_pt) = pages.size(index).ok_or(ServiceStatus::PageFailed)?;
+            let drawing = pages
+                .draw(index, redact::side_for(width_pt, height_pt))
+                .ok_or(ServiceStatus::PageFailed)?;
+            let drawing = Drawing {
+                width_pt,
+                height_pt,
+                ..drawing
+            };
+            burned.push(redact::burn(drawing, marks, index).ok_or(ServiceStatus::TransformFailed)?);
+        }
+    }
+    let result = redact_bytes(input, marks, &burned, limit).map_err(status)?;
+    drop(burned);
+    if Instant::now() >= deadline {
+        return Err(ServiceStatus::TimedOut);
+    }
+    // The result must open, and no redacted page may have any text.
+    let mut check = open(&result.bytes).map_err(|_| ServiceStatus::NotVerified)?;
+    if check.count() != result.pages {
+        return Err(ServiceStatus::NotVerified);
+    }
+    for &index in &indexes {
+        match check.text(index) {
+            Some(text) if text.trim().is_empty() => {}
+            _ => return Err(ServiceStatus::NotVerified),
+        }
+    }
+    drop(check);
+    Ok(result)
 }
 
 fn status(error: QpdfError) -> ServiceStatus {

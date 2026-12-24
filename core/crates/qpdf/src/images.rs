@@ -103,7 +103,7 @@ pub(crate) fn recompress(source: &Source<'_>, max_side: u32, quality: u8) -> Opt
 
 /// `jpeg`'s samples, if it is `width` x `height` with `components`
 /// components.
-fn decode_jpeg(jpeg: &[u8], width: u32, height: u32, components: u8) -> Option<Vec<u8>> {
+pub(crate) fn decode_jpeg(jpeg: &[u8], width: u32, height: u32, components: u8) -> Option<Vec<u8>> {
     let colorspace = if components == 1 {
         ColorSpace::Luma
     } else {
@@ -202,7 +202,13 @@ fn shrink(
 }
 
 /// `pixels` as a baseline JPEG at `quality`.
-fn encode(pixels: &[u8], width: u32, height: u32, components: u8, quality: u8) -> Option<Vec<u8>> {
+pub(crate) fn encode(
+    pixels: &[u8],
+    width: u32,
+    height: u32,
+    components: u8,
+    quality: u8,
+) -> Option<Vec<u8>> {
     let (width, height) = (u16::try_from(width).ok()?, u16::try_from(height).ok()?);
     let color = if components == 1 {
         ColorType::Luma

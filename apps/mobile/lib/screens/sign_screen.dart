@@ -1,6 +1,5 @@
 import 'dart:ui' as ui;
 
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -15,6 +14,7 @@ import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
+import '../widgets/claimed_pointer.dart';
 import '../widgets/document_notices.dart';
 import '../widgets/tool_status.dart';
 import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
@@ -754,68 +754,6 @@ Color _inkColor(PdfInk ink) => switch (ink) {
       PdfInk.black => const Color(0xFF000000),
       PdfInk.blue => const Color(0xFF0D268C),
     };
-
-/// Takes the first finger that touches [child] for itself, at once, so a
-/// list around it doesn't scroll instead, and reports where it goes: as it
-/// starts ([onDown]), each move ([onMove], with the step and the position)
-/// and as it lifts. Other fingers are ignored while it is down.
-class ClaimedPointer extends StatefulWidget {
-  const ClaimedPointer({
-    super.key,
-    required this.child,
-    this.onDown,
-    this.onMove,
-    this.enabled = true,
-  });
-
-  final Widget child;
-  final void Function(Offset position)? onDown;
-  final void Function(Offset delta, Offset position)? onMove;
-  final bool enabled;
-
-  @override
-  State<ClaimedPointer> createState() => _ClaimedPointerState();
-}
-
-class _ClaimedPointerState extends State<ClaimedPointer> {
-  int? _pointer;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!widget.enabled) return widget.child;
-    return RawGestureDetector(
-      behavior: HitTestBehavior.opaque,
-      gestures: {
-        // Wins the gesture arena as the finger lands: nothing else, the
-        // list's scrolling included, gets this finger.
-        EagerGestureRecognizer:
-            GestureRecognizerFactoryWithHandlers<EagerGestureRecognizer>(
-          EagerGestureRecognizer.new,
-          (_) {},
-        ),
-      },
-      child: Listener(
-        behavior: HitTestBehavior.opaque,
-        onPointerDown: (event) {
-          if (_pointer != null) return;
-          _pointer = event.pointer;
-          widget.onDown?.call(event.localPosition);
-        },
-        onPointerMove: (event) {
-          if (event.pointer != _pointer) return;
-          widget.onMove?.call(event.localDelta, event.localPosition);
-        },
-        onPointerUp: (event) {
-          if (event.pointer == _pointer) _pointer = null;
-        },
-        onPointerCancel: (event) {
-          if (event.pointer == _pointer) _pointer = null;
-        },
-        child: widget.child,
-      ),
-    );
-  }
-}
 
 /// Where a finger draws a signature.
 class SignaturePad extends StatelessWidget {

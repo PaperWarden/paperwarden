@@ -7,6 +7,9 @@
 
 pub mod api;
 
+// PDFium drawing pages for the service's Redact (roadmap phase 9).
+mod pdfium_pages;
+
 // The Android render service's JNI entry point (#59). `#[no_mangle]` and
 // taking ownership of file descriptors need `unsafe_code`; both are confined
 // to this one reviewed module.
