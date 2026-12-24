@@ -21,7 +21,8 @@ use paperwarden_pdf_scan::{scan, ActiveContent, HiddenData, Report, ScanError, S
 use paperwarden_qpdf::service::{transform_job, transform_job_many, JobBounds, ServiceStatus};
 use paperwarden_qpdf::{
     available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes, Clean,
-    CompressLevel, PageRange, QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
+    CompressLevel, Ink, PageRange, Placement, QpdfError, QpdfProcessor, Rotation, Signature,
+    Transform, LIMITS,
 };
 use std::fs;
 use std::io::Write;
@@ -1225,4 +1226,104 @@ fn arranging_reorders_repeats_and_leaves_out_pages() {
         arrange(vec![1, 201]),
         Err(QpdfError::OutsideDocument)
     ));
+}
+
+/// A PDF of `objects` (the first is the catalog), with a correct
+/// cross-reference table.
+fn pdf_of(objects: &[&str]) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+fn signature_on(page: u32, place: Placement) -> Transform {
+    Transform::Sign {
+        signature: Signature {
+            page,
+            place,
+            ink: Ink::Blue,
+            strokes: vec![vec![(0, 0), (65_535, 65_535)], vec![(32_768, 32_768)]],
+        },
+    }
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_signature_is_drawn_on_its_page_over_the_content_kept_as_it_was() {
+    require_qpdf();
+    let two = fs::read(corpus("valid/pdf/two-pages-flate.pdf")).unwrap();
+    let corner = Placement {
+        x: 0,
+        y: 0,
+        width: 65_535,
+        height: 65_535,
+    };
+    let signed = transform_bytes(&two, &signature_on(2, corner), u64::MAX).unwrap();
+    assert_eq!(signed.pages, 2);
+    let text = String::from_utf8_lossy(&stream_text(&signed.bytes)).into_owned();
+    // Both pages' own text is still there, and the signature once, in blue,
+    // after the page's content in its own graphics state.
+    assert!(
+        text.contains("Page one") && text.contains("Page two"),
+        "{text}"
+    );
+    assert_eq!(text.matches("0.05 0.15 0.55 RG").count(), 1, "{text}");
+    let (open, page_two, close) = (
+        text.find("q\n").expect("the content is wrapped"),
+        text.find("Page two").unwrap(),
+        text.find("\nQ\nq\n0.05").expect("then restored"),
+    );
+    assert!(open < page_two && page_two < close, "{text}");
+    // Nothing active or hidden came in with it.
+    let report = precheck(&signed.bytes);
+    assert_eq!(report.active_content, []);
+    assert_eq!(report.earlier_versions, 0);
+
+    // A page with no content of its own, turned a quarter turn by its
+    // parent, cropped: the signature's first point is the shown top-left
+    // corner, which is the crop box's bottom-left.
+    let turned = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 90 /MediaBox [0 0 600 800] >>",
+        "<< /Type /Page /Parent 2 0 R /CropBox [50 100 550 700] /Resources << >> >>",
+    ]);
+    let signed = transform_bytes(&turned, &signature_on(1, corner), u64::MAX).unwrap();
+    let text = String::from_utf8_lossy(&stream_text(&signed.bytes)).into_owned();
+    assert!(text.contains("50.00 100.00 m 550.00 700.00 l S"), "{text}");
+    // Nothing to wrap: the only graphics state saved is the signature's.
+    assert_eq!(text.matches("q\n").count(), 1, "{text}");
+
+    // Errors, typed, with no result.
+    assert!(matches!(
+        transform_bytes(&two, &signature_on(3, corner), u64::MAX),
+        Err(QpdfError::OutsideDocument)
+    ));
+    let off = Placement { x: 1, ..corner };
+    assert!(matches!(
+        transform_bytes(&two, &signature_on(1, off), u64::MAX),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    let encrypted = fs::read(corpus("security/pdf/encrypted-javascript.pdf")).unwrap();
+    // An encrypted PDF that opens without a password is signed, and stays
+    // encrypted.
+    let signed = transform_bytes(&encrypted, &signature_on(1, corner), u64::MAX).unwrap();
+    assert!(count(&signed.bytes, b"/Encrypt") > 0);
 }

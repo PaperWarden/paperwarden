@@ -4,6 +4,18 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Sign (Tools, #124): draw your signature with a finger, drag it
+  where it goes on any page, and save a signed copy as a new PDF.
+  - The signature is sent to the isolated service as strokes, and a new
+    qpdf transform (`Sign`) adds them to the page's content as blue or black
+    lines. No image is made or decoded, and the lines stay sharp at any
+    zoom. The page's own content is kept as it was, wrapped so nothing in
+    it changes how the signature is drawn, and rotated or cropped pages
+    are handled.
+  - It is a picture of a signature, not a digital signature, and the screen
+    says so. A PDF that is already digitally signed says its signed copy
+    will not be.
+  - The drawing is not kept once the screen closes.
 - Added Organize pages (Tools, #123): choose a PDF, drag its pages into a
   new order, repeat a page or remove pages, and save the result as a new
   PDF (up to 1000 pages).
