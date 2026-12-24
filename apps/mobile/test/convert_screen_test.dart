@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/documents/convert_backend.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
+import 'package:paperwarden/history/history.dart';
 import 'package:paperwarden/screens/convert_screen.dart';
 import 'package:paperwarden/screens/images_to_pdf_screen.dart';
 import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
@@ -13,6 +14,8 @@ import 'package:paperwarden/screens/viewer_screen.dart'
     show documentPickerProvider;
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'history_settings_test.dart' show FakeHistory;
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -153,6 +156,7 @@ void main() {
     WidgetTester tester,
     _FakeBackend backend, {
     String name = 'Lease.pdf',
+    FakeHistory? history,
   }) async {
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1;
@@ -161,6 +165,8 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         convertBackendProvider.overrideWithValue(backend),
+        if (history != null)
+          historyRepositoryProvider.overrideWithValue(history),
         documentPickerProvider.overrideWithValue(_QueuePicker([picked])),
         imagePickerProvider.overrideWithValue(_QueuePicker([picked])),
       ],
@@ -246,6 +252,27 @@ void main() {
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(copy.closed, 1);
+  });
+
+  testWidgets('pictures saved in a folder are in the job history',
+      (tester) async {
+    for (final (pages, name) in [
+      (3, '3 pictures'),
+      (1, 'Lease - page 01.png'),
+    ]) {
+      final history = FakeHistory();
+      await show(tester, _FakeBackend(pages: pages), history: history);
+      await tester.tap(find.text('PDF to pictures'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
+      await tester.pumpAndSettle();
+      expect(history.saved, isEmpty);
+      await tester.tap(find.text('Save to a folder'));
+      await tester.pumpAndSettle();
+      expect(history.saved.single.operation, 'Convert');
+      expect(history.saved.single.name, name);
+      await tester.pumpWidget(const SizedBox());
+    }
   });
 
   testWidgets('saving that stops part way says how far it got', (tester) async {
