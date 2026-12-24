@@ -4,6 +4,14 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- The PDF viewer works on iOS (#91, ADR-0007).
+  - iOS has no isolated process, so PDFium renders in the app, behind the
+    same pre-check and render bounds as on Android
+    (`paperwarden_pdf::service::render_in_process`). Android is unchanged.
+  - `scripts/make_pdfium_xcframework.sh` packs the pinned, verified PDFium
+    builds, and the bridge's podspec embeds and signs them in the app.
+  - iOS CI builds the app with PDFium, records the release app's size, and
+    runs the viewer's corpus test on a simulator.
 - Added Redact (Tools, #125, phase 9): drag boxes over what others must not
   see, on any pages, and save a redacted copy as a new PDF.
   - Nothing is just covered. In the isolated service, PDFium draws each

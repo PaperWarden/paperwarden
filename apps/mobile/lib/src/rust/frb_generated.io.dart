@@ -139,6 +139,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRefusal dco_decode_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
+  EngineRequest dco_decode_box_autoadd_engine_request(dynamic raw);
+
+  @protected
   PdfRedaction dco_decode_box_autoadd_pdf_redaction(dynamic raw);
 
   @protected
@@ -382,6 +385,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BackupRefusal sse_decode_box_autoadd_backup_refusal(
+      SseDeserializer deserializer);
+
+  @protected
+  EngineRequest sse_decode_box_autoadd_engine_request(
       SseDeserializer deserializer);
 
   @protected
@@ -674,6 +681,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_box_autoadd_backup_refusal(
       BackupRefusal self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_engine_request(
+      EngineRequest self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_pdf_redaction(

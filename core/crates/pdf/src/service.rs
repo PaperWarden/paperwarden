@@ -164,6 +164,37 @@ pub fn serve(library: &Path, input: File, output: File, request: &ServiceRequest
     })
 }
 
+/// Renders like [`serve`], but in the calling process and without confining
+/// it: for iOS, which has no isolated processes (#91, ADR-0007).
+///
+/// There is no address-space ceiling and no watchdog here. Both are
+/// process-wide: the ceiling could not be lifted again and the watchdog
+/// kills the process, so on iOS they would hit the app itself. What
+/// contains PDFium instead is what runs before and around it:
+///
+/// - the caller's pre-check (`precheck`, run by the job before this), which
+///   refuses what PDFium would decode unbounded, so PDFium only sees
+///   documents that passed it;
+/// - the request's bounds, checked here: the input is read within its limit,
+///   the render box is capped at [`MAX_RENDER_PIXELS`], the output is
+///   written within its limit, and the time limit is checked between steps.
+///
+/// A page that never finishes inside PDFium is not stopped; that is the iOS
+/// residual risk ADR-0007 accepts. The request's memory budget is checked
+/// for validity but not enforced.
+pub fn render_in_process(
+    library: &Path,
+    input: impl Read,
+    output: impl Write,
+    request: &ServiceRequest,
+) -> ServiceStatus {
+    if !request.is_valid() {
+        return ServiceStatus::InvalidRequest;
+    }
+    let deadline = Instant::now() + request.time_limit;
+    render(library, input, output, request, deadline)
+}
+
 /// [`serve`] with the confinement step supplied, so tests never confine the
 /// test process.
 #[cfg(test)]
@@ -355,6 +386,41 @@ mod tests {
             panic!("confined for an invalid request")
         });
         assert_eq!(status, ServiceStatus::InvalidRequest);
+    }
+
+    #[test]
+    fn in_process_rendering_checks_the_request_and_the_input_before_pdfium() {
+        let invalid = ServiceRequest {
+            max_width: 4097,
+            max_height: 4096,
+            ..request()
+        };
+        assert_eq!(
+            render_in_process(Path::new("unused"), &b"%PDF-"[..], io::sink(), &invalid),
+            ServiceStatus::InvalidRequest
+        );
+        // An input over its limit is refused while reading, before PDFium
+        // would be loaded.
+        let small = ServiceRequest {
+            max_input_bytes: 4,
+            ..request()
+        };
+        assert_eq!(
+            render_in_process(Path::new("unused"), &b"%PDF-1.7"[..], io::sink(), &small),
+            ServiceStatus::InputTooLarge
+        );
+    }
+
+    #[test]
+    fn in_process_rendering_never_confines_and_serves_many_jobs() {
+        // Unlike `serve`, nothing process-wide is set: every call gets as far
+        // as loading the library, and none is refused as already used.
+        let missing = Path::new("no-such-pdfium-library");
+        for _ in 0..3 {
+            let status = render_in_process(missing, &b"%PDF-"[..], io::sink(), &request());
+            assert_ne!(status, ServiceStatus::AlreadyUsed);
+            assert_ne!(status, ServiceStatus::Unconfined);
+        }
     }
 
     // The only test that gets past validation: one process serves one job.

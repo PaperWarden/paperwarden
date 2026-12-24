@@ -8,7 +8,7 @@ import 'document.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
 
-// These functions are ignored because they are not marked as `pub`: `job_error`, `job_id`, `outcome_result`, `render_with`, `report_error`
+// These functions are ignored because they are not marked as `pub`: `job_error`, `job_id`, `outcome_result`, `render_with`, `report_error`, `service_request`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `ServiceRender`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `process`
 
@@ -48,6 +48,25 @@ Future<RenderedPdf> renderPdf(
         maxHeight: maxHeight,
         cancel: cancel,
         engine: engine);
+
+/// Runs PDFium for `request` in this process, with the library at
+/// `pdfium_library`: the engine [`render_pdf`] is given on iOS, which has no
+/// isolated process to host it (#91, ADR-0007).
+///
+/// [`render_pdf`]'s job has already pre-checked the staged copy before it
+/// asks for this, so PDFium only sees documents that passed. The request's
+/// bounds are kept as the Android service keeps them, except the memory
+/// budget and the watchdog, which are process-wide
+/// ([`paperwarden_pdf::service::render_in_process`]). Never called on
+/// Android, where PDFium stays out of the app process.
+///
+/// The answer is always [`EngineEnd::Finished`] with a `ServiceStatus` code:
+/// `InvalidRequest` if either file cannot be opened or a field is out of
+/// range.
+Future<EngineOutcome> renderInProcess(
+        {required EngineRequest request, required String pdfiumLibrary}) =>
+    RustLib.instance.api.crateApiRenderRenderInProcess(
+        request: request, pdfiumLibrary: pdfiumLibrary);
 
 /// Removes job workspaces a crash left in `jobs_dir`, and returns how many
 /// were removed. Run it at startup, before any job runs there (#90).
