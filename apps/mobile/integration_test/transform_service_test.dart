@@ -141,6 +141,7 @@ PdfTransform transformOf(
       attachments: false,
       links: false,
       comments: false),
+  List<int> order = const [],
 }) =>
     PdfTransform(
       kind: kind,
@@ -151,6 +152,7 @@ PdfTransform transformOf(
       ownerPassword: ownerPassword,
       compressLevel: compressLevel,
       clean: clean,
+      order: Uint32List.fromList(order),
     );
 
 int count(List<int> haystack, String needle) {
@@ -306,6 +308,26 @@ void main() {
     expect(after.active, isEmpty);
     expect(after.hidden, isEmpty);
     expect(count(File(clean).readAsBytesSync(), 'Example Author'), 0);
+    expectNoWorkspace();
+  });
+
+  test('arranging pages makes a new PDF of the listed pages', () async {
+    final arranged = destination();
+    await run(
+      three,
+      transformOf(PdfTransformKind.arrange, order: [3, 1, 1]),
+      out: arranged,
+    );
+    expect(count(File(arranged).readAsBytesSync(), '/Type /Page '), 3);
+    expectNoWorkspace();
+
+    // A page past the end is refused, and leaves nothing behind.
+    final past = destination();
+    await expectLater(
+      run(three, transformOf(PdfTransformKind.arrange, order: [4]), out: past),
+      throwsA(isA<BridgeError>()),
+    );
+    expect(File(past).existsSync(), isFalse);
     expectNoWorkspace();
   });
 

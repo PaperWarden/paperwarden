@@ -50,6 +50,8 @@ pub enum PdfTransformKind {
     Compress,
     /// Remove hidden data and active content (roadmap phase 7).
     Sanitize,
+    /// Reorder, repeat or leave out pages (#123).
+    Arrange,
 }
 
 /// What [`PdfTransformKind::Sanitize`] removes. Earlier saved versions
@@ -97,6 +99,8 @@ pub struct PdfTransform {
     pub compress_level: PdfCompressLevel,
     /// For Sanitize: what to remove.
     pub clean: PdfClean,
+    /// For Arrange: the source page (from 1) of each page of the result.
+    pub order: Vec<u32>,
 }
 
 impl PdfTransform {
@@ -129,6 +133,9 @@ impl PdfTransform {
                     PdfCompressLevel::Balanced => CompressLevel::Balanced,
                     PdfCompressLevel::Smallest => CompressLevel::Smallest,
                 },
+            },
+            PdfTransformKind::Arrange => Transform::Arrange {
+                order: self.order.clone(),
             },
             PdfTransformKind::Sanitize => Transform::Sanitize {
                 clean: Clean {
@@ -628,6 +635,7 @@ mod tests {
             owner_password: String::new(),
             compress_level: PdfCompressLevel::Balanced,
             clean: PdfClean::default(),
+            order: Vec::new(),
         }
     }
 
@@ -777,6 +785,29 @@ mod tests {
             &decrypt,
             copy_of(corpus("valid/pdf/one-page.pdf"), ServiceStatus::Transformed),
         )
+        .unwrap();
+        assert!(done.bytes > 0);
+    }
+
+    #[test]
+    fn arranging_sends_the_page_order_to_the_service() {
+        let dirs = Dirs::new("arrange");
+        let arrange = PdfTransform {
+            kind: PdfTransformKind::Arrange,
+            order: vec![2, 1, 1],
+            ..rewrite()
+        };
+        let input = corpus("valid/pdf/two-pages-flate.pdf");
+        let done = run(&dirs, &input, &arrange, |request| {
+            assert_eq!(
+                Transform::decode(&request.transform),
+                Some(Transform::Arrange {
+                    order: vec![2, 1, 1]
+                })
+            );
+            fs::copy(&request.input, &request.output).unwrap();
+            finished(ServiceStatus::Transformed)
+        })
         .unwrap();
         assert!(done.bytes > 0);
     }

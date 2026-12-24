@@ -321,6 +321,15 @@ pub enum Transform {
         /// What to remove.
         clean: Clean,
     },
+    /// Build a new document from the pages in `order` (1-based, in the order
+    /// they are to appear): pages can be reordered, left out or repeated.
+    /// Like [`Transform::Extract`], only the listed pages are copied, so
+    /// nothing of the others can reach the result. Runs in memory only
+    /// ([`transform_bytes`]); at most [`MAX_ARRANGE_PAGES`] pages.
+    Arrange {
+        /// The source page for each page of the result.
+        order: Vec<u32>,
+    },
 }
 
 impl Transform {
@@ -426,6 +435,11 @@ fn job_json(input: &Path, output: &Path, transform: &Transform) -> Result<String
         // PaperWarden's own walk over the document.
         Transform::Sanitize { .. } => {
             return Err(QpdfError::InvalidArgument("cleaning runs in memory only"))
+        }
+        Transform::Arrange { .. } => {
+            return Err(QpdfError::InvalidArgument(
+                "arranging pages runs in memory only",
+            ))
         }
     }
     json.push('}');
@@ -583,6 +597,20 @@ pub fn transform_bytes(
         Transform::Decrypt { .. } => MemoryOp::Decrypt,
         Transform::Compress { level } => MemoryOp::Compress(level.settings()),
         Transform::Sanitize { clean } => MemoryOp::Sanitize(*clean),
+        Transform::Arrange { order } => {
+            if order.is_empty() || order.len() > MAX_ARRANGE_PAGES {
+                return Err(QpdfError::InvalidArgument("the page list is empty or long"));
+            }
+            MemoryOp::Arrange(
+                order
+                    .iter()
+                    .map(|&page| {
+                        page.checked_sub(1)
+                            .ok_or(QpdfError::InvalidArgument("pages count from 1"))
+                    })
+                    .collect::<Result<_, _>>()?,
+            )
+        }
     };
     memory(
         input,
@@ -675,6 +703,8 @@ enum MemoryOp {
     Decrypt,
     Compress(images::Settings),
     Sanitize(Clean),
+    /// Zero-based source pages, in result order.
+    Arrange(Vec<u32>),
 }
 
 #[cfg(paperwarden_qpdf)]
@@ -714,6 +744,7 @@ fn memory(
         (MemoryOp::Decrypt, _) => Op::Decrypt,
         (&MemoryOp::Compress(settings), _) => Op::Compress(settings),
         (&MemoryOp::Sanitize(clean), _) => Op::Sanitize(clean),
+        (MemoryOp::Arrange(order), _) => Op::Arrange(order),
     };
     ffi::transform_memory(input, password.map(Secret::get), &op, limit)
         .map(transformed)
@@ -735,6 +766,9 @@ fn memory(
 const SPEC_MAGIC: &[u8; 4] = b"PWT1";
 /// The longest encoded transform [`Transform::decode`] accepts.
 pub const MAX_SPEC_BYTES: usize = 4096;
+
+/// The most pages a [`Transform::Arrange`] can list: what fits in a spec.
+pub const MAX_ARRANGE_PAGES: usize = 1000;
 
 /// Reads an encoded transform front to back.
 struct SpecReader<'a>(&'a [u8]);
@@ -830,6 +864,14 @@ impl Transform {
                 out.push(8);
                 out.push(clean.bits());
             }
+            Self::Arrange { order } => {
+                out.push(9);
+                let count = u32::try_from(order.len()).unwrap_or(u32::MAX);
+                out.extend_from_slice(&count.to_le_bytes());
+                for page in order {
+                    out.extend_from_slice(&page.to_le_bytes());
+                }
+            }
         }
         if out.len() > MAX_SPEC_BYTES {
             out.fill(0);
@@ -880,6 +922,16 @@ impl Transform {
             8 => Self::Sanitize {
                 clean: Clean::from_bits(reader.byte()?)?,
             },
+            9 => {
+                let count = usize::try_from(reader.u32()?).ok()?;
+                if count == 0 || count > MAX_ARRANGE_PAGES {
+                    return None;
+                }
+                let order = (0..count)
+                    .map(|_| reader.u32())
+                    .collect::<Option<Vec<_>>>()?;
+                Self::Arrange { order }
+            }
             _ => return None,
         };
         reader.0.is_empty().then_some(transform)
@@ -1278,6 +1330,13 @@ mod tests {
                     ..Clean::default()
                 },
             },
+            Transform::Arrange { order: vec![1] },
+            Transform::Arrange {
+                order: vec![3, 1, 1, 2],
+            },
+            Transform::Arrange {
+                order: (1..=1000).collect(),
+            },
         ];
         for transform in transforms {
             let bytes = transform.encode().unwrap();
@@ -1299,6 +1358,7 @@ mod tests {
                 level: CompressLevel::Balanced,
             },
             Transform::Sanitize { clean: Clean::ALL },
+            Transform::Arrange { order: vec![1] },
         ] {
             assert!(matches!(
                 job_json(Path::new("a"), Path::new("b"), &transform),

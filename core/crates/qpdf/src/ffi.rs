@@ -290,6 +290,9 @@ pub(crate) enum MemoryOp<'a> {
     Compress(Settings),
     /// Remove hidden data and active content.
     Sanitize(Clean),
+    /// A new document of these zero-based pages, in this order, repeats
+    /// allowed.
+    Arrange(&'a [u32]),
 }
 
 /// Why [`transform_memory`] failed.
@@ -1066,6 +1069,25 @@ pub(crate) fn transform_memory(
                 // copied from it when `target` is written).
                 target.result(unsafe { qpdf_add_page(target.0, source.0, page, 0) })?;
             }
+            let bytes = target.write(limit, None, false)?;
+            let warned = target.warned();
+            (bytes, expected, source.warned() | warned)
+        }
+        MemoryOp::Arrange(order) => {
+            // As for Extract, only the listed pages are copied.
+            let target = Document::new()?;
+            // SAFETY: the handle is live.
+            target.result(unsafe { qpdf_empty_pdf(target.0) })?;
+            for &index in *order {
+                if index >= pages {
+                    return Err(MemoryError::Outside);
+                }
+                let page = source.page(index)?;
+                // SAFETY: as for Extract. A page added again is copied by
+                // qpdf as a page of its own.
+                target.result(unsafe { qpdf_add_page(target.0, source.0, page, 0) })?;
+            }
+            let expected = u32::try_from(order.len()).map_err(|_| MemoryError::Outside)?;
             let bytes = target.write(limit, None, false)?;
             let warned = target.warned();
             (bytes, expected, source.warned() | warned)
