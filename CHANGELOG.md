@@ -85,6 +85,9 @@ All notable changes will be documented here after the first release baseline.
     builds, and the bridge's podspec embeds and signs them in the app.
   - iOS CI builds the app with PDFium, records the release app's size, and
     runs the viewer's corpus test on a simulator.
+- Fixed pages being slow to draw on phones: the render service wrote each
+  pixel to its output on its own, millions of writes a page. It now writes
+  them in large pieces.
 - Added Redact (Tools, #125, phase 9): drag boxes over what others must not
   see, on any pages, and save a redacted copy as a new PDF.
   - Nothing is just covered. In the isolated service, PDFium draws each
