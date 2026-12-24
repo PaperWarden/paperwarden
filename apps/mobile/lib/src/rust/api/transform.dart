@@ -9,9 +9,9 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
 import 'render.dart';
 
-// These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_transform`, `transform_with`
+// These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_marks`, `to_signature`, `to_transform`, `transform_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceMerge`, `ServiceTransform`, `TransformVerifier`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
 
 /// Runs `transform` on the PDF at `path` through the job runner, with qpdf
 /// run by `engine`, and saves the result at `destination`, which must not
@@ -127,6 +127,55 @@ class MergeRequest {
           memoryBudgetBytes == other.memoryBudgetBytes;
 }
 
+/// What [`PdfTransformKind::Sanitize`] removes. Earlier saved versions
+/// always go.
+class PdfClean {
+  /// Properties, XMP metadata, thumbnails and application data.
+  final bool metadata;
+
+  /// Scripts, actions that run on their own, media and XFA forms.
+  final bool active;
+
+  /// Embedded files and file attachments.
+  final bool attachments;
+
+  /// Links to web addresses.
+  final bool links;
+
+  /// Comments and markups.
+  final bool comments;
+
+  const PdfClean({
+    required this.metadata,
+    required this.active,
+    required this.attachments,
+    required this.links,
+    required this.comments,
+  });
+
+  static Future<PdfClean> default_() =>
+      RustLib.instance.api.crateApiTransformPdfCleanDefault();
+
+  @override
+  int get hashCode =>
+      metadata.hashCode ^
+      active.hashCode ^
+      attachments.hashCode ^
+      links.hashCode ^
+      comments.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfClean &&
+          runtimeType == other.runtimeType &&
+          metadata == other.metadata &&
+          active == other.active &&
+          attachments == other.attachments &&
+          links == other.links &&
+          comments == other.comments;
+}
+
 /// How hard [`PdfTransformKind::Compress`] works on images.
 enum PdfCompressLevel {
   /// Images at most 150 pixels per inch, JPEG quality 75.
@@ -135,6 +184,118 @@ enum PdfCompressLevel {
   /// Images at most 100 pixels per inch, JPEG quality 55.
   smallest,
   ;
+}
+
+/// The colour of a drawn signature.
+enum PdfInk {
+  /// Black.
+  black,
+
+  /// Dark blue.
+  blue,
+  ;
+
+  static Future<PdfInk> default_() =>
+      RustLib.instance.api.crateApiTransformPdfInkDefault();
+}
+
+/// The boxes to redact, for [`PdfTransformKind::Redact`]: for each box, its
+/// page (from 1) in `pages` and four numbers in `areas` (left, top, width,
+/// height, as fractions of the page as shown in units of 1/65535, from the
+/// top-left corner).
+class PdfRedaction {
+  /// Each box's page.
+  final Uint32List pages;
+
+  /// Each box's left, top, width and height, in order.
+  final Uint16List areas;
+
+  const PdfRedaction({
+    required this.pages,
+    required this.areas,
+  });
+
+  static Future<PdfRedaction> default_() =>
+      RustLib.instance.api.crateApiTransformPdfRedactionDefault();
+
+  @override
+  int get hashCode => pages.hashCode ^ areas.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfRedaction &&
+          runtimeType == other.runtimeType &&
+          pages == other.pages &&
+          areas == other.areas;
+}
+
+/// A drawn signature and where it goes, for [`PdfTransformKind::Sign`].
+/// Positions are fractions in units of 1/65535: the placement of the page as
+/// shown, the points of the placement, both from the top-left corner.
+class PdfSignature {
+  /// The page, from 1.
+  final int page;
+
+  /// The placement's left edge.
+  final int x;
+
+  /// The placement's top edge.
+  final int y;
+
+  /// The placement's width.
+  final int width;
+
+  /// The placement's height.
+  final int height;
+
+  /// The colour.
+  final PdfInk ink;
+
+  /// How many points each stroke has.
+  final Uint16List strokeLengths;
+
+  /// Every stroke's points, in order, as x then y.
+  final Uint16List points;
+
+  const PdfSignature({
+    required this.page,
+    required this.x,
+    required this.y,
+    required this.width,
+    required this.height,
+    required this.ink,
+    required this.strokeLengths,
+    required this.points,
+  });
+
+  static Future<PdfSignature> default_() =>
+      RustLib.instance.api.crateApiTransformPdfSignatureDefault();
+
+  @override
+  int get hashCode =>
+      page.hashCode ^
+      x.hashCode ^
+      y.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      ink.hashCode ^
+      strokeLengths.hashCode ^
+      points.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfSignature &&
+          runtimeType == other.runtimeType &&
+          page == other.page &&
+          x == other.x &&
+          y == other.y &&
+          width == other.width &&
+          height == other.height &&
+          ink == other.ink &&
+          strokeLengths == other.strokeLengths &&
+          points == other.points;
 }
 
 /// A structural transform of one PDF.
@@ -161,6 +322,18 @@ class PdfTransform {
   /// For Compress: how hard.
   final PdfCompressLevel compressLevel;
 
+  /// For Sanitize: what to remove.
+  final PdfClean clean;
+
+  /// For Arrange: the source page (from 1) of each page of the result.
+  final Uint32List order;
+
+  /// For Sign: the signature.
+  final PdfSignature? signature;
+
+  /// For Redact: the boxes.
+  final PdfRedaction? redaction;
+
   const PdfTransform({
     required this.kind,
     required this.quarterTurns,
@@ -169,6 +342,10 @@ class PdfTransform {
     required this.password,
     required this.ownerPassword,
     required this.compressLevel,
+    required this.clean,
+    required this.order,
+    this.signature,
+    this.redaction,
   });
 
   @override
@@ -179,7 +356,11 @@ class PdfTransform {
       lastPage.hashCode ^
       password.hashCode ^
       ownerPassword.hashCode ^
-      compressLevel.hashCode;
+      compressLevel.hashCode ^
+      clean.hashCode ^
+      order.hashCode ^
+      signature.hashCode ^
+      redaction.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -192,7 +373,11 @@ class PdfTransform {
           lastPage == other.lastPage &&
           password == other.password &&
           ownerPassword == other.ownerPassword &&
-          compressLevel == other.compressLevel;
+          compressLevel == other.compressLevel &&
+          clean == other.clean &&
+          order == other.order &&
+          signature == other.signature &&
+          redaction == other.redaction;
 }
 
 /// Which structural transform to run.
@@ -214,6 +399,18 @@ enum PdfTransformKind {
 
   /// Make the document smaller (#118).
   compress,
+
+  /// Remove hidden data and active content (roadmap phase 7).
+  sanitize,
+
+  /// Reorder, repeat or leave out pages (#123).
+  arrange,
+
+  /// Draw a signature on a page (roadmap phase 10).
+  sign,
+
+  /// Redact areas of pages for good (roadmap phase 9).
+  redact,
   ;
 }
 

@@ -32,10 +32,11 @@ const corpusRoot = String.fromEnvironment('PW_CORPUS');
 /// `ServiceStatus` codes (core/crates/service/src/lib.rs).
 const transformed = 14;
 
-/// A PDF with [pages] pages and a correct cross-reference table.
-List<int> pdfWith({int pages = 1}) {
+/// A PDF with [pages] pages and a correct cross-reference table, with
+/// [catalog] added to the catalog and [info] as its properties.
+List<int> pdfWith({int pages = 1, String catalog = '', String? info}) {
   final objects = <String>[
-    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Catalog /Pages 2 0 R $catalog>>',
     '<< /Type /Pages /Kids [${[
       for (var i = 0; i < pages; i++) '${3 + 2 * i} 0 R'
     ].join(' ')}] /Count $pages >>',
@@ -45,6 +46,44 @@ List<int> pdfWith({int pages = 1}) {
     objects.add(
         '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Resources << >> '
         '/Contents ${4 + 2 * i} 0 R >>');
+    objects.add('<< /Length ${content.length} >>\nstream\n$content\nendstream');
+  }
+  if (info != null) objects.add(info);
+  final out = StringBuffer('%PDF-1.7\n');
+  final offsets = <int>[];
+  for (final (index, body) in objects.indexed) {
+    offsets.add(out.length);
+    out.write('${index + 1} 0 obj\n$body\nendobj\n');
+  }
+  final xref = out.length;
+  out.write('xref\n0 ${objects.length + 1}\n0000000000 65535 f \n');
+  for (final offset in offsets) {
+    out.write('${offset.toString().padLeft(10, '0')} 00000 n \n');
+  }
+  final infoRef = info == null ? '' : '/Info ${objects.length} 0 R ';
+  out.write('trailer\n<< /Size ${objects.length + 1} /Root 1 0 R $infoRef>>\n');
+  out.write('startxref\n$xref\n%%EOF\n');
+  return latin1.encode(out.toString());
+}
+
+/// A PDF whose pages say [words], one each, in Helvetica. Page 3, if there
+/// is one, is a landscape media box turned a quarter, so it shows upright
+/// at 100 x 200 points.
+List<int> wordsPdf(List<String> words) {
+  final objects = <String>[
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [${[
+      for (var i = 0; i < words.length; i++) '${4 + 2 * i} 0 R'
+    ].join(' ')}] /Count ${words.length} >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+  ];
+  for (final (i, word) in words.indexed) {
+    final content = 'BT /F1 18 Tf 10 50 Td ($word) Tj ET';
+    final shape = i == 2
+        ? '/MediaBox [0 0 200 100] /Rotate 90'
+        : '/MediaBox [0 0 200 200]';
+    objects.add('<< /Type /Page /Parent 2 0 R $shape '
+        '/Resources << /Font << /F1 3 0 R >> >> /Contents ${5 + 2 * i} 0 R >>');
     objects.add('<< /Length ${content.length} >>\nstream\n$content\nendstream');
   }
   final out = StringBuffer('%PDF-1.7\n');
@@ -132,6 +171,15 @@ PdfTransform transformOf(
   String password = '',
   String ownerPassword = '',
   PdfCompressLevel compressLevel = PdfCompressLevel.balanced,
+  PdfClean clean = const PdfClean(
+      metadata: false,
+      active: false,
+      attachments: false,
+      links: false,
+      comments: false),
+  List<int> order = const [],
+  PdfSignature? signature,
+  PdfRedaction? redaction,
 }) =>
     PdfTransform(
       kind: kind,
@@ -141,6 +189,10 @@ PdfTransform transformOf(
       password: password,
       ownerPassword: ownerPassword,
       compressLevel: compressLevel,
+      clean: clean,
+      order: Uint32List.fromList(order),
+      signature: signature,
+      redaction: redaction,
     );
 
 int count(List<int> haystack, String needle) {
@@ -261,6 +313,168 @@ void main() {
     final plain = File(decrypted).readAsBytesSync();
     expect(count(plain, '/Encrypt'), 0);
     expect(count(plain, user), 0);
+    expectNoWorkspace();
+  });
+
+  test('a clean copy made in the service has nothing left to find', () async {
+    final hidden = '${root.path}/hidden.pdf';
+    await File(hidden).writeAsBytes(pdfWith(
+      pages: 2,
+      catalog: '/OpenAction << /S /JavaScript /JS (/* inert */) >> ',
+      info: '<< /Author (Example Author) /Producer (Test) >>',
+    ));
+    final before = await inspectPdf(path: hidden, cancel: CancelHandle());
+    expect(before.active, [DocumentNotice.scripts]);
+    expect(before.hidden, [PdfHiddenData.properties]);
+    expect(before.properties.first.value, 'Example Author');
+
+    final clean = destination();
+    await run(
+      hidden,
+      transformOf(
+        PdfTransformKind.sanitize,
+        clean: const PdfClean(
+          metadata: true,
+          active: true,
+          attachments: true,
+          links: true,
+          comments: true,
+        ),
+      ),
+      out: clean,
+    );
+    final after = await inspectPdf(path: clean, cancel: CancelHandle());
+    expect(after.refusal, isNull);
+    expect(after.active, isEmpty);
+    expect(after.hidden, isEmpty);
+    expect(count(File(clean).readAsBytesSync(), 'Example Author'), 0);
+    expectNoWorkspace();
+  });
+
+  test('arranging pages makes a new PDF of the listed pages', () async {
+    final arranged = destination();
+    await run(
+      three,
+      transformOf(PdfTransformKind.arrange, order: [3, 1, 1]),
+      out: arranged,
+    );
+    expect(count(File(arranged).readAsBytesSync(), '/Type /Page '), 3);
+    expectNoWorkspace();
+
+    // A page past the end is refused, and leaves nothing behind.
+    final past = destination();
+    await expectLater(
+      run(three, transformOf(PdfTransformKind.arrange, order: [4]), out: past),
+      throwsA(isA<BridgeError>()),
+    );
+    expect(File(past).existsSync(), isFalse);
+    expectNoWorkspace();
+  });
+
+  test('a signature is drawn on its page in the service', () async {
+    final signed = destination();
+    await run(
+      three,
+      transformOf(
+        PdfTransformKind.sign,
+        signature: PdfSignature(
+          page: 2,
+          x: 32768,
+          y: 49152,
+          width: 16384,
+          height: 8192,
+          ink: PdfInk.blue,
+          strokeLengths: Uint16List.fromList([3, 1]),
+          points: Uint16List.fromList([0, 0, 32768, 65535, 65535, 0, 1, 1]),
+        ),
+      ),
+      out: signed,
+    );
+    final check = await checkPdf(path: signed, cancel: CancelHandle());
+    expect(check.refusal, isNull);
+    expect(count(File(signed).readAsBytesSync(), '/Type /Page '), 3);
+    expectNoWorkspace();
+
+    // A page past the end is refused, and leaves nothing behind.
+    final past = destination();
+    await expectLater(
+      run(
+        three,
+        transformOf(
+          PdfTransformKind.sign,
+          signature: PdfSignature(
+            page: 4,
+            x: 0,
+            y: 0,
+            width: 100,
+            height: 100,
+            ink: PdfInk.black,
+            strokeLengths: Uint16List.fromList([1]),
+            points: Uint16List.fromList([0, 0]),
+          ),
+        ),
+        out: past,
+      ),
+      throwsA(isA<BridgeError>()),
+    );
+    expect(File(past).existsSync(), isFalse);
+    expectNoWorkspace();
+  });
+
+  test('redaction leaves no text to extract or search on its pages', () async {
+    final input = '${root.path}/words.pdf';
+    await File(input).writeAsBytes(
+        wordsPdf(['Public words', 'Secret 4111', 'Turned secret']));
+    final redacted = destination();
+    await run(
+      input,
+      transformOf(
+        PdfTransformKind.redact,
+        // The top-left quarter of page 2, and all of page 3.
+        redaction: PdfRedaction(
+          pages: Uint32List.fromList([2, 3]),
+          areas: Uint16List.fromList([0, 0, 32768, 32768, 0, 0, 65535, 65535]),
+        ),
+      ),
+      out: redacted,
+    );
+    expectNoWorkspace();
+    final bytes = File(redacted).readAsBytesSync();
+    expect(count(bytes, '/DCTDecode'), 2);
+    expect(count(bytes, 'Secret'), 0);
+
+    // Each page drawn by PDFium in the service, as the viewer draws it,
+    // with its text as search and screen readers get it.
+    Future<(RenderedPdf, List<int>)> page(int index) async {
+      final out = '${root.path}/page-${sequence++}.ppm';
+      final result = await renderPdf(
+        page: index,
+        path: redacted,
+        jobsDir: jobs(),
+        destination: out,
+        maxWidth: 200,
+        maxHeight: 200,
+        cancel: CancelHandle(),
+        engine: renderInService,
+      );
+      return (result, File(out).readAsBytesSync());
+    }
+
+    final (first, _) = await page(0);
+    expect(first.pageCount, 3);
+    expect(first.text, contains('Public words'));
+    final (second, secondPixels) = await page(1);
+    expect(second.text.trim(), isEmpty);
+    // 200 x 200: black under the box, white elsewhere.
+    expect(latin1.decode(secondPixels.sublist(0, 15)), 'P6\n200 200\n255\n');
+    int red(int x, int y) => secondPixels[15 + (y * 200 + x) * 3];
+    expect(red(50, 50), lessThan(40));
+    expect(red(150, 150), greaterThan(200));
+    final (third, thirdPixels) = await page(2);
+    expect(third.text.trim(), isEmpty);
+    // Still upright, 100 x 200, and all black.
+    expect(latin1.decode(thirdPixels.sublist(0, 15)), 'P6\n100 200\n255\n');
+    expect(thirdPixels[15 + (100 * 100 + 50) * 3], lessThan(40));
     expectNoWorkspace();
   });
 

@@ -17,11 +17,14 @@ use paperwarden_core::Inert;
 use paperwarden_core::{
     CancellationToken, JobError, JobId, JobLimits, JobRunner, Notice, Operation, Outcome,
 };
-use paperwarden_pdf_scan::{scan, ScanError, ScanLimits};
-use paperwarden_qpdf::service::{transform_job, transform_job_many, JobBounds, ServiceStatus};
+use paperwarden_pdf_scan::{scan, ActiveContent, HiddenData, Report, ScanError, ScanLimits};
+use paperwarden_qpdf::service::{
+    transform_job, transform_job_drawing, transform_job_many, JobBounds, Pages, ServiceStatus,
+};
 use paperwarden_qpdf::{
-    available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes,
-    CompressLevel, PageRange, QpdfError, QpdfProcessor, Rotation, Transform, LIMITS,
+    available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes, Clean,
+    CompressLevel, Drawing, Ink, PageRange, Placement, QpdfError, QpdfProcessor, Redaction,
+    Rotation, Signature, Transform, LIMITS,
 };
 use std::fs;
 use std::io::Write;
@@ -990,4 +993,706 @@ fn compressing_a_text_pdf_keeps_its_pages_and_runs_as_a_job() {
     run_job(&pdf, compress, &dir.join("jobs"), &destination).unwrap();
     assert!(fs::metadata(&destination).unwrap().len() < fs::metadata(&pdf).unwrap().len() / 3);
     let _ = fs::remove_dir_all(&dir);
+}
+
+fn precheck(bytes: &[u8]) -> Report {
+    scan(bytes, &ScanLimits::default(), &mut || Ok(())).expect("the pre-check allows it")
+}
+
+/// Every stream's data, inflated where it is Flate, joined: qpdf compresses
+/// streams it writes, so their text cannot be searched for directly.
+fn stream_text(pdf: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(start) = pdf[at..].windows(6).position(|w| w == b"stream") {
+        let mut data = at + start + 6;
+        if pdf.get(data) == Some(&b'\r') {
+            data += 1;
+        }
+        if pdf.get(data) == Some(&b'\n') {
+            data += 1;
+        }
+        let Some(end) = pdf[data..].windows(9).position(|w| w == b"endstream") else {
+            break;
+        };
+        let raw = &pdf[data..data + end];
+        match miniz_oxide::inflate::decompress_to_vec_zlib(raw) {
+            Ok(text) => out.extend_from_slice(&text),
+            Err(_) => out.extend_from_slice(raw),
+        }
+        out.push(b'\n');
+        at = data + end + 9;
+    }
+    out
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn cleaning_removes_every_kind_chosen_and_keeps_the_newest_page() {
+    require_qpdf();
+    let name = "security/pdf/hidden-data.pdf";
+    let input = fs::read(corpus(name)).unwrap();
+    let before = precheck(&input);
+    assert_eq!(before.earlier_versions, 1);
+    assert_eq!(before.hidden.len(), 6, "{:?}", before.hidden);
+
+    let all = Transform::Sanitize { clean: Clean::ALL };
+    let clean = transform_bytes(&input, &all, u64::MAX).unwrap();
+    assert_eq!(clean.pages, 1);
+    let after = precheck(&clean.bytes);
+    assert_eq!(after.active_content, []);
+    assert_eq!(after.hidden, []);
+    assert_eq!(after.properties, []);
+    for gone in [
+        &b"Example Author"[..],
+        b"Example Editor",
+        b"tracked-link",
+        b"Review note",
+        b"note.txt",
+        b"inert application data",
+    ] {
+        assert_eq!(
+            count(&clean.bytes, gone),
+            0,
+            "{}",
+            String::from_utf8_lossy(gone)
+        );
+    }
+    let text = stream_text(&clean.bytes);
+    assert_eq!(count(&text, b"(PaperWarden corpus, revised) Tj"), 1);
+    assert_eq!(
+        count(&text, b"(PaperWarden corpus) Tj"),
+        0,
+        "the earlier version"
+    );
+    for gone in [&b"xmpmeta"[..], b"inert attachment", b"inert corpus marker"] {
+        assert_eq!(count(&text, gone), 0, "{}", String::from_utf8_lossy(gone));
+    }
+    // The same input always gives the same result, with an ID of its own.
+    let again = transform_bytes(&input, &all, u64::MAX).unwrap();
+    assert_eq!(again.bytes, clean.bytes);
+    assert_eq!(count(&clean.bytes, b"/ID ["), 1);
+
+    // Through the job runner, with the pre-check before and after.
+    let dir = scratch("sanitize");
+    let destination = dir.join("out.pdf");
+    run_job(&corpus(name), all, &dir.join("jobs"), &destination).unwrap();
+    assert_eq!(fs::read(&destination).unwrap(), clean.bytes);
+    no_workspace(&dir.join("jobs"));
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn cleaning_removes_only_what_is_chosen() {
+    require_qpdf();
+    let input = fs::read(corpus("security/pdf/hidden-data.pdf")).unwrap();
+    let only = |clean: Clean| {
+        let out = transform_bytes(&input, &Transform::Sanitize { clean }, u64::MAX).unwrap();
+        precheck(&out.bytes)
+    };
+
+    // Nothing chosen: only the earlier version goes, as in any rewrite.
+    let nothing = only(Clean::default());
+    assert_eq!(nothing.earlier_versions, 0);
+    assert_eq!(
+        nothing.hidden,
+        [
+            HiddenData::Properties,
+            HiddenData::XmpMetadata,
+            HiddenData::Comments,
+            HiddenData::Thumbnails,
+            HiddenData::ApplicationData,
+        ]
+    );
+    assert_eq!(
+        nothing.active_content,
+        [
+            ActiveContent::JavaScript,
+            ActiveContent::Uri,
+            ActiveContent::EmbeddedFile
+        ]
+    );
+
+    let metadata = only(Clean {
+        metadata: true,
+        ..Clean::default()
+    });
+    assert_eq!(metadata.hidden, [HiddenData::Comments]);
+    assert_eq!(metadata.active_content.len(), 3);
+
+    let comments = only(Clean {
+        comments: true,
+        ..Clean::default()
+    });
+    assert!(!comments.hidden.contains(&HiddenData::Comments));
+    assert!(comments.hidden.contains(&HiddenData::Properties));
+
+    // Everything but the links.
+    let links_kept = only(Clean {
+        links: false,
+        ..Clean::ALL
+    });
+    assert_eq!(links_kept.active_content, [ActiveContent::Uri]);
+    assert_eq!(links_kept.hidden, []);
+
+    let attachments = only(Clean {
+        attachments: true,
+        ..Clean::default()
+    });
+    assert_eq!(
+        attachments.active_content,
+        [ActiveContent::JavaScript, ActiveContent::Uri]
+    );
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn cleaning_removes_active_content_even_from_an_encrypted_pdf() {
+    require_qpdf();
+    let all = Transform::Sanitize { clean: Clean::ALL };
+    for name in [
+        "security/pdf/javascript-openaction.pdf",
+        "security/pdf/launch-and-uri-actions.pdf",
+        "security/pdf/encrypted-javascript.pdf",
+        "valid/pdf/two-pages-flate.pdf",
+    ] {
+        let input = fs::read(corpus(name)).unwrap();
+        let out = transform_bytes(&input, &all, u64::MAX).unwrap();
+        assert_eq!(
+            Some(out.pages),
+            page_count(&corpus(name), None).ok(),
+            "{name}"
+        );
+        let after = precheck(&out.bytes);
+        assert_eq!(after.active_content, [], "{name}");
+        assert_eq!(after.hidden, [], "{name}");
+    }
+    // An encrypted document stays encrypted.
+    let encrypted = fs::read(corpus("security/pdf/encrypted-javascript.pdf")).unwrap();
+    let out = transform_bytes(&encrypted, &all, u64::MAX).unwrap();
+    assert_eq!(count(&out.bytes, b"/Encrypt"), 1);
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn arranging_reorders_repeats_and_leaves_out_pages() {
+    require_qpdf();
+    let many = fs::read(corpus("valid/pdf/many-pages-200.pdf")).unwrap();
+    let arrange = |order: Vec<u32>| transform_bytes(&many, &Transform::Arrange { order }, u64::MAX);
+
+    let result = arrange(vec![5, 2, 2, 9]).unwrap();
+    assert_eq!(result.pages, 4);
+    let text = String::from_utf8_lossy(&stream_text(&result.bytes)).into_owned();
+    let at = |page: u32, from: usize| {
+        text[from..]
+            .find(&format!("(Page {page}) Tj"))
+            .map(|found| found + from)
+    };
+    // qpdf writes content in page order. A repeated page is a page of its
+    // own that shares the first one's content, so that text appears once.
+    let first = at(5, 0).expect("page 5");
+    let second = at(2, first).expect("page 2");
+    let third = at(9, second).expect("page 9");
+    assert!(first < second && second < third);
+    assert_eq!(text.matches("(Page 2) Tj").count(), 1);
+    // Everything else was left out, not hidden.
+    for page in [1, 3, 4, 6, 200] {
+        assert_eq!(at(page, 0), None, "page {page} reached the result");
+    }
+    // The result is a document of its own, with every page counted.
+    assert_eq!(
+        count(&result.bytes, b"/Type /Page\n") + count(&result.bytes, b"/Type /Page "),
+        4
+    );
+
+    // A single page, and the whole document in reverse.
+    assert_eq!(arrange(vec![200]).unwrap().pages, 1);
+    let reversed = arrange((1..=200).rev().collect()).unwrap();
+    assert_eq!(reversed.pages, 200);
+
+    // Typed errors, before or without a result.
+    assert!(matches!(
+        arrange(vec![]),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        arrange(vec![0]),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        arrange(vec![1; paperwarden_qpdf::MAX_ARRANGE_PAGES + 1]),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    assert!(matches!(
+        arrange(vec![1, 201]),
+        Err(QpdfError::OutsideDocument)
+    ));
+}
+
+/// A PDF of `objects` (the first is the catalog), with a correct
+/// cross-reference table.
+fn pdf_of(objects: &[&str]) -> Vec<u8> {
+    pdf_with(objects, "")
+}
+
+/// A PDF of `objects`, numbered from 1 (the catalog), with `trailer` added
+/// to its trailer.
+fn pdf_with(objects: &[&str], trailer: &str) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    out.extend_from_slice(
+        format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1).as_bytes(),
+    );
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!(
+            "trailer\n<< /Size {} /Root 1 0 R {trailer} >>\nstartxref\n{xref}\n%%EOF\n",
+            objects.len() + 1
+        )
+        .as_bytes(),
+    );
+    out
+}
+
+fn signature_on(page: u32, place: Placement) -> Transform {
+    Transform::Sign {
+        signature: Signature {
+            page,
+            place,
+            ink: Ink::Blue,
+            strokes: vec![vec![(0, 0), (65_535, 65_535)], vec![(32_768, 32_768)]],
+        },
+    }
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_signature_is_drawn_on_its_page_over_the_content_kept_as_it_was() {
+    require_qpdf();
+    let two = fs::read(corpus("valid/pdf/two-pages-flate.pdf")).unwrap();
+    let corner = Placement {
+        x: 0,
+        y: 0,
+        width: 65_535,
+        height: 65_535,
+    };
+    let signed = transform_bytes(&two, &signature_on(2, corner), u64::MAX).unwrap();
+    assert_eq!(signed.pages, 2);
+    let text = String::from_utf8_lossy(&stream_text(&signed.bytes)).into_owned();
+    // Both pages' own text is still there, and the signature once, in blue,
+    // after the page's content in its own graphics state.
+    assert!(
+        text.contains("Page one") && text.contains("Page two"),
+        "{text}"
+    );
+    assert_eq!(text.matches("0.05 0.15 0.55 RG").count(), 1, "{text}");
+    let (open, page_two, close) = (
+        text.find("q\n").expect("the content is wrapped"),
+        text.find("Page two").unwrap(),
+        text.find("\nQ\nq\n0.05").expect("then restored"),
+    );
+    assert!(open < page_two && page_two < close, "{text}");
+    // Nothing active or hidden came in with it.
+    let report = precheck(&signed.bytes);
+    assert_eq!(report.active_content, []);
+    assert_eq!(report.earlier_versions, 0);
+
+    // A page with no content of its own, turned a quarter turn by its
+    // parent, cropped: the signature's first point is the shown top-left
+    // corner, which is the crop box's bottom-left.
+    let turned = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /Rotate 90 /MediaBox [0 0 600 800] >>",
+        "<< /Type /Page /Parent 2 0 R /CropBox [50 100 550 700] /Resources << >> >>",
+    ]);
+    let signed = transform_bytes(&turned, &signature_on(1, corner), u64::MAX).unwrap();
+    let text = String::from_utf8_lossy(&stream_text(&signed.bytes)).into_owned();
+    assert!(text.contains("50.00 100.00 m 550.00 700.00 l S"), "{text}");
+    // Nothing to wrap: the only graphics state saved is the signature's.
+    assert_eq!(text.matches("q\n").count(), 1, "{text}");
+
+    // Errors, typed, with no result.
+    assert!(matches!(
+        transform_bytes(&two, &signature_on(3, corner), u64::MAX),
+        Err(QpdfError::OutsideDocument)
+    ));
+    let off = Placement { x: 1, ..corner };
+    assert!(matches!(
+        transform_bytes(&two, &signature_on(1, off), u64::MAX),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+    let encrypted = fs::read(corpus("security/pdf/encrypted-javascript.pdf")).unwrap();
+    // An encrypted PDF that opens without a password is signed, and stays
+    // encrypted.
+    let signed = transform_bytes(&encrypted, &signature_on(1, corner), u64::MAX).unwrap();
+    assert!(count(&signed.bytes, b"/Encrypt") > 0);
+}
+
+/// A stream object holding `data`, unfiltered.
+fn stream(data: &str) -> String {
+    format!("<< /Length {} >>\nstream\n{data}\nendstream", data.len())
+}
+
+/// `pdf`, followed by every Flate stream in it inflated: what a reader could
+/// get out of the file.
+fn readable(pdf: &[u8]) -> Vec<u8> {
+    let mut out = pdf.to_vec();
+    let mut rest = pdf;
+    while let Some(start) = rest.windows(6).position(|w| w == b"stream") {
+        let body = &rest[start + 6..];
+        let body = body
+            .strip_prefix(b"\r\n")
+            .or_else(|| body.strip_prefix(b"\n"))
+            .unwrap_or(body);
+        let Some(end) = body.windows(9).position(|w| w == b"endstream") else {
+            break;
+        };
+        if let Ok(inflated) = miniz_oxide::inflate::decompress_to_vec_zlib(&body[..end]) {
+            out.extend_from_slice(&inflated);
+        }
+        rest = &body[end + 9..];
+    }
+    out
+}
+
+/// Draws every page of a three-page document as blank Letter, as PDFium
+/// would draw a page, and finds `text` on every page of what it opens.
+struct Blank {
+    text: &'static str,
+}
+
+impl Pages for Blank {
+    fn count(&self) -> u32 {
+        3
+    }
+
+    fn size(&mut self, _: u32) -> Option<(f64, f64)> {
+        Some((612.0, 792.0))
+    }
+
+    fn draw(&mut self, _: u32, max_side: u32) -> Option<Drawing> {
+        let (width, height) = (max_side * 612 / 792, max_side);
+        Some(Drawing {
+            width_pt: 0.0,
+            height_pt: 0.0,
+            width,
+            height,
+            rgba: vec![255; (width * height * 4) as usize],
+        })
+    }
+
+    fn text(&mut self, _: u32) -> Option<String> {
+        Some(self.text.to_owned())
+    }
+}
+
+/// A three-page document whose second page says "Secret" everywhere it
+/// can: its text, a comment, a form field's value and widget, its thumbnail
+/// and application data, the structure tree, an XFA form and the
+/// properties. The other pages, and a field on page 3, say "Public".
+fn secrets() -> Vec<u8> {
+    let font = "/Font << /F1 11 0 R >>";
+    let text = |words: &str| stream(&format!("BT /F1 12 Tf 72 700 Td ({words}) Tj ET"));
+    pdf_with(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [8 0 R 9 0 R] /XFA 12 0 R >> \
+             /StructTreeRoot 10 0 R /MarkInfo << /Marked true >> >>",
+            &format!(
+                "<< /Type /Pages /Kids [3 0 R 4 0 R 5 0 R] /Count 3 /Rotate 0 \
+                 /MediaBox [0 0 612 792] /Resources << {font} >> >>"
+            ),
+            "<< /Type /Page /Parent 2 0 R /Contents 6 0 R >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 7 0 R /Annots [13 0 R 8 0 R] /Thumb 14 0 R \
+             /PieceInfo << /App << /Private (Secret piece) >> >> /StructParents 0 >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 15 0 R /Annots [9 0 R] >>",
+            &text("Public one"),
+            &text("Secret 4111"),
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /V (Secret value) \
+             /Rect [72 600 300 620] /P 4 0 R >>",
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (other) /V (Public value) \
+             /Rect [72 600 300 620] /P 5 0 R >>",
+            "<< /Type /StructTreeRoot /K << /S /P /ActualText (Secret alt) /Pg 4 0 R /K 0 >> >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            &stream("<xdp>Secret xfa</xdp>"),
+            "<< /Type /Annot /Subtype /Text /Rect [0 0 10 10] /Contents (Secret note) >>",
+            &stream("Secret thumb"),
+            &text("Public three"),
+            "<< /Title (Secret title) /Author (Someone) >>",
+        ],
+        "/Info 16 0 R",
+    )
+}
+
+fn redaction(page: u32) -> Transform {
+    Transform::Redact {
+        marks: vec![Redaction {
+            page,
+            area: Placement {
+                x: 0,
+                y: 0,
+                width: 30_000,
+                height: 10_000,
+            },
+        }],
+    }
+}
+
+fn blank(
+    text: &'static str,
+) -> impl for<'b> Fn(&'b [u8]) -> Result<Box<dyn Pages + 'b>, ServiceStatus> {
+    move |_| Ok(Box::new(Blank { text }))
+}
+
+fn redact_job(input: &[u8], transform: &Transform, text: &'static str) -> (ServiceStatus, Vec<u8>) {
+    let spec = transform.encode().unwrap();
+    let mut output = Vec::new();
+    let open = blank(text);
+    let status = transform_job_drawing(
+        input,
+        &mut output,
+        &spec,
+        &bounds(),
+        Instant::now() + Duration::from_secs(60),
+        &open,
+    );
+    (status, output)
+}
+
+fn page_count_of(pdf: &[u8]) -> u32 {
+    transform_bytes(pdf, &Transform::Rewrite, 64 << 20)
+        .unwrap()
+        .pages
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_redacted_page_keeps_nothing_of_what_it_had() {
+    require_qpdf();
+    let input = secrets();
+    assert_eq!(count(&readable(&input), b"Secret"), 8);
+    let (status, output) = redact_job(&input, &redaction(2), "");
+    assert_eq!(status, ServiceStatus::Transformed);
+
+    // Nothing that said "Secret" is left anywhere, compressed or not, or
+    // written in hex, and what the other pages had is.
+    let everything = readable(&output);
+    assert_eq!(count(&everything, b"Secret"), 0);
+    let hex: String = b"Secret".iter().map(|b| format!("{b:02x}")).collect();
+    assert_eq!(count(&everything.to_ascii_lowercase(), hex.as_bytes()), 0);
+    for kept in [&b"Public one"[..], b"Public three", b"Public value"] {
+        assert_eq!(
+            count(&everything, kept),
+            1,
+            "{}",
+            String::from_utf8_lossy(kept)
+        );
+    }
+    // The page is one picture, drawn at 200 pixels per inch.
+    assert_eq!(count(&output, b"/DCTDecode"), 1);
+    assert_eq!(count(&output, b"/Width 1700"), 1);
+    for gone in [&b"/StructTreeRoot"[..], b"/XFA", b"/Thumb", b"/Title"] {
+        assert_eq!(count(&output, gone), 0, "{}", String::from_utf8_lossy(gone));
+    }
+    // The other field and its widget are still there.
+    assert_eq!(count(&output, b"/T (other)"), 1);
+    let report = scan(&output, &ScanLimits::default(), &mut || Ok(())).unwrap();
+    assert_eq!(report.earlier_versions, 0);
+    assert!(report.active_content.is_empty());
+    assert_eq!(page_count_of(&output), 3);
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_redaction_is_written_only_once_no_text_is_left() {
+    require_qpdf();
+    let input = secrets();
+    // PDFium still finds text on the redacted page: nothing is written.
+    let (status, output) = redact_job(&input, &redaction(2), "left over");
+    assert_eq!(status, ServiceStatus::NotVerified);
+    assert!(output.is_empty());
+    // A page past the end.
+    let (status, output) = redact_job(&input, &redaction(4), "");
+    assert_eq!(status, ServiceStatus::OutsideDocument);
+    assert!(output.is_empty());
+    // Without PDFium, or outside the service, redaction is refused.
+    let (status, output) = service_job(&input, &redaction(2), &bounds());
+    assert_eq!(status, ServiceStatus::LibraryUnavailable);
+    assert!(output.is_empty());
+    assert!(matches!(
+        transform_bytes(&input, &redaction(2), 64 << 20),
+        Err(QpdfError::InvalidArgument(_))
+    ));
+}
+
+/// [`secrets`] with nothing in streams of its own, and other parts of the
+/// document pointing at what the second page had. `catalog` and `first` are
+/// added to the catalog and to the first page; `extra` follows as objects 17
+/// and up.
+fn pointed_at(catalog: &str, first: &str, extra: &[&str]) -> Vec<u8> {
+    let font = "/Font << /F1 10 0 R >>";
+    let text = |words: &str| stream(&format!("BT /F1 12 Tf 72 700 Td ({words}) Tj ET"));
+    let mut objects: Vec<String> = vec![
+        format!(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [8 0 R 13 0 R] >> \
+             /StructTreeRoot 9 0 R {catalog} >>"
+        ),
+        format!(
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 15 0 R] /Count 3 /MediaBox [0 0 612 792] \
+             /Resources << {font} >> >>"
+        ),
+        format!("<< /Type /Page /Parent 2 0 R /Contents 5 0 R {first} >>"),
+        "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Annots [7 0 R 12 0 R] >>".into(),
+        text("Public one"),
+        text("Secret page"),
+        // A comment, and a field with the widget 12, and 14 that no page shows.
+        "<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /Contents (Secret note) \
+         /Popup << /Type /Annot /Subtype /Popup /Contents (Secret popup) >> >>"
+            .into(),
+        "<< /T (group) /V (Secret group) /FT /Tx /Kids [12 0 R 14 0 R] >>".into(),
+        "<< /Type /StructTreeRoot /K [11 0 R] >>".into(),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".into(),
+        "<< /S /Document /P 9 0 R /K [<< /S /P /P 11 0 R /ActualText (Secret alt) /Pg 4 0 R \
+         /K 0 >>] /Alt (Secret whole) >>"
+            .into(),
+        "<< /Type /Annot /Subtype /Widget /Parent 8 0 R /T (part) /V (Secret part) \
+         /Rect [72 600 300 620] >>"
+            .into(),
+        "<< /T (other) /V (Public value) /FT /Tx >>".into(),
+        "<< /Type /Annot /Subtype /Widget /Parent 8 0 R /V (Secret loose) >>".into(),
+        "<< /Type /Page /Parent 2 0 R /Contents 16 0 R >>".into(),
+        text("Public three"),
+    ];
+    objects.extend(extra.iter().map(|object| (*object).to_owned()));
+    let objects: Vec<&str> = objects.iter().map(String::as_str).collect();
+    pdf_with(&objects, "")
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn what_a_redacted_page_had_is_gone_even_if_something_else_points_at_it() {
+    require_qpdf();
+    let link = |action: &str| {
+        format!("/Annots [<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A << {action} >> >>]")
+    };
+    let outlines = "<< /Type /Outlines /First 18 0 R /Last 18 0 R /Count 1 >>";
+    let bookmark = |target: &str| format!("<< /Title (Chapter) /Parent 17 0 R {target} >>");
+    // A structure element that the structure tree does not list.
+    let stray = "<< /Type /StructElem /S /P /P 9 0 R /ActualText (Secret stray) >>";
+    let cases: Vec<(&str, Vec<u8>)> = vec![
+        ("nothing", pointed_at("", "", &[])),
+        (
+            "a bookmark's structure element",
+            pointed_at(
+                "/Outlines 17 0 R",
+                "",
+                &[outlines, &bookmark("/Dest [4 0 R /Fit] /SE 11 0 R")],
+            ),
+        ),
+        (
+            "a bookmark's stray structure element",
+            pointed_at(
+                "/Outlines 17 0 R",
+                "",
+                &[outlines, &bookmark("/Dest [4 0 R /Fit] /SE 19 0 R"), stray],
+            ),
+        ),
+        (
+            "a link's structure destination",
+            pointed_at("", &link("/S /GoTo /D [4 0 R /Fit] /SD [11 0 R /Fit]"), &[]),
+        ),
+        (
+            "a named structure destination",
+            pointed_at(
+                "/Dests << /There << /D [4 0 R /Fit] /SD [17 0 R /Fit] >> >>",
+                "",
+                &["<< /S /P /P 9 0 R /ActualText (Secret untyped) >>"],
+            ),
+        ),
+        (
+            "a button that resets the field",
+            pointed_at("", &link("/S /ResetForm /Fields [8 0 R 12 0 R]"), &[]),
+        ),
+        (
+            "a button that hides the widget",
+            pointed_at("", &link("/S /Hide /T [12 0 R]"), &[]),
+        ),
+        (
+            "a reply to the comment",
+            pointed_at(
+                "",
+                "/Annots [<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /Contents (Public reply) \
+                 /IRT 7 0 R >>]",
+                &[],
+            ),
+        ),
+        (
+            "a button that resets a widget no page shows",
+            pointed_at("", &link("/S /ResetForm /Fields [14 0 R]"), &[]),
+        ),
+    ];
+    for (name, input) in cases {
+        let (status, output) = redact_job(&input, &redaction(2), "");
+        assert_eq!(status, ServiceStatus::Transformed, "{name}");
+        let everything = readable(&output);
+        let text = String::from_utf8_lossy(&everything);
+        let left: Vec<&str> = text
+            .match_indices("Secret")
+            .map(|(at, _)| text.get(at..at + 14).unwrap_or("Secret"))
+            .collect();
+        assert!(left.is_empty(), "{name}: {left:?}");
+        assert_eq!(count(&everything, b"Public one"), 1, "{name}");
+        assert_eq!(count(&everything, b"Public value"), 1, "{name}");
+        assert_eq!(page_count_of(&output), 3, "{name}");
+    }
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn what_an_unmarked_page_shows_is_kept() {
+    require_qpdf();
+    // One field with a widget on each page: the first page still shows its
+    // value. A page listed among the annotations, and in the structure tree,
+    // is not emptied.
+    let text = |words: &str| stream(&format!("BT /F1 12 Tf 72 700 Td ({words}) Tj ET"));
+    let input = pdf_with(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [8 0 R] >> \
+             /StructTreeRoot << /K [3 0 R 10 0 R] >> >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R 11 0 R] /Count 3 /MediaBox [0 0 612 792] \
+             /Resources << /Font << /F1 7 0 R >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 5 0 R /Annots [9 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents 6 0 R /Annots [3 0 R 10 0 R 1 0 R 4 0 R] >>",
+            &text("Public one"),
+            &text("Secret page"),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+            "<< /T (both) /V (Public both) /FT /Tx /Kids [9 0 R 10 0 R] >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 8 0 R /Rect [72 600 300 620] \
+             /TU (Public label) >>",
+            "<< /Type /Annot /Subtype /Widget /Parent 8 0 R /Rect [72 600 300 620] \
+             /TU (Secret label) >>",
+            "<< /Type /Page /Parent 2 0 R >>",
+        ],
+        "",
+    );
+    let (status, output) = redact_job(&input, &redaction(2), "");
+    assert_eq!(status, ServiceStatus::Transformed);
+    let everything = readable(&output);
+    assert_eq!(count(&everything, b"Secret"), 0);
+    for kept in [&b"Public one"[..], b"Public both", b"Public label"] {
+        assert_eq!(
+            count(&everything, kept),
+            1,
+            "{}",
+            String::from_utf8_lossy(kept)
+        );
+    }
+    assert_eq!(page_count_of(&output), 3);
 }

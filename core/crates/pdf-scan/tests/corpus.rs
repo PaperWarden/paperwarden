@@ -10,7 +10,9 @@
 
 #![cfg(test)]
 
-use paperwarden_pdf_scan::{scan, ActiveContent, Damage, Limit, Report, ScanError, ScanLimits};
+use paperwarden_pdf_scan::{
+    scan, ActiveContent, Damage, HiddenData, Limit, Property, Report, ScanError, ScanLimits,
+};
 use std::path::Path;
 
 fn corpus_root() -> std::path::PathBuf {
@@ -70,6 +72,14 @@ const EXPECTED: &[(&str, Expect)] = &[
     (
         "security/pdf/launch-and-uri-actions.pdf",
         Expect::Active(&[ActiveContent::Launch, ActiveContent::Uri]),
+    ),
+    (
+        "security/pdf/hidden-data.pdf",
+        Expect::Active(&[
+            ActiveContent::JavaScript,
+            ActiveContent::Uri,
+            ActiveContent::EmbeddedFile,
+        ]),
     ),
     (
         "security/pdf/deep-nesting.pdf",
@@ -244,4 +254,48 @@ fn encrypted_pdfs_are_decrypted_before_they_are_measured() {
         );
         assert!(report.damage.is_empty(), "{fixture}: {:?}", report.damage);
     }
+}
+
+#[test]
+fn hidden_data_is_reported_with_the_properties_values() {
+    let report = run("security/pdf/hidden-data.pdf").expect("allowed");
+    assert_eq!(
+        report.hidden,
+        [
+            HiddenData::Properties,
+            HiddenData::XmpMetadata,
+            HiddenData::Comments,
+            HiddenData::Thumbnails,
+            HiddenData::ApplicationData,
+            HiddenData::EarlierVersions,
+        ]
+    );
+    assert_eq!(report.earlier_versions, 1);
+    let property = |name: &str, value: &str| Property {
+        name: name.into(),
+        value: Some(value.into()),
+    };
+    assert_eq!(
+        report.properties,
+        [
+            property("Title", "Hidden data sample"),
+            property("Author", "Example Author"),
+            property("Creator", "Example Editor 1.0"),
+            property("Producer", "PaperWarden corpus generator"),
+            property("CreationDate", "2026-01-02 03:04 UTC"),
+        ]
+    );
+}
+
+#[test]
+fn plain_documents_hide_nothing_and_updates_are_counted() {
+    for fixture in ["valid/pdf/one-page.pdf", "valid/pdf/two-pages-flate.pdf"] {
+        let report = run(fixture).expect("allowed");
+        assert!(report.hidden.is_empty(), "{fixture}: {:?}", report.hidden);
+        assert!(report.properties.is_empty(), "{fixture}");
+        assert_eq!(report.earlier_versions, 0, "{fixture}");
+    }
+    let updated = run("valid/pdf/incremental-update.pdf").expect("allowed");
+    assert_eq!(updated.hidden, [HiddenData::EarlierVersions]);
+    assert_eq!(updated.earlier_versions, 1);
 }

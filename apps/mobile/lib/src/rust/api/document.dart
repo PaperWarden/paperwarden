@@ -7,8 +7,8 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'probe.dart';
 
-// These functions are ignored because they are not marked as `pub`: `document_notice`, `refused`, `unreadable`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `document_notice`, `hidden_data`, `precheck_file`, `refused`, `unreadable`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 
 /// Checks the PDF at `path` with PaperWarden's pre-check (ADR-0007).
 ///
@@ -21,6 +21,16 @@ import 'probe.dart';
 Future<DocumentCheck> checkPdf(
         {required String path, required CancelHandle cancel}) =>
     RustLib.instance.api.crateApiDocumentCheckPdf(path: path, cancel: cancel);
+
+/// The privacy check: what the PDF at `path` carries besides its pages,
+/// from PaperWarden's pre-check, which reads the file and writes nothing.
+///
+/// # Errors
+///
+/// As [`check_pdf`].
+Future<PdfInspection> inspectPdf(
+        {required String path, required CancelHandle cancel}) =>
+    RustLib.instance.api.crateApiDocumentInspectPdf(path: path, cancel: cancel);
 
 /// The result of checking a document: refused, or allowed with notices.
 class DocumentCheck {
@@ -80,6 +90,108 @@ enum DocumentNotice {
   /// An interactive form that needs a scripting engine was not run.
   interactiveForms,
   ;
+}
+
+/// Data a document carries besides what its pages show.
+enum PdfHiddenData {
+  /// Document properties: title, author, the app that made it, dates.
+  properties,
+
+  /// XMP metadata, which can hold more properties and an editing history.
+  xmpMetadata,
+
+  /// Comments and markups, with their authors' names.
+  comments,
+
+  /// Page thumbnails, which can show how a page used to look.
+  thumbnails,
+
+  /// Private data left by an editing application.
+  applicationData,
+
+  /// Earlier saved versions of the document.
+  earlierVersions,
+
+  /// A digital signature, which cleaning the document invalidates.
+  signature,
+  ;
+}
+
+/// What the privacy check found in a document.
+class PdfInspection {
+  /// Why the document was refused, or `None` if it was inspected.
+  final RefusalReason? refusal;
+
+  /// Active content, as the notices that name it.
+  final List<DocumentNotice> active;
+
+  /// Hidden data, each kind once, in a fixed order.
+  final List<PdfHiddenData> hidden;
+
+  /// The document's properties, standard ones first.
+  final List<PdfProperty> properties;
+
+  /// How many earlier versions the file keeps.
+  final int earlierVersions;
+
+  /// Whether the file was damaged and needed repair to read.
+  final bool damaged;
+
+  const PdfInspection({
+    this.refusal,
+    required this.active,
+    required this.hidden,
+    required this.properties,
+    required this.earlierVersions,
+    required this.damaged,
+  });
+
+  @override
+  int get hashCode =>
+      refusal.hashCode ^
+      active.hashCode ^
+      hidden.hashCode ^
+      properties.hashCode ^
+      earlierVersions.hashCode ^
+      damaged.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfInspection &&
+          runtimeType == other.runtimeType &&
+          refusal == other.refusal &&
+          active == other.active &&
+          hidden == other.hidden &&
+          properties == other.properties &&
+          earlierVersions == other.earlierVersions &&
+          damaged == other.damaged;
+}
+
+/// One document property, as text fit to show.
+class PdfProperty {
+  /// Its name, such as `Author`.
+  final String name;
+
+  /// Its value, or `None` if it cannot be shown (not text, too long, or
+  /// encrypted).
+  final String? value;
+
+  const PdfProperty({
+    required this.name,
+    this.value,
+  });
+
+  @override
+  int get hashCode => name.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is PdfProperty &&
+          runtimeType == other.runtimeType &&
+          name == other.name &&
+          value == other.value;
 }
 
 /// Why a document was refused.

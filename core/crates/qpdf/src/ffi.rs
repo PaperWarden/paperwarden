@@ -8,11 +8,17 @@
 //!
 //! Compress (#118) walks images here, but every pixel is handled in safe
 //! Rust (`images.rs`): this module only reads stream data out of qpdf and
-//! puts replacements back.
+//! puts replacements back. Sanitize (roadmap phase 7) walks every object the
+//! document reaches and removes keys and array items; it changes no stream
+//! data. Redact (roadmap phase 9) puts a picture burnt in by `redact.rs` in
+//! place of each redacted page's content, and empties what belonged to it, so
+//! that nothing is left for the rest of the document to refer to.
 
 use crate::images::{self, Data, Settings, Source};
+use crate::{Burned, Clean, Signature};
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
-use std::ffi::{c_char, c_int, c_void, CStr};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 #[repr(C)]
 struct JobHandle {
@@ -142,6 +148,16 @@ extern "C" {
         len: *mut usize,
     ) -> c_int;
     fn qpdf_oh_free_buffer(bufp: *mut *mut u8);
+    fn qpdf_get_trailer(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_release(qpdf: *mut QpdfData, oh: u32);
+    fn qpdf_oh_erase_item(qpdf: *mut QpdfData, oh: u32, at: c_int);
+    fn qpdf_set_deterministic_ID(qpdf: *mut QpdfData, value: c_int);
+    fn qpdf_is_encrypted(qpdf: *mut QpdfData) -> c_int;
+    fn qpdf_oh_new_stream(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_new_array(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_append_item(qpdf: *mut QpdfData, oh: u32, item: u32);
+    fn qpdf_oh_new_dictionary(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_new_real_from_double(qpdf: *mut QpdfData, value: f64, decimal_places: c_int) -> u32;
     fn qpdf_oh_replace_stream_data(
         qpdf: *mut QpdfData,
         stream: u32,
@@ -280,6 +296,15 @@ pub(crate) enum MemoryOp<'a> {
     Decrypt,
     /// Shrink and re-encode images, and pack objects into object streams.
     Compress(Settings),
+    /// Remove hidden data and active content.
+    Sanitize(Clean),
+    /// A new document of these zero-based pages, in this order, repeats
+    /// allowed.
+    Arrange(&'a [u32]),
+    /// Draw a checked signature on its page.
+    Sign(&'a Signature),
+    /// Put these burnt-in pictures in place of their pages.
+    Redact(&'a [Burned]),
 }
 
 /// Why [`transform_memory`] failed.
@@ -392,17 +417,19 @@ impl Document {
         encrypt: Option<(&CStr, &CStr)>,
         decrypt: bool,
     ) -> Result<Vec<u8>, MemoryError> {
-        self.write_with(limit, encrypt, decrypt, false)
+        self.write_with(limit, encrypt, decrypt, false, false)
     }
 
     /// [`Document::write`], packing objects into object streams if
-    /// `object_streams`.
+    /// `object_streams`, and giving the result an ID made from its content
+    /// if `content_id` (qpdf allows that only for an unencrypted result).
     fn write_with(
         &self,
         limit: u64,
         encrypt: Option<(&CStr, &CStr)>,
         decrypt: bool,
         object_streams: bool,
+        content_id: bool,
     ) -> Result<Vec<u8>, MemoryError> {
         // SAFETY: the handle is live and holds a document.
         self.result(unsafe { qpdf_init_write_memory(self.0) })?;
@@ -411,6 +438,9 @@ impl Document {
         unsafe {
             if object_streams {
                 qpdf_set_object_stream_mode(self.0, OBJECT_STREAMS_GENERATE);
+            }
+            if content_id {
+                qpdf_set_deterministic_ID(self.0, QPDF_TRUE);
             }
             if decrypt {
                 qpdf_set_preserve_encryption(self.0, 0);
@@ -768,6 +798,248 @@ impl Document {
     }
 }
 
+/// Most dictionaries, arrays and streams Sanitize looks at. A document that
+/// reaches more is refused, never cleaned in part; the pre-check allows far
+/// fewer objects than this.
+const MAX_CLEAN_VISITS: u32 = 4_000_000;
+
+/// Annotation subtypes that are comments or markups, with the pop-ups that
+/// show them (as `paperwarden_pdf_scan` reports them).
+const MARKUPS: [&CStr; 16] = [
+    c"/Text",
+    c"/FreeText",
+    c"/Line",
+    c"/Square",
+    c"/Circle",
+    c"/Polygon",
+    c"/PolyLine",
+    c"/Highlight",
+    c"/Underline",
+    c"/Squiggly",
+    c"/StrikeOut",
+    c"/Stamp",
+    c"/Caret",
+    c"/Ink",
+    c"/Redact",
+    c"/Popup",
+];
+
+/// Annotation subtypes that play media.
+const MEDIA: [&CStr; 5] = [c"/RichMedia", c"/Screen", c"/Movie", c"/Sound", c"/3D"];
+
+/// Actions that act on their own: run scripts, launch, submit or import
+/// data, open other documents, or play media.
+const ACTIVE_ACTIONS: [&CStr; 10] = [
+    c"/JavaScript",
+    c"/Launch",
+    c"/SubmitForm",
+    c"/ImportData",
+    c"/GoToR",
+    c"/GoToE",
+    c"/Rendition",
+    c"/Movie",
+    c"/Sound",
+    c"/RichMediaExecute",
+];
+
+/// Keys whose value is an action or, for `/Next`, possibly an array of them.
+const ACTION_KEYS: [&CStr; 4] = [c"/A", c"/OpenAction", c"/Next", c"/PA"];
+
+impl Document {
+    /// Gives a handle back to qpdf: the walk visits every object, so it
+    /// must not keep a handle per object.
+    fn release(&self, oh: u32) {
+        // SAFETY: the handle is live; releasing a handle twice or a null
+        // handle is harmless in qpdf, but each is released once here.
+        unsafe { qpdf_oh_release(self.0, oh) }
+    }
+
+    fn remove(&self, dict: u32, key: &CStr) {
+        // SAFETY: the handle is live and `key` NUL-terminated; removing from
+        // a non-dictionary, or a missing key, does nothing.
+        unsafe { qpdf_oh_remove_key(self.0, dict, key.as_ptr()) }
+    }
+
+    fn is_container(&self, oh: u32) -> (bool, bool, bool) {
+        // SAFETY: the handle is live.
+        unsafe {
+            (
+                qpdf_oh_is_stream(self.0, oh) != 0,
+                qpdf_oh_is_dictionary(self.0, oh) != 0,
+                qpdf_oh_is_array(self.0, oh) != 0,
+            )
+        }
+    }
+
+    /// `dict`'s keys and values, keys collected first as in `entries`.
+    fn pairs(&self, dict: u32) -> Vec<(CString, u32)> {
+        let mut keys = Vec::new();
+        // SAFETY: the handle is live; each key qpdf returns is copied
+        // before the next call invalidates it.
+        unsafe {
+            if qpdf_oh_is_dictionary(self.0, dict) == 0 {
+                return Vec::new();
+            }
+            qpdf_oh_begin_dict_key_iter(self.0, dict);
+            while qpdf_oh_dict_more_keys(self.0) != 0 {
+                let key = qpdf_oh_dict_next_key(self.0);
+                if !key.is_null() {
+                    keys.push(CStr::from_ptr(key).to_owned());
+                }
+            }
+        }
+        keys.into_iter()
+            .map(|key| {
+                let value = self.key(dict, &key);
+                (key, value)
+            })
+            .collect()
+    }
+
+    /// Whether the name under `key` in `dict` is one of `names`.
+    fn name_in(&self, dict: u32, key: &CStr, names: &[&CStr]) -> bool {
+        let value = self.key(dict, key);
+        let found = names.iter().any(|name| self.is_name(value, name));
+        self.release(value);
+        found
+    }
+
+    /// Whether `action` is an action `clean` removes.
+    fn unwanted_action(&self, action: u32, clean: Clean) -> bool {
+        (clean.active && self.name_in(action, c"/S", &ACTIVE_ACTIONS))
+            || (clean.links && self.name_in(action, c"/S", &[c"/URI"]))
+    }
+
+    /// Whether `annotation` is an annotation `clean` removes.
+    fn unwanted_annotation(&self, annotation: u32, clean: Clean) -> bool {
+        (clean.attachments && self.name_in(annotation, c"/Subtype", &[c"/FileAttachment"]))
+            || (clean.active && self.name_in(annotation, c"/Subtype", &MEDIA))
+            || (clean.comments && self.name_in(annotation, c"/Subtype", &MARKUPS))
+    }
+
+    /// Erases the items of `array` that `unwanted` picks, last first so the
+    /// indexes stay right. Does nothing to a non-array.
+    fn erase_where(&self, array: u32, unwanted: impl Fn(u32) -> bool) {
+        let items = self.items(array);
+        for (index, &item) in items.iter().enumerate().rev() {
+            if unwanted(item) {
+                if let Ok(index) = c_int::try_from(index) {
+                    // SAFETY: the handle is live, `array` an array and
+                    // `index` within it: items are erased from the end.
+                    unsafe { qpdf_oh_erase_item(self.0, array, index) };
+                }
+            }
+        }
+        for item in items {
+            self.release(item);
+        }
+    }
+
+    /// Removes from `dict` what `clean` chooses.
+    fn clean_dict(&self, dict: u32, clean: Clean) {
+        let mut keys: Vec<&CStr> = Vec::new();
+        if clean.metadata {
+            keys.extend([c"/Metadata", c"/PieceInfo", c"/Thumb"]);
+        }
+        if clean.active {
+            // Additional actions run on events; /JavaScript is the name
+            // tree of document scripts; an XFA form is a program of its own.
+            keys.extend([c"/AA", c"/JS", c"/JavaScript", c"/XFA", c"/NeedsRendering"]);
+        }
+        if clean.attachments {
+            keys.extend([c"/EmbeddedFiles", c"/EF", c"/AF", c"/Collection"]);
+        }
+        if clean.links {
+            keys.push(c"/URI");
+        }
+        for key in keys {
+            self.remove(dict, key);
+        }
+        for key in ACTION_KEYS {
+            let value = self.key(dict, key);
+            if self.unwanted_action(value, clean) {
+                self.remove(dict, key);
+            } else {
+                self.erase_where(value, |action| self.unwanted_action(action, clean));
+            }
+            self.release(value);
+        }
+        let annotations = self.key(dict, c"/Annots");
+        self.erase_where(annotations, |annotation| {
+            self.unwanted_annotation(annotation, clean)
+        });
+        self.release(annotations);
+    }
+
+    /// Removes what `clean` chooses from every object the document reaches:
+    /// the trailer's `/Info`, then everything from the catalog down. What is
+    /// cut off is not written. With `structure`, what is left of a removed
+    /// structure tree goes too.
+    fn sanitize(&self, clean: Clean, structure: bool) -> Result<(), MemoryError> {
+        // SAFETY: the handle is live and holds a document.
+        let trailer = unsafe { qpdf_get_trailer(self.0) };
+        if clean.metadata {
+            self.remove(trailer, c"/Info");
+        }
+        let mut stack = vec![self.key(trailer, c"/Root")];
+        self.release(trailer);
+        let mut seen: HashSet<c_int> = HashSet::new();
+        let mut visits: u32 = 0;
+        while let Some(oh) = stack.pop() {
+            visits += 1;
+            if visits > MAX_CLEAN_VISITS {
+                self.release(oh);
+                for rest in stack {
+                    self.release(rest);
+                }
+                return Err(MemoryError::Failed);
+            }
+            // SAFETY: the handle is live.
+            let id = unsafe { qpdf_oh_get_object_id(self.0, oh) };
+            if id != 0 && !seen.insert(id) {
+                self.release(oh);
+                continue;
+            }
+            let (stream, dictionary, array) = self.is_container(oh);
+            let children = if stream || dictionary {
+                let dict = if stream {
+                    // SAFETY: the handle is live and `oh` a stream.
+                    unsafe { qpdf_oh_get_dict(self.0, oh) }
+                } else {
+                    oh
+                };
+                self.clean_dict(dict, clean);
+                if structure {
+                    self.clean_structure(dict);
+                }
+                let values: Vec<u32> = self
+                    .pairs(dict)
+                    .into_iter()
+                    .map(|(_, value)| value)
+                    .collect();
+                if stream {
+                    self.release(dict);
+                }
+                values
+            } else if array {
+                self.items(oh)
+            } else {
+                Vec::new()
+            };
+            for child in children {
+                let (stream, dictionary, array) = self.is_container(child);
+                if stream || dictionary || array {
+                    stack.push(child);
+                } else {
+                    self.release(child);
+                }
+            }
+            self.release(oh);
+        }
+        Ok(())
+    }
+}
+
 /// The zero-based pages `first..=last` of a document with `pages` pages.
 fn span(
     first: u32,
@@ -817,6 +1089,69 @@ pub(crate) fn transform_memory(
             let warned = target.warned();
             (bytes, expected, source.warned() | warned)
         }
+        MemoryOp::Sign(signature) => {
+            let index = signature.page.checked_sub(1).ok_or(MemoryError::Outside)?;
+            if index >= pages {
+                return Err(MemoryError::Outside);
+            }
+            // SAFETY: the handle is live and holds a document. The page's
+            // boxes and rotation may be inherited; this puts them on it.
+            source.result(unsafe { qpdf_push_inherited_attributes_to_page(source.0) })?;
+            source.sign(source.page(index)?, signature);
+            (source.write(limit, None, false)?, pages, source.warned())
+        }
+        MemoryOp::Redact(burned) => {
+            if burned.iter().any(|page| page.index >= pages) {
+                return Err(MemoryError::Outside);
+            }
+            // SAFETY: the handle is live and holds a document. A page's
+            // rotation, boxes and resources may be inherited: this puts them
+            // on the page, so none is left for the picture to inherit.
+            source.result(unsafe { qpdf_push_inherited_attributes_to_page(source.0) })?;
+            let mut gone = source.keep_unmarked(pages, burned)?;
+            for page in *burned {
+                let handle = source.page(page.index)?;
+                source.picture_page(handle, page, &mut gone)?;
+                source.release(handle);
+            }
+            source.forget(gone)?;
+            // Properties, XMP metadata (which can hold a thumbnail of a page),
+            // thumbnails and application data can repeat what was redacted.
+            let clean = Clean {
+                metadata: true,
+                active: false,
+                attachments: false,
+                links: false,
+                comments: false,
+            };
+            source.sanitize(clean, true)?;
+            // SAFETY: the handle is live and holds a document.
+            let encrypted = unsafe { qpdf_is_encrypted(source.0) } != 0;
+            (
+                source.write_with(limit, None, false, false, !encrypted)?,
+                pages,
+                source.warned(),
+            )
+        }
+        MemoryOp::Arrange(order) => {
+            // As for Extract, only the listed pages are copied.
+            let target = Document::new()?;
+            // SAFETY: the handle is live.
+            target.result(unsafe { qpdf_empty_pdf(target.0) })?;
+            for &index in *order {
+                if index >= pages {
+                    return Err(MemoryError::Outside);
+                }
+                let page = source.page(index)?;
+                // SAFETY: as for Extract. A page added again is copied by
+                // qpdf as a page of its own.
+                target.result(unsafe { qpdf_add_page(target.0, source.0, page, 0) })?;
+            }
+            let expected = u32::try_from(order.len()).map_err(|_| MemoryError::Outside)?;
+            let bytes = target.write(limit, None, false)?;
+            let warned = target.warned();
+            (bytes, expected, source.warned() | warned)
+        }
         MemoryOp::Rotate {
             degrees,
             first,
@@ -856,7 +1191,19 @@ pub(crate) fn transform_memory(
             source.result(unsafe { qpdf_push_inherited_attributes_to_page(source.0) })?;
             source.compress_images(pages, *settings)?;
             (
-                source.write_with(limit, None, false, true)?,
+                source.write_with(limit, None, false, true, false)?,
+                pages,
+                source.warned(),
+            )
+        }
+        MemoryOp::Sanitize(clean) => {
+            source.sanitize(*clean, false)?;
+            // An encrypted document keeps its encryption, and with it its ID,
+            // from which its key is made.
+            // SAFETY: the handle is live and holds a document.
+            let encrypted = unsafe { qpdf_is_encrypted(source.0) } != 0;
+            (
+                source.write_with(limit, None, false, false, !encrypted)?,
                 pages,
                 source.warned(),
             )
@@ -963,4 +1310,501 @@ pub(crate) fn get_global(param: c_int) -> Option<u32> {
     // SAFETY: `value` is a valid, writable u32 for the duration of the call.
     let result = unsafe { qpdf_global_get_uint32(param, &mut value) };
     (result <= 0xffff).then_some(value)
+}
+
+/// The page size used when a page has no usable `/MediaBox`, as PDFium
+/// does: US Letter.
+const LETTER: [f64; 4] = [0.0, 0.0, 612.0, 792.0];
+
+impl Document {
+    /// `dict`'s `key`, if it is an array of four finite numbers making a
+    /// box at least a point across each way, corners in order.
+    fn rect(&self, dict: u32, key: &CStr) -> Option<[f64; 4]> {
+        let value = self.key(dict, key);
+        let items = self.items(value);
+        let numbers: Vec<f64> = items
+            .iter()
+            // SAFETY: the handle is live; the value is read only if it is a
+            // number.
+            .filter_map(|&item| unsafe {
+                (qpdf_oh_is_number(self.0, item) != 0)
+                    .then(|| qpdf_oh_get_numeric_value(self.0, item))
+            })
+            .collect();
+        for item in items {
+            self.release(item);
+        }
+        self.release(value);
+        match numbers[..] {
+            [x1, y1, x2, y2]
+                if numbers.iter().all(|n| n.is_finite())
+                    && (x2 - x1).abs() >= 1.0
+                    && (y2 - y1).abs() >= 1.0 =>
+            {
+                Some([x1.min(x2), y1.min(y2), x1.max(x2), y1.max(y2)])
+            }
+            _ => None,
+        }
+    }
+
+    /// The part of `page` that is shown, as PDFium shows it: its crop box
+    /// within its media box.
+    fn shown_box(&self, page: u32) -> [f64; 4] {
+        let media = self.rect(page, c"/MediaBox").unwrap_or(LETTER);
+        let Some(crop) = self.rect(page, c"/CropBox") else {
+            return media;
+        };
+        let shown = [
+            crop[0].max(media[0]),
+            crop[1].max(media[1]),
+            crop[2].min(media[2]),
+            crop[3].min(media[3]),
+        ];
+        if shown[2] - shown[0] >= 1.0 && shown[3] - shown[1] >= 1.0 {
+            shown
+        } else {
+            media
+        }
+    }
+
+    /// How far `page` is turned clockwise, in quarter turns, read as PDFium
+    /// reads `/Rotate`.
+    fn quarter_turns(&self, page: u32) -> u8 {
+        let value = self.key(page, c"/Rotate");
+        // SAFETY: the handle is live; the value is read only if it is an
+        // integer.
+        let degrees = unsafe {
+            if qpdf_oh_is_integer(self.0, value) != 0 {
+                qpdf_oh_get_int_value_as_int(self.0, value)
+            } else {
+                0
+            }
+        };
+        self.release(value);
+        u8::try_from((degrees / 90).rem_euclid(4)).unwrap_or(0)
+    }
+
+    /// A new stream holding `data`, unfiltered: qpdf compresses it when it
+    /// writes.
+    fn new_stream(&self, data: &[u8]) -> u32 {
+        // SAFETY: the handle is live; `data` is valid for its length and
+        // copied by qpdf; the filter and its parameters are null, as for
+        // data that is not encoded.
+        unsafe {
+            let stream = qpdf_oh_new_stream(self.0);
+            let null = qpdf_oh_new_null(self.0);
+            qpdf_oh_replace_stream_data(self.0, stream, data.as_ptr(), data.len(), null, null);
+            self.release(null);
+            stream
+        }
+    }
+
+    /// Draws `signature` over `page`. The page's own content is wrapped in
+    /// `q` … `Q`, so nothing it leaves set (a colour, a transformation)
+    /// changes the signature, and is otherwise left as it is: it may be
+    /// shared with other pages, so only this page's `/Contents` changes.
+    fn sign(&self, page: u32, signature: &Signature) {
+        let content = signature.content(self.shown_box(page), self.quarter_turns(page));
+        let old = self.key(page, c"/Contents");
+        let (stream, _, array) = self.is_container(old);
+        let parts = if stream {
+            vec![old]
+        } else if array {
+            self.items(old)
+        } else {
+            Vec::new()
+        };
+        // SAFETY: the handle is live.
+        let contents = unsafe { qpdf_oh_new_array(self.0) };
+        // With content of its own, the page's is wrapped; without, the
+        // signature is all there is.
+        let (open, close) = if parts.is_empty() {
+            (None, self.new_stream(&content))
+        } else {
+            let mut closing = b"\nQ\n".to_vec();
+            closing.extend_from_slice(&content);
+            (Some(self.new_stream(b"q\n")), self.new_stream(&closing))
+        };
+        // SAFETY: the handle is live, and every handle appended or set
+        // belongs to this document.
+        unsafe {
+            if let Some(open) = open {
+                qpdf_oh_append_item(self.0, contents, open);
+            }
+            for &part in &parts {
+                qpdf_oh_append_item(self.0, contents, part);
+            }
+            qpdf_oh_append_item(self.0, contents, close);
+            qpdf_oh_replace_key(self.0, page, c"/Contents".as_ptr(), contents);
+        }
+        for handle in open.into_iter().chain([close, contents]) {
+            self.release(handle);
+        }
+        if array {
+            for part in parts {
+                self.release(part);
+            }
+        }
+        self.release(old);
+    }
+}
+
+/// How deep form fields may nest under `/AcroForm`, and how many Redact may
+/// visit, before it gives up pruning and removes the whole form.
+const MAX_FIELD_DEPTH: u32 = 32;
+const MAX_FIELD_VISITS: u32 = 100_000;
+
+/// What Redact empties, and what it must not.
+///
+/// Taking an object off its page or out of the form is not enough: qpdf
+/// writes whatever the document still reaches, and a bookmark, an action or
+/// a reply elsewhere can point straight at a comment, a field or a structure
+/// element. So the objects themselves are emptied.
+#[derive(Default)]
+struct Gone {
+    /// The pages, the catalog, and the annotations unmarked pages list.
+    kept: HashSet<c_int>,
+    /// The fields above those annotations: they hold what is still shown.
+    shown: HashSet<c_int>,
+    /// The annotations and fields emptied.
+    emptied: HashSet<c_int>,
+    /// How many objects were looked at.
+    visits: u32,
+}
+
+impl Document {
+    /// What to keep when the pages in `burned` are redacted.
+    fn keep_unmarked(&self, pages: u32, burned: &[Burned]) -> Result<Gone, MemoryError> {
+        let mut gone = Gone::default();
+        // SAFETY: the handle is live and holds a document.
+        let trailer = unsafe { qpdf_get_trailer(self.0) };
+        let root = self.key(trailer, c"/Root");
+        gone.kept.insert(self.object_id(root));
+        self.release(root);
+        self.release(trailer);
+        for index in 0..pages {
+            let page = self.page(index)?;
+            gone.kept.insert(self.object_id(page));
+            if !burned.iter().any(|burned| burned.index == index) {
+                let annotations = self.key(page, c"/Annots");
+                for annotation in self.items(annotations) {
+                    gone.kept.insert(self.object_id(annotation));
+                    let mut field = self.field_above(annotation);
+                    self.release(annotation);
+                    while let Some(shown) = field {
+                        let id = self.object_id(shown);
+                        field = if id != 0 && gone.shown.insert(id) {
+                            self.field_above(shown)
+                        } else {
+                            None
+                        };
+                        self.release(shown);
+                    }
+                }
+                self.release(annotations);
+            }
+            self.release(page);
+        }
+        // 0 stands for every direct object, not for one.
+        gone.kept.remove(&0);
+        Ok(gone)
+    }
+
+    /// The field above the widget or field `object`. A pop-up's parent is its
+    /// comment, not a field. qpdf warns about a key of what is not a
+    /// dictionary, and a warning would report the document as damaged.
+    fn field_above(&self, object: u32) -> Option<u32> {
+        if !self.is_container(object).1 || self.name_in(object, c"/Subtype", &[c"/Popup"]) {
+            return None;
+        }
+        let above = self.key(object, c"/Parent");
+        if self.is_container(above).1 {
+            Some(above)
+        } else {
+            self.release(above);
+            None
+        }
+    }
+
+    /// Empties the dictionary `dict` where it is, for everything that refers
+    /// to it.
+    fn empty(&self, dict: u32) {
+        for (key, value) in self.pairs(dict) {
+            self.release(value);
+            self.remove(dict, &key);
+        }
+    }
+
+    /// Empties the annotation or field `object`, its pop-up, and every field
+    /// above and below it that no unmarked page shows.
+    fn take(&self, object: u32, gone: &mut Gone) -> Result<(), MemoryError> {
+        let mut stack = self.empty_field(object, gone);
+        while let Some(oh) = stack.pop() {
+            gone.visits += 1;
+            if gone.visits > MAX_CLEAN_VISITS {
+                return Err(MemoryError::Failed);
+            }
+            stack.extend(self.empty_field(oh, gone));
+            self.release(oh);
+        }
+        Ok(())
+    }
+
+    /// Empties the annotation or field `oh`, unless it is kept, shown or
+    /// already empty, and returns its pop-up and the fields next to it.
+    fn empty_field(&self, oh: u32, gone: &mut Gone) -> Vec<u32> {
+        let id = self.object_id(oh);
+        if !self.is_container(oh).1
+            || gone.kept.contains(&id)
+            || gone.shown.contains(&id)
+            || (id != 0 && !gone.emptied.insert(id))
+        {
+            return Vec::new();
+        }
+        let kids = self.key(oh, c"/Kids");
+        let mut next = self.items(kids);
+        self.release(kids);
+        next.push(self.key(oh, c"/Popup"));
+        next.extend(self.field_above(oh));
+        self.empty(oh);
+        next
+    }
+
+    /// Empties every element of the structure tree `tree`: any of them can
+    /// hold a page's text, and refers to all the others through its parent.
+    fn empty_structure(&self, tree: u32, gone: &mut Gone) -> Result<(), MemoryError> {
+        if !self.is_container(tree).1 {
+            return Ok(());
+        }
+        let mut stack = vec![self.key(tree, c"/K")];
+        while let Some(oh) = stack.pop() {
+            gone.visits += 1;
+            if gone.visits > MAX_CLEAN_VISITS {
+                return Err(MemoryError::Failed);
+            }
+            let (_, dictionary, array) = self.is_container(oh);
+            if array {
+                stack.extend(self.items(oh));
+            } else if dictionary && !gone.kept.contains(&self.object_id(oh)) {
+                // Emptied before its kids are looked at, so a loop ends.
+                let kids = self.key(oh, c"/K");
+                self.empty(oh);
+                stack.push(kids);
+            }
+            self.release(oh);
+        }
+        self.empty(tree);
+        Ok(())
+    }
+
+    /// Removes from `dict` what can lead to a structure element the tree did
+    /// not list: a bookmark's `/SE`, and the structure destination `/SD` of
+    /// an action or a named destination. Empties `dict` if it is one itself.
+    fn clean_structure(&self, dict: u32) {
+        if self.name_in(dict, c"/Type", &[c"/StructElem", c"/StructTreeRoot"]) {
+            self.empty(dict);
+            return;
+        }
+        // Both keys could also be the name of a font or a picture in a
+        // page's resources, which looks like neither of these.
+        if self.has_key(dict, c"/Title") {
+            self.remove(dict, c"/SE");
+        }
+        let destination = self.key(dict, c"/SD");
+        let items = self.items(destination);
+        if items.first().is_some_and(|&to| self.is_container(to).1) {
+            self.remove(dict, c"/SD");
+        }
+        for item in items {
+            self.release(item);
+        }
+        self.release(destination);
+    }
+
+    /// A name object.
+    fn name(&self, name: &CStr) -> u32 {
+        // SAFETY: the handle is live; `name` is NUL-terminated, with its
+        // slash.
+        unsafe { qpdf_oh_new_name(self.0, name.as_ptr()) }
+    }
+
+    /// Sets `dict`'s `key` to `value` and releases `value`'s handle.
+    fn set(&self, dict: u32, key: &CStr, value: u32) {
+        // SAFETY: the handle is live, `key` NUL-terminated and `value` one
+        // of this document's handles; qpdf keeps its own reference.
+        unsafe { qpdf_oh_replace_key(self.0, dict, key.as_ptr(), value) };
+        self.release(value);
+    }
+
+    fn object_id(&self, oh: u32) -> c_int {
+        // SAFETY: the handle is live; a direct object has the ID 0.
+        unsafe { qpdf_oh_get_object_id(self.0, oh) }
+    }
+
+    fn length(&self, array: u32) -> c_int {
+        // SAFETY: the handle is live; read only if it is an array.
+        unsafe {
+            if qpdf_oh_is_array(self.0, array) == 0 {
+                return 0;
+            }
+            qpdf_oh_get_array_n_items(self.0, array)
+        }
+    }
+
+    /// Replaces everything `page` shows with `burned`'s picture, filling the
+    /// page as shown. The page object stays (links and outlines may point at
+    /// it), but of its dictionary only `/Type` and `/Parent` are kept: its
+    /// content, resources, annotations, thumbnail, metadata, actions and
+    /// structure entries all go, and with them anything only they reached.
+    /// Its annotations and their fields are emptied ([`Self::take`]).
+    fn picture_page(&self, page: u32, burned: &Burned, gone: &mut Gone) -> Result<(), MemoryError> {
+        let annotations = self.key(page, c"/Annots");
+        for annotation in self.items(annotations) {
+            // It is on this page, so it goes even if one of its own is shown.
+            gone.shown.remove(&self.object_id(annotation));
+            self.take(annotation, gone)?;
+            self.release(annotation);
+        }
+        self.release(annotations);
+        for (key, value) in self.pairs(page) {
+            self.release(value);
+            if key.as_c_str() != c"/Type" && key.as_c_str() != c"/Parent" {
+                self.remove(page, &key);
+            }
+        }
+        // SAFETY: the handle is live; qpdf copies the JPEG, and the filter
+        // name and null parameters belong to this document.
+        let image = unsafe {
+            let image = qpdf_oh_new_stream(self.0);
+            let dct = self.name(c"/DCTDecode");
+            let null = qpdf_oh_new_null(self.0);
+            qpdf_oh_replace_stream_data(
+                self.0,
+                image,
+                burned.jpeg.as_ptr(),
+                burned.jpeg.len(),
+                dct,
+                null,
+            );
+            self.release(dct);
+            self.release(null);
+            image
+        };
+        // SAFETY: the handle is live and `image` a stream.
+        let dict = unsafe { qpdf_oh_get_dict(self.0, image) };
+        self.set(dict, c"/Type", self.name(c"/XObject"));
+        self.set(dict, c"/Subtype", self.name(c"/Image"));
+        self.set(dict, c"/ColorSpace", self.name(c"/DeviceRGB"));
+        for (key, value) in [
+            (c"/Width", i64::from(burned.width)),
+            (c"/Height", i64::from(burned.height)),
+            (c"/BitsPerComponent", 8),
+        ] {
+            // SAFETY: the handle is live.
+            self.set(dict, key, unsafe { qpdf_oh_new_integer(self.0, value) });
+        }
+        self.release(dict);
+        let (width, height) = (burned.width_pt, burned.height_pt);
+        // SAFETY: the handle is live; every handle set belongs to this
+        // document.
+        unsafe {
+            let xobjects = qpdf_oh_new_dictionary(self.0);
+            self.set(xobjects, c"/R0", image);
+            let resources = qpdf_oh_new_dictionary(self.0);
+            self.set(resources, c"/XObject", xobjects);
+            self.set(page, c"/Resources", resources);
+            let media = qpdf_oh_new_array(self.0);
+            for value in [0.0, 0.0, width, height] {
+                let number = qpdf_oh_new_real_from_double(self.0, value, 4);
+                qpdf_oh_append_item(self.0, media, number);
+                self.release(number);
+            }
+            self.set(page, c"/MediaBox", media);
+        }
+        let content = format!("q\n{width:.4} 0 0 {height:.4} 0 0 cm\n/R0 Do\nQ\n");
+        self.set(page, c"/Contents", self.new_stream(content.as_bytes()));
+        self.set(page, c"/Type", self.name(c"/Page"));
+        Ok(())
+    }
+
+    /// Removes what the document itself keeps of redacted pages' content:
+    /// the form fields emptied with them (`gone`); any XFA form, which holds
+    /// every field's value again; and the structure tree, which can hold a
+    /// page's text as alternate text. If the form cannot be pruned within
+    /// bounds, it goes whole.
+    fn forget(&self, mut gone: Gone) -> Result<(), MemoryError> {
+        // SAFETY: the handle is live and holds a document.
+        let trailer = unsafe { qpdf_get_trailer(self.0) };
+        let root = self.key(trailer, c"/Root");
+        self.release(trailer);
+        let tree = self.key(root, c"/StructTreeRoot");
+        self.empty_structure(tree, &mut gone)?;
+        self.release(tree);
+        for key in [c"/StructTreeRoot", c"/MarkInfo"] {
+            self.remove(root, key);
+        }
+        let form = self.key(root, c"/AcroForm");
+        if self.is_container(form).1 {
+            self.remove(form, c"/XFA");
+            let gone = RefCell::new(gone);
+            let visits = Cell::new(0_u32);
+            let fields = self.key(form, c"/Fields");
+            let pruned = self.prune_fields(fields, 0, &visits, &gone);
+            self.release(fields);
+            if pruned {
+                let order = self.key(form, c"/CO");
+                self.erase_where(order, |field| {
+                    let id = self.object_id(field);
+                    id != 0 && gone.borrow().emptied.contains(&id)
+                });
+                self.release(order);
+            } else {
+                self.remove(root, c"/AcroForm");
+            }
+        }
+        self.release(form);
+        self.release(root);
+        Ok(())
+    }
+
+    /// Erases from the field list `fields` every field emptied, and every
+    /// field all of whose kids were erased, which is emptied too. `false` if
+    /// the fields nest too deep or are too many to finish.
+    fn prune_fields(
+        &self,
+        fields: u32,
+        depth: u32,
+        visits: &Cell<u32>,
+        gone: &RefCell<Gone>,
+    ) -> bool {
+        if depth > MAX_FIELD_DEPTH {
+            return false;
+        }
+        let finished = Cell::new(true);
+        self.erase_where(fields, |field| {
+            visits.set(visits.get() + 1);
+            if visits.get() > MAX_FIELD_VISITS || !finished.get() {
+                finished.set(false);
+                return false;
+            }
+            let id = self.object_id(field);
+            if id != 0 && gone.borrow().emptied.contains(&id) {
+                return true;
+            }
+            let kids = self.key(field, c"/Kids");
+            let mut erase = false;
+            if self.length(kids) > 0 {
+                if !self.prune_fields(kids, depth + 1, visits, gone) {
+                    finished.set(false);
+                }
+                erase = self.length(kids) == 0;
+            }
+            self.release(kids);
+            if erase && self.take(field, &mut gone.borrow_mut()).is_err() {
+                finished.set(false);
+            }
+            erase
+        });
+        finished.get()
+    }
 }

@@ -12,6 +12,63 @@ All notable changes will be documented here after the first release baseline.
     builds, and the bridge's podspec embeds and signs them in the app.
   - iOS CI builds the app with PDFium, records the release app's size, and
     runs the viewer's corpus test on a simulator.
+- Added Redact (Tools, #125, phase 9): drag boxes over what others must not
+  see, on any pages, and save a redacted copy as a new PDF.
+  - Nothing is just covered. In the isolated service, PDFium draws each
+    marked page at 200 dpi, the boxes are blacked out in the pixels, and a
+    new qpdf transform (`Redact`) puts that picture in place of everything
+    the page had: its text, fonts, images, comments, links, form fields,
+    thumbnail and private data. The document's properties and XMP, the
+    structure tree (which can repeat a page's words) and XFA forms are
+    removed too, and older versions are not kept.
+  - The page's comments and fields and the structure tree are emptied, not
+    only taken off the page, so a bookmark, button or reply elsewhere in the
+    PDF cannot keep them in the copy.
+  - The copy is written only if PDFium, opening it again, finds no text on
+    the redacted pages. Tests try extraction and search after redacting
+    (invariant 13), in Rust with a fixture hiding the same word eight ways
+    and on the device with the real PDFium.
+  - Marked pages can no longer be selected or searched, and the screen
+    says so. Pages without boxes are kept as they were.
+- Added Sign (Tools, #124): draw your signature with a finger, drag it
+  where it goes on any page, and save a signed copy as a new PDF.
+  - The signature is sent to the isolated service as strokes, and a new
+    qpdf transform (`Sign`) adds them to the page's content as blue or black
+    lines. No image is made or decoded, and the lines stay sharp at any
+    zoom. The page's own content is kept as it was, wrapped so nothing in
+    it changes how the signature is drawn, and rotated or cropped pages
+    are handled.
+  - It is a picture of a signature, not a digital signature, and the screen
+    says so. A PDF that is already digitally signed says its signed copy
+    will not be.
+  - The drawing is not kept once the screen closes.
+- Added Organize pages (Tools, #123): choose a PDF, drag its pages into a
+  new order, repeat a page or remove pages, and save the result as a new
+  PDF (up to 1000 pages).
+  - Each row shows a thumbnail, drawn one at a time as it scrolls into view.
+  - A new qpdf transform (`Arrange`) runs in the isolated service. Like
+    Extract it copies only the listed pages into a new document, so nothing
+    of a page that was left out reaches the result. A repeated page is a
+    page of its own that shares the first one's content.
+- Added Privacy (Tools, #122): see what a PDF carries besides its pages,
+  then make a clean copy without what you choose.
+  - The check is the app's safe-Rust pre-check, which now also reports
+    hidden data: document properties (shown with their values, decoded and
+    cleaned of control and bidi characters, at most 32 of 200 characters;
+    not shown for encrypted files), XMP metadata, comments and markups,
+    page thumbnails, application data, earlier versions saved by
+    incremental updates (a linearized file's first section is not counted)
+    and digital signatures.
+  - The clean copy is a new qpdf transform (`Sanitize`) in the isolated
+    service. It removes, as chosen: properties and metadata, comments and
+    markups, attached files, scripts and actions (JavaScript, launch, form
+    submission, data import, other documents, media, XFA), and links. It
+    always keeps only the newest version, and gets a new ID derived from
+    its content. The copy is checked again, and the screen lists what was
+    removed, what was kept and anything chosen that is still there.
+  - Comments and links are kept unless the user turns them off; a signed
+    PDF warns that the copy is no longer signed. True redaction is
+    Redact (#125).
 - Added Images to PDF (Tools, #121): choose PNG or JPEG images, one page
   each, reorder or remove them, and make one PDF.
   - Pictures are kept as they are, in colour; PNGs stay lossless. Pages can

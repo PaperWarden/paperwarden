@@ -6,6 +6,8 @@
 // The screen talks to [PdfToolsBackend] only, so widget tests can drive
 // every state without the Rust library or a device.
 
+import 'dart:typed_data';
+
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import 'render_service.dart';
@@ -13,6 +15,18 @@ import 'result_files.dart';
 import 'viewer_backend.dart';
 
 export 'result_files.dart' show ResultPdf;
+
+/// No page order: every transform but Arrange.
+final noOrder = Uint32List(0);
+
+/// A transform that cleans nothing: every kind but Sanitize.
+const noClean = PdfClean(
+  metadata: false,
+  active: false,
+  attachments: false,
+  links: false,
+  comments: false,
+);
 
 /// Transforms and saves PDFs. [transform] throws [BridgeError] on failure.
 abstract interface class PdfToolsBackend {

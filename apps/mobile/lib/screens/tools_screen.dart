@@ -3,8 +3,12 @@ import 'package:flutter/material.dart';
 import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
+import 'organize_screen.dart';
 import 'pdf_tool_screen.dart';
+import 'privacy_screen.dart';
+import 'redact_screen.dart';
 import 'scan_screen.dart';
+import 'sign_screen.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -42,10 +46,34 @@ class ToolsScreen extends StatelessWidget {
       (BuildContext context) => const ImagesToPdfScreen(),
     ),
     (
+      Icons.reorder,
+      'Organize pages',
+      'Reorder, repeat or remove pages',
+      (BuildContext context) => const OrganizeScreen(),
+    ),
+    (
       Icons.document_scanner_outlined,
       'Recognize text',
       'Copy the text from a photo or scan',
       (BuildContext context) => const OcrScreen(),
+    ),
+    (
+      Icons.format_strikethrough,
+      'Redact',
+      'Black out text and pictures for good',
+      (BuildContext context) => const RedactScreen(),
+    ),
+    (
+      Icons.draw_outlined,
+      'Sign',
+      'Draw your signature on a PDF',
+      (BuildContext context) => const SignScreen(),
+    ),
+    (
+      Icons.privacy_tip_outlined,
+      'Privacy',
+      'See and remove hidden data',
+      (BuildContext context) => const PrivacyScreen(),
     ),
     for (final tool in PdfTool.values)
       (
@@ -58,8 +86,6 @@ class ToolsScreen extends StatelessWidget {
 
   static const _tools = [
     (Icons.sync, 'Convert', 'Export between formats'),
-    (Icons.privacy_tip_outlined, 'Privacy', 'Sanitize, redact, inspect'),
-    (Icons.draw_outlined, 'Sign', 'Add and place signatures'),
   ];
 
   @override

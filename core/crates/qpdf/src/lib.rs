@@ -27,7 +27,20 @@ mod ffi;
     allow(dead_code, reason = "used only when qpdf is built in")
 )]
 mod images;
+#[cfg_attr(
+    not(paperwarden_qpdf),
+    allow(dead_code, reason = "burning is used only when qpdf is built in")
+)]
+pub mod redact;
 pub mod service;
+#[cfg_attr(
+    not(paperwarden_qpdf),
+    allow(dead_code, reason = "the drawing is used only when qpdf is built in")
+)]
+mod sign;
+
+pub use redact::{Burned, Drawing, Redaction, MAX_REDACTED_PAGES, MAX_REDACTIONS};
+pub use sign::{Ink, Placement, Signature, MAX_SIGNATURE_POINTS, MAX_SIGNATURE_STROKES};
 
 use paperwarden_core::engine::{
     EngineError, Interruption, OutputVerifier, ProcessContext, Processor,
@@ -183,6 +196,55 @@ impl CompressLevel {
     }
 }
 
+/// What [`Transform::Sanitize`] removes (roadmap phase 7). Whatever is
+/// chosen, the result keeps no earlier saved versions and nothing the
+/// document no longer uses: qpdf writes only what the newest version reaches.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Clean {
+    /// Document properties, XMP metadata, page thumbnails and application
+    /// data.
+    pub metadata: bool,
+    /// JavaScript; actions that run on their own, launch applications,
+    /// submit or import form data, or open other documents; movies, sounds,
+    /// rich media and 3D; XFA forms.
+    pub active: bool,
+    /// Embedded files and file attachments.
+    pub attachments: bool,
+    /// Links to web addresses.
+    pub links: bool,
+    /// Comments, highlights and other markups, with their authors' names.
+    pub comments: bool,
+}
+
+impl Clean {
+    /// Everything.
+    pub const ALL: Self = Self {
+        metadata: true,
+        active: true,
+        attachments: true,
+        links: true,
+        comments: true,
+    };
+
+    fn bits(self) -> u8 {
+        u8::from(self.metadata)
+            | u8::from(self.active) << 1
+            | u8::from(self.attachments) << 2
+            | u8::from(self.links) << 3
+            | u8::from(self.comments) << 4
+    }
+
+    fn from_bits(bits: u8) -> Option<Self> {
+        (bits < 1 << 5).then_some(Self {
+            metadata: bits & 1 != 0,
+            active: bits & 1 << 1 != 0,
+            attachments: bits & 1 << 2 != 0,
+            links: bits & 1 << 3 != 0,
+            comments: bits & 1 << 4 != 0,
+        })
+    }
+}
+
 /// Pages `first` to `last` (1-based, inclusive); `last: None` is the last
 /// page.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -262,6 +324,43 @@ pub enum Transform {
     Compress {
         /// How hard.
         level: CompressLevel,
+    },
+    /// Remove what `clean` chooses: hidden data and active content (roadmap
+    /// phase 7). The pages look as they did; earlier saved versions are
+    /// always dropped, and an unencrypted result gets an ID made from its
+    /// content, not the original's. Runs in memory only
+    /// ([`transform_bytes`]).
+    Sanitize {
+        /// What to remove.
+        clean: Clean,
+    },
+    /// Build a new document from the pages in `order` (1-based, in the order
+    /// they are to appear): pages can be reordered, left out or repeated.
+    /// Like [`Transform::Extract`], only the listed pages are copied, so
+    /// nothing of the others can reach the result. Runs in memory only
+    /// ([`transform_bytes`]); at most [`MAX_ARRANGE_PAGES`] pages.
+    Arrange {
+        /// The source page for each page of the result.
+        order: Vec<u32>,
+    },
+    /// Draw a signature on a page, as vector strokes in the page's content
+    /// (roadmap phase 10). The page's own content is kept as it was, in its
+    /// own graphics state. A visible signature only, not a digital one.
+    /// Runs in memory only ([`transform_bytes`]).
+    Sign {
+        /// What to draw, and where.
+        signature: Signature,
+    },
+    /// Redact the boxes of `marks` for good (roadmap phase 9;
+    /// `PRODUCT_INVARIANTS.md` 13): each page with a box is replaced by a
+    /// picture of itself with the boxes burnt in, so nothing of what was
+    /// under them, or of the page's text, is left. Form fields on those
+    /// pages, the document's structure tree, properties and metadata go
+    /// too. Its pages must be drawn first, by PDFium in the isolated service
+    /// ([`service::serve_drawing`], [`redact_bytes`]).
+    Redact {
+        /// The boxes, at most [`MAX_REDACTIONS`].
+        marks: Vec<Redaction>,
     },
 }
 
@@ -362,6 +461,24 @@ fn job_json(input: &Path, output: &Path, transform: &Transform) -> Result<String
         Transform::Compress { .. } => {
             return Err(QpdfError::InvalidArgument(
                 "compressing runs in memory only",
+            ))
+        }
+        // Like images for Compress, what is removed is chosen by
+        // PaperWarden's own walk over the document.
+        Transform::Sanitize { .. } => {
+            return Err(QpdfError::InvalidArgument("cleaning runs in memory only"))
+        }
+        Transform::Arrange { .. } => {
+            return Err(QpdfError::InvalidArgument(
+                "arranging pages runs in memory only",
+            ))
+        }
+        Transform::Sign { .. } => {
+            return Err(QpdfError::InvalidArgument("signing runs in memory only"))
+        }
+        Transform::Redact { .. } => {
+            return Err(QpdfError::InvalidArgument(
+                "redacting runs in the isolated service only",
             ))
         }
     }
@@ -519,12 +636,74 @@ pub fn transform_bytes(
         }
         Transform::Decrypt { .. } => MemoryOp::Decrypt,
         Transform::Compress { level } => MemoryOp::Compress(level.settings()),
+        Transform::Sanitize { clean } => MemoryOp::Sanitize(*clean),
+        Transform::Arrange { order } => {
+            if order.is_empty() || order.len() > MAX_ARRANGE_PAGES {
+                return Err(QpdfError::InvalidArgument("the page list is empty or long"));
+            }
+            MemoryOp::Arrange(
+                order
+                    .iter()
+                    .map(|&page| {
+                        page.checked_sub(1)
+                            .ok_or(QpdfError::InvalidArgument("pages count from 1"))
+                    })
+                    .collect::<Result<_, _>>()?,
+            )
+        }
+        Transform::Sign { signature } => {
+            signature.check()?;
+            MemoryOp::Sign(signature.clone())
+        }
+        // PDFium must draw the pages first: see redact_bytes.
+        Transform::Redact { marks } => {
+            redact::check(marks)?;
+            return Err(QpdfError::InvalidArgument(
+                "redacting needs its pages drawn first",
+            ));
+        }
     };
     memory(
         input,
         password.as_ref(),
         passwords.as_ref(),
         &op,
+        max_output_bytes,
+    )
+}
+
+/// Redacts the PDF in `input` (see [`Transform::Redact`]) without touching
+/// the file system: each page of `burned`, drawn and burnt in from `marks`
+/// ([`redact::burn`]), replaces its page. `burned` must hold exactly the
+/// pages `marks` fall on. The result is opened again by qpdf before it is
+/// returned and must have as many pages as `input`.
+///
+/// # Errors
+///
+/// - [`QpdfError::InvalidArgument`] for marks [`redact::check`] refuses, or
+///   `burned` that does not match them;
+/// - [`QpdfError::OutsideDocument`] for a mark past the last page;
+/// - [`QpdfError::OutputTooLarge`], [`QpdfError::NotVerified`],
+///   [`QpdfError::Failed`] and [`QpdfError::Unavailable`] as for
+///   [`transform_bytes`].
+pub fn redact_bytes(
+    input: &[u8],
+    marks: &[Redaction],
+    burned: &[Burned],
+    max_output_bytes: u64,
+) -> Result<Transformed, QpdfError> {
+    redact::check(marks)?;
+    let drawn: Vec<u32> = burned.iter().map(|page| page.index).collect();
+    if drawn != redact::pages(marks) {
+        return Err(QpdfError::InvalidArgument(
+            "the drawn pages don't match the redactions",
+        ));
+    }
+    memory(
+        input,
+        None,
+        None,
+        &MemoryOp::Redact(burned.to_vec()),
         max_output_bytes,
     )
 }
@@ -610,6 +789,13 @@ enum MemoryOp {
     Encrypt,
     Decrypt,
     Compress(images::Settings),
+    Sanitize(Clean),
+    /// Zero-based source pages, in result order.
+    Arrange(Vec<u32>),
+    /// A checked signature.
+    Sign(Signature),
+    /// Checked, burnt-in pages, in order.
+    Redact(Vec<Burned>),
 }
 
 #[cfg(paperwarden_qpdf)]
@@ -648,6 +834,10 @@ fn memory(
         }
         (MemoryOp::Decrypt, _) => Op::Decrypt,
         (&MemoryOp::Compress(settings), _) => Op::Compress(settings),
+        (&MemoryOp::Sanitize(clean), _) => Op::Sanitize(clean),
+        (MemoryOp::Arrange(order), _) => Op::Arrange(order),
+        (MemoryOp::Sign(signature), _) => Op::Sign(signature),
+        (MemoryOp::Redact(burned), _) => Op::Redact(burned),
     };
     ffi::transform_memory(input, password.map(Secret::get), &op, limit)
         .map(transformed)
@@ -670,6 +860,9 @@ const SPEC_MAGIC: &[u8; 4] = b"PWT1";
 /// The longest encoded transform [`Transform::decode`] accepts.
 pub const MAX_SPEC_BYTES: usize = 4096;
 
+/// The most pages a [`Transform::Arrange`] can list: what fits in a spec.
+pub const MAX_ARRANGE_PAGES: usize = 1000;
+
 /// Reads an encoded transform front to back.
 struct SpecReader<'a>(&'a [u8]);
 
@@ -682,6 +875,10 @@ impl<'a> SpecReader<'a> {
 
     fn byte(&mut self) -> Option<u8> {
         self.take(1)?.first().copied()
+    }
+
+    fn u16(&mut self) -> Option<u16> {
+        Some(u16::from_le_bytes(self.take(2)?.try_into().ok()?))
     }
 
     fn u32(&mut self) -> Option<u32> {
@@ -709,7 +906,8 @@ impl Transform {
     ///
     /// [`QpdfError::InvalidArgument`] for a [`Transform::Merge`] of paths
     /// (only a merge of the job's staged inputs, with `others` empty, crosses
-    /// to the service), or a password too long to encode.
+    /// to the service), redactions [`redact::check`] refuses, or a password
+    /// too long to encode.
     pub fn encode(&self) -> Result<Vec<u8>, QpdfError> {
         let mut out = SPEC_MAGIC.to_vec();
         let range = |out: &mut Vec<u8>, pages: &PageRange| {
@@ -760,6 +958,53 @@ impl Transform {
                     CompressLevel::Smallest => 2,
                 });
             }
+            Self::Sanitize { clean } => {
+                out.push(8);
+                out.push(clean.bits());
+            }
+            Self::Sign { signature } => {
+                out.push(10);
+                out.extend_from_slice(&signature.page.to_le_bytes());
+                let place = signature.place;
+                for value in [place.x, place.y, place.width, place.height] {
+                    out.extend_from_slice(&value.to_le_bytes());
+                }
+                out.push(match signature.ink {
+                    Ink::Black => 1,
+                    Ink::Blue => 2,
+                });
+                let count = |len: usize| u16::try_from(len).unwrap_or(u16::MAX).to_le_bytes();
+                out.extend_from_slice(&count(signature.strokes.len()));
+                for stroke in &signature.strokes {
+                    out.extend_from_slice(&count(stroke.len()));
+                    for (x, y) in stroke {
+                        out.extend_from_slice(&x.to_le_bytes());
+                        out.extend_from_slice(&y.to_le_bytes());
+                    }
+                }
+            }
+            Self::Redact { marks } => {
+                // What the service would refuse is refused here.
+                redact::check(marks)?;
+                out.push(11);
+                let count = u16::try_from(marks.len()).unwrap_or(u16::MAX);
+                out.extend_from_slice(&count.to_le_bytes());
+                for mark in marks {
+                    out.extend_from_slice(&mark.page.to_le_bytes());
+                    let area = mark.area;
+                    for value in [area.x, area.y, area.width, area.height] {
+                        out.extend_from_slice(&value.to_le_bytes());
+                    }
+                }
+            }
+            Self::Arrange { order } => {
+                out.push(9);
+                let count = u32::try_from(order.len()).unwrap_or(u32::MAX);
+                out.extend_from_slice(&count.to_le_bytes());
+                for page in order {
+                    out.extend_from_slice(&page.to_le_bytes());
+                }
+            }
         }
         if out.len() > MAX_SPEC_BYTES {
             out.fill(0);
@@ -807,6 +1052,71 @@ impl Transform {
                     _ => return None,
                 },
             },
+            8 => Self::Sanitize {
+                clean: Clean::from_bits(reader.byte()?)?,
+            },
+            9 => {
+                let count = usize::try_from(reader.u32()?).ok()?;
+                if count == 0 || count > MAX_ARRANGE_PAGES {
+                    return None;
+                }
+                let order = (0..count)
+                    .map(|_| reader.u32())
+                    .collect::<Option<Vec<_>>>()?;
+                Self::Arrange { order }
+            }
+            10 => {
+                let page = reader.u32()?;
+                let place = Placement {
+                    x: reader.u16()?,
+                    y: reader.u16()?,
+                    width: reader.u16()?,
+                    height: reader.u16()?,
+                };
+                let ink = match reader.byte()? {
+                    1 => Ink::Black,
+                    2 => Ink::Blue,
+                    _ => return None,
+                };
+                let strokes = (0..reader.u16()?)
+                    .map(|_| {
+                        (0..reader.u16()?)
+                            .map(|_| Some((reader.u16()?, reader.u16()?)))
+                            .collect::<Option<Vec<_>>>()
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                let signature = Signature {
+                    page,
+                    place,
+                    ink,
+                    strokes,
+                };
+                // Only what could be signed is read back.
+                signature.check().ok()?;
+                Self::Sign { signature }
+            }
+            11 => {
+                let count = reader.u16()?;
+                if usize::from(count) > MAX_REDACTIONS {
+                    return None;
+                }
+                let marks = (0..count)
+                    .map(|_| {
+                        Some(Redaction {
+                            page: reader.u32()?,
+                            area: Placement {
+                                x: reader.u16()?,
+                                y: reader.u16()?,
+                                width: reader.u16()?,
+                                height: reader.u16()?,
+                            },
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                // Only what could be redacted is read back.
+                redact::check(&marks).ok()?;
+                Self::Redact { marks }
+            }
             _ => return None,
         };
         reader.0.is_empty().then_some(transform)
@@ -1194,6 +1504,90 @@ mod tests {
             Transform::Compress {
                 level: CompressLevel::Smallest,
             },
+            Transform::Sanitize {
+                clean: Clean::default(),
+            },
+            Transform::Sanitize { clean: Clean::ALL },
+            Transform::Sanitize {
+                clean: Clean {
+                    metadata: true,
+                    links: true,
+                    ..Clean::default()
+                },
+            },
+            Transform::Arrange { order: vec![1] },
+            Transform::Arrange {
+                order: vec![3, 1, 1, 2],
+            },
+            Transform::Arrange {
+                order: (1..=1000).collect(),
+            },
+            Transform::Sign {
+                signature: Signature {
+                    page: 3,
+                    place: Placement {
+                        x: 100,
+                        y: 200,
+                        width: 3000,
+                        height: 1000,
+                    },
+                    ink: Ink::Blue,
+                    strokes: vec![vec![(1, 2), (3, 4)], vec![(65_535, 0)]],
+                },
+            },
+            // The largest signature fits in a spec.
+            Transform::Sign {
+                signature: Signature {
+                    page: u32::MAX,
+                    place: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 65_535,
+                        height: 65_535,
+                    },
+                    ink: Ink::Black,
+                    strokes: vec![
+                        vec![(7, 7); MAX_SIGNATURE_POINTS / MAX_SIGNATURE_STROKES];
+                        MAX_SIGNATURE_STROKES
+                    ],
+                },
+            },
+            Transform::Redact {
+                marks: vec![
+                    Redaction {
+                        page: 2,
+                        area: Placement {
+                            x: 10,
+                            y: 20,
+                            width: 3000,
+                            height: 1000,
+                        },
+                    },
+                    Redaction {
+                        page: 1,
+                        area: Placement {
+                            x: 0,
+                            y: 0,
+                            width: 65535,
+                            height: 65535,
+                        },
+                    },
+                ],
+            },
+            // The most redactions fit in a spec.
+            Transform::Redact {
+                marks: (0..MAX_REDACTIONS)
+                    .map(|n| Redaction {
+                        page: u32::try_from(n % MAX_REDACTED_PAGES).unwrap() + 1,
+                        area: Placement {
+                            x: 1,
+                            y: 2,
+                            width: 3,
+                            height: 4,
+                        },
+                    })
+                    .collect(),
+            },
         ];
         for transform in transforms {
             let bytes = transform.encode().unwrap();
@@ -1209,14 +1603,52 @@ mod tests {
     }
 
     #[test]
-    fn compressing_runs_in_memory_only() {
-        let compress = Transform::Compress {
-            level: CompressLevel::Balanced,
-        };
-        assert!(matches!(
-            job_json(Path::new("a"), Path::new("b"), &compress),
-            Err(QpdfError::InvalidArgument(_))
-        ));
+    fn compressing_and_cleaning_run_in_memory_only() {
+        for transform in [
+            Transform::Compress {
+                level: CompressLevel::Balanced,
+            },
+            Transform::Sanitize { clean: Clean::ALL },
+            Transform::Arrange { order: vec![1] },
+            Transform::Sign {
+                signature: Signature {
+                    page: 1,
+                    place: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    },
+                    ink: Ink::Black,
+                    strokes: vec![vec![(0, 0)]],
+                },
+            },
+            Transform::Redact {
+                marks: vec![Redaction {
+                    page: 1,
+                    area: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    },
+                }],
+            },
+        ] {
+            assert!(matches!(
+                job_json(Path::new("a"), Path::new("b"), &transform),
+                Err(QpdfError::InvalidArgument(_))
+            ));
+        }
+    }
+
+    #[test]
+    fn each_part_of_a_clean_has_its_own_bit() {
+        for bits in 0..32u8 {
+            assert_eq!(Clean::from_bits(bits).map(Clean::bits), Some(bits));
+        }
+        assert_eq!(Clean::from_bits(32), None);
+        assert_eq!(Clean::ALL.bits(), 31);
     }
 
     #[test]
@@ -1230,6 +1662,25 @@ mod tests {
             password: "x".repeat(MAX_SPEC_BYTES),
         };
         assert!(matches!(long.encode(), Err(QpdfError::InvalidArgument(_))));
+        // Redactions the service would refuse are not encoded.
+        for marks in [
+            Vec::new(),
+            vec![Redaction {
+                page: 1,
+                area: Placement {
+                    x: 65_000,
+                    y: 0,
+                    width: 1000,
+                    height: 1,
+                },
+            }],
+        ] {
+            let redact = Transform::Redact { marks };
+            assert!(matches!(
+                redact.encode(),
+                Err(QpdfError::InvalidArgument(_))
+            ));
+        }
         for bad in [
             &b""[..],
             b"PWT0\x01",
@@ -1240,6 +1691,26 @@ mod tests {
             b"PWT1\x05\x01\x00\x00\x00\xff",
             b"PWT1\x07\x00",
             b"PWT1\x07\x03",
+            b"PWT1\x08",
+            b"PWT1\x08\x20",
+            b"PWT1\x08\xff",
+            b"PWT1\x0a",
+            // A signature in an ink that doesn't exist.
+            b"PWT1\x0a\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x00\x03\x01\x00\x01\x00\x00\x00\x00\x00",
+            // With no strokes.
+            b"PWT1\x0a\x01\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x00\x01\x00\x00",
+            // Reaching past the right edge.
+            b"PWT1\x0a\x01\x00\x00\x00\x01\x00\x00\x00\xff\xff\x01\x00\x01\x01\x00\x01\x00\x00\x00\x00\x00",
+            // On page 0.
+            b"PWT1\x0a\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x00\x01\x01\x00\x01\x00\x00\x00\x00\x00",
+            // No redactions.
+            b"PWT1\x0b\x00\x00",
+            // A redaction with no width.
+            b"PWT1\x0b\x01\x00\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00",
+            // On page 0.
+            b"PWT1\x0b\x01\x00\x00\x00\x00\x00\x00\x00\x00\x00\x01\x00\x01\x00",
+            // More redactions than allowed (the count alone is refused).
+            b"PWT1\x0b\x01\x01",
         ] {
             assert_eq!(Transform::decode(bad), None, "{bad:?}");
         }
@@ -1250,6 +1721,32 @@ mod tests {
         let one = b"%PDF-1.7\n";
         let invalid = [
             Transform::Merge { others: Vec::new() },
+            Transform::Redact { marks: Vec::new() },
+            // Valid, but it needs its pages drawn (redact_bytes).
+            Transform::Redact {
+                marks: vec![Redaction {
+                    page: 1,
+                    area: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    },
+                }],
+            },
+            Transform::Sign {
+                signature: Signature {
+                    page: 1,
+                    place: Placement {
+                        x: 0,
+                        y: 0,
+                        width: 1,
+                        height: 1,
+                    },
+                    ink: Ink::Black,
+                    strokes: Vec::new(),
+                },
+            },
             Transform::Encrypt {
                 user: "u".into(),
                 owner: String::new(),
