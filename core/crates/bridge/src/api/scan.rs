@@ -121,15 +121,38 @@ fn scan_with(
     limits: JobLimits,
     engine: impl Fn(ScanServiceRequest) -> EngineOutcome,
 ) -> Result<ScannedPage, BridgeError> {
+    image_job(
+        path,
+        destination,
+        (jobs_dir, limits),
+        mode.code(),
+        &PageVerifier,
+        cancel,
+        engine,
+    )
+}
+
+/// Runs the image service on the PNG or JPEG at `path` with `code` (a
+/// `paperwarden_scan::service::ScanMode` code) and exports what it wrote to
+/// `destination` once `verifier` accepts it.
+pub(crate) fn image_job(
+    path: &str,
+    destination: &str,
+    (jobs_dir, limits): (&str, JobLimits),
+    code: i32,
+    verifier: &dyn OutputVerifier,
+    cancel: &CancelHandle,
+    engine: impl Fn(ScanServiceRequest) -> EngineOutcome,
+) -> Result<ScannedPage, BridgeError> {
     let processor = ServiceScan {
         engine,
         limits,
-        mode,
+        code,
     };
     let operation = Operation {
         validator: &ImageType,
         processor: &processor,
-        verifier: &PageVerifier,
+        verifier,
     };
     let runner = JobRunner::new(jobs_dir, limits);
     let mut ready = runner
@@ -157,7 +180,7 @@ impl OutputVerifier for PageVerifier {
 struct ServiceScan<F> {
     engine: F,
     limits: JobLimits,
-    mode: ScanMode,
+    code: i32,
 }
 
 impl<F: Fn(ScanServiceRequest) -> EngineOutcome> Processor for ServiceScan<F> {
@@ -187,7 +210,7 @@ impl<F: Fn(ScanServiceRequest) -> EngineOutcome> Processor for ServiceScan<F> {
                 .unwrap_or(u64::MAX)
                 .max(1),
             memory_budget_bytes: DEFAULT_MEMORY_BUDGET,
-            mode: self.mode.code(),
+            mode: self.code,
         };
         outcome_result((self.engine)(request))?;
         context.checkpoint()?;

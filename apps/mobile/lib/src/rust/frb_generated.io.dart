@@ -3,6 +3,7 @@
 
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
+import 'api/convert.dart';
 import 'api/document.dart';
 import 'api/ocr.dart';
 import 'api/picked.dart';
@@ -265,6 +266,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PdfTransformKind dco_decode_pdf_transform_kind(dynamic raw);
 
   @protected
+  PictureFormat dco_decode_picture_format(dynamic raw);
+
+  @protected
   RecognizedText dco_decode_recognized_text(dynamic raw);
 
   @protected
@@ -521,6 +525,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PdfTransformKind sse_decode_pdf_transform_kind(SseDeserializer deserializer);
+
+  @protected
+  PictureFormat sse_decode_picture_format(SseDeserializer deserializer);
 
   @protected
   RecognizedText sse_decode_recognized_text(SseDeserializer deserializer);
@@ -820,6 +827,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_pdf_transform_kind(
       PdfTransformKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_picture_format(PictureFormat self, SseSerializer serializer);
 
   @protected
   void sse_encode_recognized_text(
