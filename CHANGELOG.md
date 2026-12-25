@@ -15,6 +15,9 @@ All notable changes will be documented here after the first release baseline.
   that every viewer shows them. qpdf does it in the isolated service. No
   script in the form runs, so totals a form works out are left as they are.
   Letters outside Windows-1252 cannot be written yet.
+- The viewer zooms, up to five times: pinch, tap twice, or use the buttons
+  beside the page arrows. Enlarged pages move sideways too, and those on the
+  screen are drawn again so that they stay sharp.
 - The viewer finds words in a PDF: every match is marked on the pages, and
   arrows step through them. The search runs in the isolated service.
 - Fixed the job history leaving out pictures Convert saved to a folder, and
