@@ -9,6 +9,7 @@ on:
       - "scripts/fetch_pdfium.py"
       - "scripts/fetch_qpdf.py"
       - "scripts/make_pdfium_xcframework.sh"
+      - "scripts/tar_files.py"
       - "tests/corpus/**"
   push:
     branches: [main]
@@ -19,6 +20,7 @@ on:
       - "scripts/fetch_pdfium.py"
       - "scripts/fetch_qpdf.py"
       - "scripts/make_pdfium_xcframework.sh"
+      - "scripts/tar_files.py"
       - "tests/corpus/**"
 
 permissions:

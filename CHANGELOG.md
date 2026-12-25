@@ -91,6 +91,8 @@ All notable changes will be documented here after the first release baseline.
 - Fixed pages being slow to draw on phones: the render service wrote each
   pixel to its output on its own, millions of writes a page. It now writes
   them in large pieces.
+- The scripts that fetch PDFium, qpdf and Tesseract work with the Python in
+  Apple's command-line tools (3.9.6), so an iOS build needs no other Python.
 - Added Redact (Tools, #125, phase 9): drag boxes over what others must not
   see, on any pages, and save a redacted copy as a new PDF.
   - Nothing is just covered. In the isolated service, PDFium draws each

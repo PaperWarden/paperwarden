@@ -36,7 +36,9 @@ jobs:
           components: clippy
           targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
       - name: The qpdf fetch speaks only HTTPS and checks every digest
-        run: python3 -m unittest discover -s ../tests/scripts -p test_fetch_qpdf.py -v
+        run: |
+          python3 -m unittest discover -s ../tests/scripts -p test_tar_files.py -v
+          python3 -m unittest discover -s ../tests/scripts -p test_fetch_qpdf.py -v
       - run: python3 ../scripts/fetch_qpdf.py
       - name: Clippy with qpdf built in
         run: cargo clippy -p paperwarden-qpdf --all-targets --locked -- -D warnings

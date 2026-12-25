@@ -44,6 +44,7 @@ import urllib.parse
 import urllib.request
 
 import fetch_qpdf
+from tar_files import extract_file
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
@@ -150,7 +151,7 @@ def fetch_source(source: fetch_qpdf.Source, dest: pathlib.Path, archives: pathli
         target.mkdir(parents=True, exist_ok=True)
         for member in members:
             relative = "/".join(pathlib.PurePosixPath(member.name).parts[1:])
-            archive.extract(member.replace(name=relative), target, filter="data")
+            extract_file(archive, member, target, relative)
     (target / "PAPERWARDEN_SOURCE").write_text(
         f"{source.name} {source.version}\n{source.url}\nsha256 {source.sha256}\n",
         encoding="utf-8",
