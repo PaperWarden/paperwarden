@@ -6,12 +6,24 @@ request, so there is one thing to build:
 - the feature stack: #126, #130 to #136, #138
 - #113, PDFium in the iOS app (work A of `MAC_HANDOFF.md`, so skip that part)
 - three fixes: #140, #141, #142
+- three more from the first Mac test: #144 (Apple's Python), #145 (App Lock
+  text) and #146 (zoom)
 
 It is for testing only. **Do not merge it.** The pull requests above are
 reviewed and merged on their own.
 
-It was put together on Windows. Nobody has built or run this combination on
-iOS yet.
+It was put together on Windows. The first round (2026-12-24) passed on an iOS
+27.1 simulator, except for zoom, which did not exist yet.
+
+**Second round, after the first test:** only these are new.
+
+1. Run `scripts/make_pdfium_xcframework.sh` with Apple's own Python, without
+   the workaround. Remove `third_party/pdfium` first, so that it downloads.
+2. Run the automatic test (section 2) again. It now also checks zoom.
+3. In `many-pages-200.pdf`: pinch, tap twice, use the two zoom buttons, and
+   drag sideways. The text gets sharp a moment after you stop.
+4. App Lock: Settings no longer mentions screenshots, and the lock screen says
+   to delete PaperWarden and install it again.
 
 ## 1. Set up
 
