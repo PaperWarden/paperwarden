@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -29,6 +30,17 @@ final documentPickerProvider = Provider<DocumentPicker>(
 
 /// The most pixels the core renders a page to (`MAX_RENDER_PIXELS`).
 const maxRenderPixels = 4096 * 4096;
+
+/// How far a page can be enlarged, and how far a double tap goes.
+const maxZoom = 5.0;
+const doubleTapZoom = 2.5;
+
+/// What one press of a zoom button changes.
+const zoomStep = 1.5;
+
+/// The most pixels in the sharper picture of an enlarged page: 32 MB each,
+/// and only pages on the screen have one.
+const maxSharpPixels = 8 * 1024 * 1024;
 
 /// Picks a PDF, shows it, and removes the private copy when the viewer
 /// closes.
@@ -70,6 +82,10 @@ Future<void> openPickedPdf(BuildContext context, WidgetRef ref) async {
 /// one behind. Pages near the reader keep their pixels; far ones release
 /// them, and a render that falls far behind the reader is stopped
 /// ([PageStore]).
+///
+/// Pinching, a double tap or the buttons enlarge the pages, which then move
+/// sideways too. The pages on screen are drawn again, sharper, once the
+/// enlarging stops.
 ///
 /// Find looks for words on every page, in the isolated service too, and marks
 /// them on the pages.
@@ -117,9 +133,13 @@ final class _Open extends _Phase {
   final PageStore store;
 }
 
-class _ViewerScreenState extends ConsumerState<ViewerScreen> {
+class _ViewerScreenState extends ConsumerState<ViewerScreen>
+    with SingleTickerProviderStateMixin {
   _Phase? _phase;
   final _scroll = ScrollController();
+
+  /// Sideways, when the pages are wider than the screen.
+  final _side = ScrollController();
   final _header = GlobalKey();
   var _current = 0;
 
@@ -133,8 +153,36 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   /// The match the reader is at.
   var _match = 0;
 
-  /// Each page's height in the list, with the gap below it.
-  double? _extent;
+  /// The area the pages show in, and page 1's width over its height, once
+  /// laid out.
+  Size? _view;
+  var _aspectRatio = 1.0;
+
+  /// How much the pages are enlarged: 1 fits their width to the screen.
+  var _zoom = 1.0;
+
+  /// The fingers on the pages, by pointer, where they are now.
+  final _fingers = <int, Offset>{};
+
+  /// The pinch in progress: how far apart the fingers were and the zoom when
+  /// it began, and the point between them now.
+  ({double span, double zoom, Offset at})? _pinch;
+
+  late final AnimationController _zooming = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 200),
+  );
+  VoidCallback? _zoomTick;
+  double? _zoomTarget;
+
+  /// A page's width at [zoom].
+  double _widthAt(double zoom) =>
+      math.max(1, _view!.width - 2 * Space.lg) * zoom;
+
+  /// A page's height in the list at [zoom], with the gap below it.
+  double _extentAt(double zoom) => _widthAt(zoom) / _aspectRatio + Space.md;
+
+  double? get _extent => _view == null ? null : _extentAt(_zoom);
 
   ViewerBackend get _backend => ref.read(viewerBackendProvider);
 
@@ -261,10 +309,161 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeOut,
     );
+    if (_zoom == 1 || !_side.hasClients) return;
+    final middle = boxesOf(find).firstOrNull?.center.dx ?? 0.5;
+    final side = _side.position;
+    _side.animateTo(
+      (Space.lg + middle * _widthAt(_zoom) - side.viewportDimension / 2)
+          .clamp(0, side.maxScrollExtent),
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
+  /// Enlarges the pages to [zoom], so that what was at [from] on the screen
+  /// comes to [to].
+  void _zoomTo(double zoom, {required Offset from, required Offset to}) {
+    final view = _view;
+    final phase = _phase;
+    if (view == null || phase is! _Open) return;
+    if (!_scroll.hasClients || !_side.hasClients) return;
+    final next = zoom.clamp(1.0, maxZoom);
+    final ratio = next / _zoom;
+    final header = _headerHeight;
+    final position = _scroll.position;
+    final side = _side.position;
+
+    // Pages grow, but the notices above them and the gaps between do not.
+    var y = position.pixels + from.dy - header;
+    if (y > 0) {
+      final extent = _extentAt(_zoom);
+      final page = (y / extent).floor();
+      final inPage = y - page * extent;
+      final height = extent - Space.md;
+      y = page * _extentAt(next) +
+          (inPage <= height
+              ? inPage * ratio
+              : height * ratio + inPage - height);
+    }
+    final x = Space.lg + (side.pixels + from.dx - Space.lg) * ratio;
+    final bottom = header + phase.store.pageCount * _extentAt(next);
+    final right = _widthAt(next) + 2 * Space.lg;
+
+    setState(() => _zoom = next);
+    for (final (scroll, offset, end) in [
+      (position, y + header - to.dy, bottom - view.height),
+      (side, x - to.dx, right - view.width),
+    ]) {
+      // A jump also ends the scroll the fingers started, which must not move
+      // the pages too. The new offset can be past the end until the new sizes
+      // are laid out, in this frame; going idle keeps it from springing back.
+      scroll.jumpTo(offset.clamp(0.0, math.max(0.0, end)));
+      if (scroll is ScrollPositionWithSingleContext) scroll.goIdle();
+    }
+  }
+
+  /// Draws what is on screen now that the pages are at rest: once laid out.
+  void _zoomSettled() {
+    final phase = _phase;
+    if (phase is! _Open) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _phase == phase) _onScroll(phase.store);
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _stopZooming() {
+    if (_zoomTick case final tick?) _zooming.removeListener(tick);
+    _zoomTick = null;
+    _zoomTarget = null;
+    _zooming.stop();
+  }
+
+  /// Moves smoothly to [zoom], keeping [at] in place.
+  Future<void> _animateZoom(double zoom, Offset at) async {
+    _stopZooming();
+    final begin = _zoom;
+    final target = zoom.clamp(1.0, maxZoom);
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _zoomTo(target, from: at, to: at);
+      _zoomSettled();
+      return;
+    }
+    void tick() {
+      final t = Curves.easeOut.transform(_zooming.value);
+      _zoomTo(ui.lerpDouble(begin, target, t)!, from: at, to: at);
+    }
+
+    _zoomTarget = target;
+    _zoomTick = tick;
+    _zooming.value = 0;
+    _zooming.addListener(tick);
+    await _zooming.forward().orCancel.catchError((_) {});
+    if (!mounted || _zoomTick != tick) return;
+    _stopZooming();
+    _zoomSettled();
+  }
+
+  /// A zoom button: about the middle of the screen. Pressed again while the
+  /// pages still move, it goes on from where they were going.
+  void _zoomBy(double factor) {
+    final view = _view;
+    if (view == null) return;
+    var target = (_zoomTarget ?? _zoom) * factor;
+    if (target < 1.05) target = 1;
+    _animateZoom(target, view.center(Offset.zero));
+  }
+
+  void _doubleTapped(Offset global) {
+    final box = _pagesArea.currentContext?.findRenderObject();
+    if (box is! RenderBox) return;
+    _animateZoom(_zoom > 1.05 ? 1 : doubleTapZoom, box.globalToLocal(global));
+  }
+
+  final _pagesArea = GlobalKey();
+
+  void _fingerDown(PointerDownEvent event) {
+    if (event.kind == PointerDeviceKind.mouse) return;
+    _fingers[event.pointer] = event.localPosition;
+    if (_pinch != null) {
+      // A third finger ends the pinch.
+      _pinch = null;
+      _zoomSettled();
+    }
+    if (_fingers.length != 2) return;
+    _stopZooming();
+    final (span, at) = _spread;
+    _pinch = (span: span, zoom: _zoom, at: at);
+  }
+
+  /// How far apart the two fingers are, and the point between them.
+  (double, Offset) get _spread {
+    final [a, b] = _fingers.values.toList();
+    return (math.max(1, (a - b).distance), (a + b) / 2);
+  }
+
+  void _fingerMoved(PointerMoveEvent event) {
+    if (!_fingers.containsKey(event.pointer)) return;
+    _fingers[event.pointer] = event.localPosition;
+    final pinch = _pinch;
+    if (pinch == null) return;
+    final (span, at) = _spread;
+    _pinch = (span: pinch.span, zoom: pinch.zoom, at: at);
+    _zoomTo(pinch.zoom * span / pinch.span, from: pinch.at, to: at);
+  }
+
+  void _fingerUp(PointerEvent event) {
+    if (_fingers.remove(event.pointer) == null) return;
+    if (_pinch == null) return;
+    _pinch = null;
+    _zoomSettled();
   }
 
   @override
   void dispose() {
+    _stopZooming();
+    _zooming.dispose();
+    _side.dispose();
     _search?.cancel();
     _words.dispose();
     switch (_phase) {
@@ -288,6 +487,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   int _topPage(double pixels, double extent, int count) =>
       ((pixels - _headerHeight) / extent).round().clamp(0, count - 1);
 
+  /// The page at [y] on the screen, when pages are enlarged and one can fill
+  /// it.
+  int _pageAt(double y, double extent, int count) =>
+      ((_scroll.position.pixels + y - _headerHeight) / extent)
+          .floor()
+          .clamp(0, count - 1);
+
   /// Scrolled as far as the list goes, so no later page can come to the top.
   bool get _atEnd {
     final position = _scroll.position;
@@ -301,14 +507,25 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     if (extent == null || !_scroll.hasClients) return;
     final position = _scroll.position;
     final count = store.pageCount;
-    final page = _atEnd && position.maxScrollExtent > 0
-        ? count - 1
+    final enlarged = _zoom > 1;
+    final page = enlarged
+        ? _pageAt(position.viewportDimension / 2, extent, count)
+        : _atEnd && position.maxScrollExtent > 0
+            ? count - 1
+            : _topPage(position.pixels, extent, count);
+    final first = enlarged
+        ? _pageAt(0, extent, count)
         : _topPage(position.pixels, extent, count);
-    final first = _topPage(position.pixels, extent, count);
     final bottom = position.pixels - _headerHeight + position.viewportDimension;
     final last = (bottom / extent).floor().clamp(first, count - 1);
     if (page != _current) setState(() => _current = page);
-    store.focus(first, lastVisible: last);
+    final moving = _pinch != null || _zoomTick != null;
+    store.focus(
+      first,
+      lastVisible: last,
+      // While the size still changes, what is there is stretched.
+      sharp: moving ? store.sharpBox : sharpBoxFor(store, _zoom),
+    );
   }
 
   void _goTo(int page) {
@@ -318,7 +535,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     var target = page;
     // At the end the counter shows the last page, though earlier ones may
     // still be at the top; going back must leave the end, or nothing moves.
-    if (page < _current && _atEnd) {
+    if (_zoom == 1 && page < _current && _atEnd) {
       final count = (_phase as _Open).store.pageCount;
       target = math.min(page, _topPage(max, extent, count));
       if (_headerHeight + target * extent >= max - 0.5) target -= 1;
@@ -476,10 +693,10 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
-              final width = constraints.maxWidth - 2 * Space.lg;
-              final extent = width / store.aspectRatio + Space.md;
-              _extent = extent;
-              return NotificationListener<ScrollNotification>(
+              _view = constraints.biggest;
+              _aspectRatio = store.aspectRatio;
+              final extent = _extentAt(_zoom);
+              final pages = NotificationListener<ScrollNotification>(
                 onNotification: (_) {
                   _onScroll(store);
                   return false;
@@ -488,12 +705,19 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                   controller: _scroll,
                   slivers: [
                     SliverToBoxAdapter(
-                      child: Padding(
-                        key: _header,
-                        padding: const EdgeInsets.all(Space.lg),
-                        child: open.notices.isEmpty
-                            ? const SizedBox.shrink()
-                            : DocumentNotices(open.notices),
+                      child: Align(
+                        alignment: Alignment.topLeft,
+                        // The notices keep to the screen's width.
+                        child: SizedBox(
+                          key: _header,
+                          width: constraints.maxWidth,
+                          child: Padding(
+                            padding: const EdgeInsets.all(Space.lg),
+                            child: open.notices.isEmpty
+                                ? const SizedBox.shrink()
+                                : DocumentNotices(open.notices),
+                          ),
+                        ),
                       ),
                     ),
                     SliverFixedExtentList(
@@ -506,6 +730,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                             key: ValueKey(index),
                             store: store,
                             page: index,
+                            onDoubleTap: _doubleTapped,
                             marks: [
                               for (final (at, find)
                                   in (_found?.finds ?? const <PdfFind>[])
@@ -519,6 +744,24 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                       ),
                     ),
                   ],
+                ),
+              );
+              return Listener(
+                key: _pagesArea,
+                onPointerDown: _fingerDown,
+                onPointerMove: _fingerMoved,
+                onPointerUp: _fingerUp,
+                onPointerCancel: _fingerUp,
+                child: SingleChildScrollView(
+                  controller: _side,
+                  scrollDirection: Axis.horizontal,
+                  physics:
+                      _zoom == 1 ? const NeverScrollableScrollPhysics() : null,
+                  child: SizedBox(
+                    width: _widthAt(_zoom) + 2 * Space.lg,
+                    height: constraints.maxHeight,
+                    child: pages,
+                  ),
                 ),
               );
             },
@@ -535,6 +778,12 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                 ? _findBar()
                 : Row(
                     children: [
+                      IconButton(
+                        tooltip: 'Zoom out',
+                        icon: const Icon(Icons.zoom_out),
+                        onPressed:
+                            _zoom > 1 ? () => _zoomBy(1 / zoomStep) : null,
+                      ),
                       IconButton(
                         tooltip: 'Previous page',
                         icon: const Icon(Icons.chevron_left),
@@ -561,6 +810,12 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                             ? () => _goTo(_current + 1)
                             : null,
                       ),
+                      IconButton(
+                        tooltip: 'Zoom in',
+                        icon: const Icon(Icons.zoom_in),
+                        onPressed:
+                            _zoom < maxZoom ? () => _zoomBy(zoomStep) : null,
+                      ),
                     ],
                   ),
           ),
@@ -581,6 +836,21 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   return (width, height);
 }
 
+/// The render box for a sharper picture of pages shown at [zoom], within the
+/// core's size cap and [maxSharpPixels]; null when the usual picture is sharp
+/// enough.
+(int, int)? sharpBoxFor(PageStore store, double zoom) {
+  final width = math
+      .min(
+        store.box.$1 * zoom,
+        math.sqrt(maxSharpPixels * store.aspectRatio),
+      )
+      .floor()
+      .clamp(1, 4096);
+  if (width < store.box.$1 * 1.2) return null;
+  return (width, math.min(4096, maxSharpPixels ~/ width));
+}
+
 /// The pages of an open document, rendered for the scroll view.
 ///
 /// Each render runs in a fresh isolated process, so it takes a moment.
@@ -589,6 +859,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
 /// keep their pixels, so scrolling back shows them at once; pages further
 /// away release them. A render that falls far behind the reader is stopped
 /// and asked for again when it is needed.
+///
+/// When the pages are enlarged, those on screen get a second, sharper picture
+/// ([sharpBox]). It is released as soon as its page leaves the screen.
 class PageStore extends ChangeNotifier {
   PageStore({
     required this.backend,
@@ -624,27 +897,45 @@ class PageStore extends ChangeNotifier {
   var _focus = 0;
   var _lastVisible = 0;
   int? _active;
+
+  /// The box of the sharper picture being drawn; null for a usual one.
+  (int, int)? _activeSharp;
   ViewerCancel? _activeCancel;
+
+  /// The box for sharper pictures of the pages on screen, if they are wanted.
+  (int, int)? get sharpBox => _sharpBox;
+  (int, int)? _sharpBox;
+  final _sharp = <int, ({(int, int) box, PageImage image})>{};
+
+  /// Pages whose sharper picture failed: the usual one stays.
+  final _sharpFailed = <int>{};
   var _userStopped = false;
   var _disposed = false;
 
-  PageImage? image(int page) => _images[page];
+  PageImage? image(int page) => _sharp[page]?.image ?? _images[page];
   bool isFailed(int page) => _failed.contains(page);
   bool isStopped(int page) => _stopped.contains(page);
-  bool isRendering(int page) => _active == page;
+  bool isRendering(int page) => _active == page && _activeSharp == null;
 
   /// The page being read, and the last page on screen, changed: render
-  /// what is on screen and around it, release far pages.
-  void focus(int page, {int? lastVisible}) {
+  /// what is on screen and around it, release far pages. The pages on screen
+  /// also get a picture that fits [sharp], if it is given.
+  void focus(int page, {int? lastVisible, (int, int)? sharp}) {
     _focus = page;
     _lastVisible = math.max(page, lastVisible ?? page);
+    if (sharp != _sharpBox) {
+      _sharpBox = sharp;
+      _sharpFailed.clear();
+    }
     _release();
     _next();
   }
 
+  bool _onScreen(int page) => page >= _focus && page <= _lastVisible;
+
   /// Stops drawing [page]; it stays blank until [retry].
   void stop(int page) {
-    if (_active != page) return;
+    if (!isRendering(page)) return;
     _userStopped = true;
     _activeCancel?.cancel();
   }
@@ -657,39 +948,59 @@ class PageStore extends ChangeNotifier {
     _next();
   }
 
-  Iterable<int> get _wanted sync* {
-    final order = [
-      for (var page = _focus; page <= _lastVisible; page++) page,
+  bool _missing(int page) =>
+      page >= 0 &&
+      page < pageCount &&
+      !_images.containsKey(page) &&
+      !_failed.contains(page) &&
+      !_stopped.contains(page);
+
+  /// What to draw next: the pages on screen, then their sharper pictures,
+  /// then the pages around them.
+  ({int page, (int, int)? sharp})? get _wanted {
+    for (var page = _focus; page <= _lastVisible; page++) {
+      if (_missing(page)) return (page: page, sharp: null);
+    }
+    final sharp = _sharpBox;
+    if (sharp != null) {
+      for (var page = _focus; page <= _lastVisible; page++) {
+        if (_images.containsKey(page) &&
+            !_sharpFailed.contains(page) &&
+            _sharp[page]?.box != sharp) {
+          return (page: page, sharp: sharp);
+        }
+      }
+    }
+    for (final page in [
       for (var i = 1; i <= renderAhead; i++) _lastVisible + i,
       for (var i = 1; i <= renderBehind; i++) _focus - i,
-    ];
-    for (final page in order) {
-      if (page < 0 || page >= pageCount) continue;
-      if (_images.containsKey(page) || _failed.contains(page)) continue;
-      if (_stopped.contains(page)) continue;
-      yield page;
+    ]) {
+      if (_missing(page)) return (page: page, sharp: null);
     }
+    return null;
   }
 
   void _next() {
     if (_disposed) return;
     final active = _active;
     if (active != null) {
-      final far =
-          active < _focus - keepBehind || active > _lastVisible + keepAhead;
+      final sharp = _activeSharp;
+      final far = sharp != null
+          ? !_onScreen(active) || sharp != _sharpBox
+          : active < _focus - keepBehind || active > _lastVisible + keepAhead;
       if (far) {
         _userStopped = false;
         _activeCancel?.cancel();
       }
       return;
     }
-    final page = _wanted.firstOrNull;
-    if (page != null) _render(page);
+    if (_wanted case final wanted?) _render(wanted.page, wanted.sharp);
   }
 
-  Future<void> _render(int page) async {
+  Future<void> _render(int page, (int, int)? sharp) async {
     final cancel = ViewerCancel();
     _active = page;
+    _activeSharp = sharp;
     _activeCancel = cancel;
     _userStopped = false;
     notifyListeners();
@@ -697,24 +1008,30 @@ class PageStore extends ChangeNotifier {
       final image = await backend.render(
         path,
         page: page,
-        maxWidth: box.$1,
-        maxHeight: box.$2,
+        maxWidth: (sharp ?? box).$1,
+        maxHeight: (sharp ?? box).$2,
         cancel: cancel,
       );
       if (_disposed) {
         image.dispose();
         return;
       }
-      _images[page] = image;
+      if (sharp == null) {
+        _images[page] = image;
+      } else {
+        _sharp.remove(page)?.image.dispose();
+        _sharp[page] = (box: sharp, image: image);
+      }
     } on BridgeError catch (error) {
       if (_disposed) return;
       if (error.kind != BridgeErrorKind.cancelled) {
-        _failed.add(page);
+        (sharp == null ? _failed : _sharpFailed).add(page);
       } else if (_userStopped) {
         _stopped.add(page);
       }
     }
     _active = null;
+    _activeSharp = null;
     _activeCancel = null;
     _release();
     notifyListeners();
@@ -729,6 +1046,14 @@ class PageStore extends ChangeNotifier {
     for (final page in far) {
       _images.remove(page)?.dispose();
     }
+    final blurred = [
+      for (final page in _sharp.keys)
+        if (_sharpBox == null || !_onScreen(page)) page,
+    ];
+    for (final page in blurred) {
+      _sharp.remove(page)?.image.dispose();
+    }
+    if (blurred.isNotEmpty) notifyListeners();
   }
 
   @override
@@ -739,6 +1064,10 @@ class PageStore extends ChangeNotifier {
       image.dispose();
     }
     _images.clear();
+    for (final sharp in _sharp.values) {
+      sharp.image.dispose();
+    }
+    _sharp.clear();
     super.dispose();
   }
 }
@@ -794,11 +1123,15 @@ class _PageTile extends StatefulWidget {
     super.key,
     required this.store,
     required this.page,
+    required this.onDoubleTap,
     this.marks = const [],
   });
 
   final PageStore store;
   final int page;
+
+  /// Called with where on the screen the page was tapped twice.
+  final ValueChanged<Offset> onDoubleTap;
 
   /// Matches on this page, in fractions of it.
   final List<_Mark> marks;
@@ -851,19 +1184,25 @@ class _PageTileState extends State<_PageTile> {
         label: label,
         value: source.text.isEmpty ? noPageText : source.text,
         child: ExcludeSemantics(
-          child: CustomPaint(
-            foregroundPainter: widget.marks.isEmpty
-                ? null
-                : _MarkPainter(
-                    widget.marks,
-                    Size(image.width.toDouble(), image.height.toDouble()),
-                    context.palette.accent,
-                  ),
-            child: RawImage(
-              image: image,
-              fit: BoxFit.contain,
-              width: double.infinity,
-              height: double.infinity,
+          child: GestureDetector(
+            onDoubleTapDown: (details) =>
+                widget.onDoubleTap(details.globalPosition),
+            // Without it, the double tap is not recognized at all.
+            onDoubleTap: () {},
+            child: CustomPaint(
+              foregroundPainter: widget.marks.isEmpty
+                  ? null
+                  : _MarkPainter(
+                      widget.marks,
+                      Size(image.width.toDouble(), image.height.toDouble()),
+                      context.palette.accent,
+                    ),
+              child: RawImage(
+                image: image,
+                fit: BoxFit.contain,
+                width: double.infinity,
+                height: double.infinity,
+              ),
             ),
           ),
         ),
