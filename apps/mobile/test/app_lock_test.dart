@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -121,6 +122,27 @@ void main() {
     expect(find.byType(LockScreen), findsNothing);
     expect(find.byType(NavigationBar), findsOneWidget);
   });
+
+  for (final (platform, resets, screenshots) in [
+    (TargetPlatform.android, "Clear PaperWarden's storage", true),
+    (TargetPlatform.iOS, 'Delete PaperWarden and install it again', false),
+  ]) {
+    testWidgets('the words match what ${platform.name} can do', (tester) async {
+      debugDefaultTargetPlatformOverride = platform;
+      try {
+        await _start(tester, _FakeLock(pin: '2468'));
+        expect(find.textContaining(resets), findsOneWidget);
+        await _enter(tester, '2468');
+        await _openSettings(tester);
+        expect(find.textContaining('keep it out of screenshots'),
+            screenshots ? findsOneWidget : findsNothing);
+        expect(find.textContaining('Ask for a PIN to open the app'),
+            findsOneWidget);
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    });
+  }
 
   testWidgets('too many wrong PINs close the keypad for a while',
       (tester) async {
