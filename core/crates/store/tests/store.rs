@@ -407,5 +407,5 @@ fn set_user_version(path: &Path, version: u32) {
 #[test]
 fn schema_is_current_after_open() {
     let store = Store::open_in_memory().expect("open");
-    assert_eq!(store.schema_version().expect("version"), 2);
+    assert_eq!(store.schema_version().expect("version"), 4);
 }

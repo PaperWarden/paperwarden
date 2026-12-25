@@ -17,6 +17,7 @@ use paperwarden_core::validation::MagicBytes;
 use paperwarden_core::{
     CancellationToken, Inert, JobError, JobId, JobLimits, JobRunner, Notice, Operation, Outcome,
 };
+use paperwarden_pdf::find::Query;
 use paperwarden_pdf::{
     precheck, PdfEngine, PdfError, PpmVerifier, RenderProcessor, MAX_RENDER_PIXELS,
 };
@@ -272,6 +273,51 @@ fn renders_through_the_isolated_job_runner() {
 }
 
 #[test]
+#[ignore = "needs PAPERWARDEN_PDFIUM_LIB; see the module docs"]
+fn renders_in_process_like_the_service_for_ios() {
+    use paperwarden_pdf::service::{
+        render_in_process, split_rendered, ServiceRequest, ServiceStatus, DEFAULT_MEMORY_BUDGET,
+    };
+    let library = std::env::var_os("PAPERWARDEN_PDFIUM_LIB")
+        .expect("set PAPERWARDEN_PDFIUM_LIB to a PDFium library (scripts/fetch_pdfium.py)");
+    let request = |page| ServiceRequest {
+        page,
+        max_width: 600,
+        max_height: 600,
+        max_input_bytes: 64 << 20,
+        max_output_bytes: 64 << 20,
+        time_limit: Duration::from_secs(30),
+        memory_budget: DEFAULT_MEMORY_BUDGET,
+    };
+    // The same process renders job after job: nothing is confined.
+    let input = corpus("valid/pdf/two-pages-flate.pdf");
+    for (page, text) in [(0, "Page one"), (1, "Page two")] {
+        let mut answer = Vec::new();
+        let status =
+            render_in_process(Path::new(&library), &input[..], &mut answer, &request(page));
+        assert_eq!(status, ServiceStatus::Rendered);
+        let rendered = split_rendered(&answer).expect("a well-formed answer");
+        assert_eq!(rendered.page_count, 2);
+        assert_eq!(rendered.text.trim(), text);
+        assert!(rendered.ppm.starts_with(b"P6\n"));
+    }
+    let mut answer = Vec::new();
+    assert_eq!(
+        render_in_process(Path::new(&library), &input[..], &mut answer, &request(2)),
+        ServiceStatus::OutsideDocument
+    );
+    // The output limit holds in process too.
+    let small = ServiceRequest {
+        max_output_bytes: 64,
+        ..request(0)
+    };
+    assert_eq!(
+        render_in_process(Path::new(&library), &input[..], &mut Vec::new(), &small),
+        ServiceStatus::OutputTooLarge
+    );
+}
+
+#[test]
 fn missing_library_is_reported_not_panicked() {
     // Only meaningful before any test bound PDFium in this process; binding
     // succeeds once and is then shared, so skip when already loaded.
@@ -307,4 +353,114 @@ fn precheck_maps_limits_interruptions_and_findings() {
         ),
         Err(EngineError::Failed("the PDF has no content"))
     ));
+}
+
+/// A PDF with one page for each of `pages`: extra page entries and what the
+/// page says, in 18-point Helvetica at (10, 50).
+fn words_pdf(pages: &[(&str, &str)]) -> Vec<u8> {
+    use std::fmt::Write;
+    let kids: Vec<String> = (0..pages.len())
+        .map(|i| format!("{} 0 R", 4 + 2 * i))
+        .collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            pages.len()
+        ),
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_owned(),
+    ];
+    for (i, (shape, words)) in pages.iter().enumerate() {
+        let content = if words.is_empty() {
+            String::new()
+        } else {
+            format!("BT /F1 18 Tf 10 50 Td ({words}) Tj ET")
+        };
+        objects.push(format!(
+            "<< /Type /Page /Parent 2 0 R {shape} /Resources << /Font << /F1 3 0 R >> >> \
+             /Contents {} 0 R >>",
+            5 + 2 * i
+        ));
+        objects.push(format!(
+            "<< /Length {} >>\nstream\n{content}\nendstream",
+            content.len()
+        ));
+    }
+    let mut out = String::from("%PDF-1.7\n");
+    let mut offsets = Vec::new();
+    for (i, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        write!(out, "{} 0 obj\n{body}\nendobj\n", i + 1).unwrap();
+    }
+    let xref = out.len();
+    write!(out, "xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1).unwrap();
+    for offset in &offsets {
+        writeln!(out, "{offset:010} 00000 n ").unwrap();
+    }
+    write!(
+        out,
+        "trailer\n<< /Size {} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n",
+        offsets.len() + 1
+    )
+    .unwrap();
+    out.into_bytes()
+}
+
+/// Every dark pixel of a page must be inside a find's boxes: that is what a
+/// redaction made from them has to cover.
+#[test]
+#[ignore = "needs PAPERWARDEN_PDFIUM_LIB; see the module docs"]
+fn finds_cover_the_text_as_it_is_shown() {
+    let bytes = words_pdf(&[
+        ("/MediaBox [0 0 400 200]", "jo@example.com"),
+        ("/MediaBox [0 0 400 200] /Rotate 90", "jo@example.com"),
+        (
+            "/MediaBox [0 0 600 400] /CropBox [5 20 305 180] /Rotate 180",
+            "jo@example.com",
+        ),
+        ("/MediaBox [0 0 400 200]", ""),
+    ]);
+    let document = engine().open(&bytes).expect("open");
+    let found = document
+        .find(&Query::Sensitive, &mut || true)
+        .expect("searched");
+    assert_eq!((found.page_count, found.pages_without_text), (4, 1));
+    let pages: Vec<u32> = found.finds.iter().map(|find| find.page).collect();
+    assert_eq!(pages, [0, 1, 2]);
+    for find in &found.finds {
+        assert_eq!(find.text, "jo@example.com");
+        assert_eq!(find.areas.len(), 1);
+        let area = find.areas[0];
+        let image = document.render(find.page, 800, 800).expect("render");
+        let (left, top) = (f64::from(area.left), f64::from(area.top));
+        let (right, bottom) = (left + f64::from(area.width), top + f64::from(area.height));
+        let (mut dark, mut outside) = (0, 0);
+        for (i, pixel) in image.rgba.as_chunks::<4>().0.iter().enumerate() {
+            if pixel[0] >= 128 {
+                continue;
+            }
+            dark += 1;
+            let i = u32::try_from(i).unwrap();
+            let x = f64::from(i % image.width) * 65535.0 / f64::from(image.width);
+            let y = f64::from(i / image.width) * 65535.0 / f64::from(image.height);
+            // One pixel of slack: the drawing is anti-aliased.
+            let slack = 65535.0 / f64::from(image.width.min(image.height));
+            if x < left - slack || x > right + slack || y < top - slack || y > bottom + slack {
+                outside += 1;
+            }
+        }
+        assert!(dark > 100, "page {} has no text", find.page);
+        assert_eq!(outside, 0, "page {}: text outside {area:?}", find.page);
+        assert!(
+            u64::from(area.width) * u64::from(area.height) < 65535 * 65535 / 3,
+            "page {}: the box is most of the page",
+            find.page
+        );
+    }
+    let words = document
+        .find(&Query::Words("EXAMPLE".into()), &mut || true)
+        .expect("searched");
+    assert_eq!(words.finds.len(), 3);
+    assert_eq!(document.find(&Query::Sensitive, &mut || false), None);
 }

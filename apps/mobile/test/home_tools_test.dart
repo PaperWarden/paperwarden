@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/app.dart';
 import 'package:paperwarden/screens/files_screen.dart';
+import 'package:paperwarden/screens/convert_screen.dart';
 import 'package:paperwarden/screens/home_screen.dart';
 import 'package:paperwarden/screens/images_to_pdf_screen.dart';
 import 'package:paperwarden/screens/merge_screen.dart';
@@ -62,26 +63,15 @@ void main() {
       expect(find.byType(HomeScreen), findsOneWidget);
     });
 
-    testWidgets('Convert is coming soon and cannot be opened', (tester) async {
+    testWidgets('Convert opens the converter', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
-      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      await tester.tap(_quickAction('Convert'));
+      await tester.pumpAndSettle();
 
-      for (final label in ['Convert']) {
-        await tester.tap(_quickAction(label), warnIfMissed: false);
-        await tester.pumpAndSettle();
-
-        expect(find.byType(HomeScreen), findsOneWidget, reason: label);
-        expect(navigator.canPop(), isFalse, reason: label);
-        expect(
-          tester.getSemantics(_quickAction(label)),
-          matchesSemantics(
-            label: '$label\nComing soon',
-            isButton: true,
-            hasEnabledState: true,
-          ),
-          reason: label,
-        );
-      }
+      expect(find.byType(ConvertScreen), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(find.byType(HomeScreen), findsOneWidget);
     });
 
     testWidgets('Recent documents starts empty', (tester) async {
@@ -94,14 +84,18 @@ void main() {
 
   group('Tools', () {
     const built = [
+      'Convert',
       'Merge PDFs',
       'Scan',
       'Images to PDF',
       'Organize pages',
       'Recognize text',
       'Redact',
+      'Fill in form',
       'Sign',
       'Privacy',
+      'Security check',
+      'Batch',
       'Compress',
       'Rotate pages',
       'Extract pages',
@@ -109,7 +103,6 @@ void main() {
       'Remove password',
       'Repair PDF',
     ];
-    const tools = ['Convert'];
 
     testWidgets('shows the privacy banner and every tool', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
@@ -117,7 +110,7 @@ void main() {
 
       expect(find.text('Everything you need for documents.'), findsOneWidget);
       expect(find.text('Private by design.'), findsOneWidget);
-      for (final tool in [...built, ...tools]) {
+      for (final tool in built) {
         expect(
           find.descendant(
             of: find.byType(ToolsScreen),
@@ -129,37 +122,17 @@ void main() {
       }
     });
 
-    testWidgets('no unbuilt tool can be opened', (tester) async {
+    testWidgets('every tool is built: none is coming soon', (tester) async {
       await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
       await _openTools(tester);
-      final navigator = tester.state<NavigatorState>(find.byType(Navigator));
 
       final rows = tester.widgetList<ListRow>(find.descendant(
         of: find.byType(ToolsScreen),
         matching: find.byType(ListRow),
       ));
-      expect(rows.map((row) => row.title), [...built, ...tools]);
-      expect(rows.skip(built.length).every((row) => row.comingSoon), isTrue);
-
-      for (final tool in tools) {
-        final row = find.descendant(
-          of: find.byType(ToolsScreen),
-          matching: find.text(tool),
-        );
-        await tester.ensureVisible(row);
-        await tester.tap(row, warnIfMissed: false);
-        await tester.pumpAndSettle();
-
-        expect(find.byType(ToolsScreen), findsOneWidget, reason: tool);
-        expect(navigator.canPop(), isFalse, reason: tool);
-      }
-      expect(
-        find.descendant(
-          of: find.byType(ToolsScreen),
-          matching: find.text('Coming soon'),
-        ),
-        findsNWidgets(tools.length),
-      );
+      expect(rows.map((row) => row.title), built);
+      expect(rows.any((row) => row.comingSoon), isFalse);
+      expect(find.text('Coming soon'), findsNothing);
     });
 
     testWidgets('each PDF tool opens its screen', (tester) async {

@@ -20,6 +20,7 @@
 //! On Android, PDFium never runs in the app process: [`service`] is the entry
 //! point for the disposable, confined process that hosts it (#59).
 
+pub mod find;
 pub mod service;
 
 use paperwarden_core::engine::{
@@ -393,6 +394,9 @@ pub fn render_pages(
     first.ok_or(RenderFailure::NoPages)
 }
 
+/// Pixels [`write_ppm`] gathers before each write.
+const PIXELS_PER_WRITE: usize = 16 * 1024;
+
 /// Writes `image` as a binary PPM (`P6`), the job's verifiable output.
 ///
 /// # Errors
@@ -401,8 +405,15 @@ pub fn render_pages(
 pub fn write_ppm(image: &PageImage, output: &mut impl Write) -> std::io::Result<()> {
     write!(output, "P6\n{} {}\n255\n", image.width, image.height)?;
     let (pixels, _) = image.rgba.as_chunks::<4>();
-    for [red, green, blue, _alpha] in pixels {
-        output.write_all(&[*red, *green, *blue])?;
+    // `output` is a bare file in the render service, so each write is a
+    // system call: one per pixel took seconds a page on a phone.
+    let mut colours = Vec::with_capacity(PIXELS_PER_WRITE * 3);
+    for pixels in pixels.chunks(PIXELS_PER_WRITE) {
+        colours.clear();
+        for [red, green, blue, _alpha] in pixels {
+            colours.extend_from_slice(&[*red, *green, *blue]);
+        }
+        output.write_all(&colours)?;
     }
     output.flush()
 }

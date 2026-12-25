@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../src/rust/api/settings.dart';
 
+export '../src/rust/api/settings.dart' show HistoryEntry;
+
 /// The history controls and how many entries there are.
 @immutable
 class HistoryState {
@@ -45,6 +47,13 @@ abstract interface class HistoryRepository {
   /// Turning names off also removes the names already saved.
   Future<void> setFileNames(bool keep);
   Future<void> clear();
+
+  /// Records that the user saved what [tool] made as [name], as far as the
+  /// controls allow.
+  Future<void> recordSaved(String tool, String name);
+
+  /// Newest first.
+  Future<List<HistoryEntry>> entries();
 }
 
 /// The repository backed by the Rust core's database.
@@ -73,6 +82,13 @@ class StoreHistoryRepository implements HistoryRepository {
 
   @override
   Future<void> clear() => _store.clearHistory();
+
+  @override
+  Future<void> recordSaved(String tool, String name) =>
+      _store.recordSaved(operation: tool, name: name);
+
+  @override
+  Future<List<HistoryEntry>> entries() => _store.history();
 }
 
 /// The history repository. `main` overrides it with the same local database
@@ -108,4 +124,7 @@ class HistoryNotifier extends AsyncNotifier<HistoryState> {
       _change(() => _repository.setFileNames(keep));
 
   Future<void> clear() => _change(_repository.clear);
+
+  Future<void> recordSaved(String tool, String name) =>
+      _change(() => _repository.recordSaved(tool, name));
 }

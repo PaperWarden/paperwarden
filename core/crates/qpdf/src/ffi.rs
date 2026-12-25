@@ -14,6 +14,7 @@
 //! place of each redacted page's content, and empties what belonged to it, so
 //! that nothing is left for the rest of the document to refer to.
 
+use crate::form;
 use crate::images::{self, Data, Settings, Source};
 use crate::{Burned, Clean, Signature};
 use std::cell::{Cell, RefCell};
@@ -149,6 +150,17 @@ extern "C" {
     ) -> c_int;
     fn qpdf_oh_free_buffer(bufp: *mut *mut u8);
     fn qpdf_get_trailer(qpdf: *mut QpdfData) -> u32;
+    fn qpdf_oh_is_string(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_get_name(qpdf: *mut QpdfData, oh: u32) -> *const c_char;
+    fn qpdf_oh_is_name(qpdf: *mut QpdfData, oh: u32) -> c_int;
+    fn qpdf_oh_get_value_as_utf8(
+        qpdf: *mut QpdfData,
+        oh: u32,
+        value: *mut *const c_char,
+        length: *mut usize,
+    ) -> c_int;
+    fn qpdf_oh_new_unicode_string(qpdf: *mut QpdfData, utf8: *const c_char) -> u32;
+    fn qpdf_make_indirect_object(qpdf: *mut QpdfData, oh: u32) -> u32;
     fn qpdf_oh_release(qpdf: *mut QpdfData, oh: u32);
     fn qpdf_oh_erase_item(qpdf: *mut QpdfData, oh: u32, at: c_int);
     fn qpdf_set_deterministic_ID(qpdf: *mut QpdfData, value: c_int);
@@ -305,6 +317,10 @@ pub(crate) enum MemoryOp<'a> {
     Sign(&'a Signature),
     /// Put these burnt-in pictures in place of their pages.
     Redact(&'a [Burned]),
+    /// List the form's fields instead of writing a document.
+    ReadForm,
+    /// Fill these checked answers in.
+    FillForm(&'a [form::Answer]),
 }
 
 /// Why [`transform_memory`] failed.
@@ -1133,6 +1149,21 @@ pub(crate) fn transform_memory(
                 source.warned(),
             )
         }
+        MemoryOp::ReadForm => {
+            let bytes = form::write_form(&source.fields()?);
+            if u64::try_from(bytes.len()).map_or(true, |length| length > limit) {
+                return Err(MemoryError::TooLarge);
+            }
+            return Ok(Memory {
+                bytes,
+                pages,
+                warned: source.warned(),
+            });
+        }
+        MemoryOp::FillForm(answers) => {
+            source.fill(answers)?;
+            (source.write(limit, None, false)?, pages, source.warned())
+        }
         MemoryOp::Arrange(order) => {
             // As for Extract, only the listed pages are copied.
             let target = Document::new()?;
@@ -1215,7 +1246,22 @@ pub(crate) fn transform_memory(
         MemoryOp::Encrypt { user, .. } => Some(*user),
         _ => None,
     };
-    verified(bytes, reopen_with, expected, warned)
+    let result = verified(bytes, reopen_with, expected, warned)?;
+    if let MemoryOp::FillForm(answers) = op {
+        let check = Document::new()?;
+        check.read(&result.bytes, None)?;
+        let fields = check.fields()?;
+        let kept = answers.iter().all(|answer| {
+            fields
+                .iter()
+                .any(|field| field.id == answer.field && field.value == answer.value)
+        });
+        drop(check);
+        if !kept {
+            return Err(MemoryError::NotVerified);
+        }
+    }
+    Ok(result)
 }
 
 /// Appends every page of `inputs[1..]`, in order, to `inputs[0]` and returns
@@ -1807,4 +1853,583 @@ impl Document {
         });
         finished.get()
     }
+}
+
+/// A field with no fields under it, and what it inherits.
+struct Leaf {
+    /// Its place in the walk.
+    id: u32,
+    /// The fields above it, outermost first, and itself last.
+    chain: Vec<u32>,
+    /// The annotations that show it.
+    widgets: Vec<u32>,
+}
+
+/// What a field holds, as the PDF says.
+enum Holds {
+    Text {
+        max_chars: u32,
+        comb: bool,
+    },
+    /// Each on state's name, and what to call it.
+    States(Vec<(CString, String)>),
+    /// Each option's value and what it shows.
+    Options {
+        all: Vec<(String, String)>,
+        combo: bool,
+    },
+}
+
+/// `text` at most `most` characters long, on one line.
+fn short(text: &str, most: usize) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .chars()
+        .take(most)
+        .collect()
+}
+
+impl Document {
+    /// A string's text, or `None` for anything else.
+    fn text(&self, oh: u32) -> Option<String> {
+        let mut value: *const c_char = std::ptr::null();
+        let mut length = 0_usize;
+        // SAFETY: the handle is live; on success qpdf points `value` at
+        // `length` bytes that stay valid until its next call, and they are
+        // copied before that.
+        unsafe {
+            if qpdf_oh_is_string(self.0, oh) == 0
+                || qpdf_oh_get_value_as_utf8(self.0, oh, &raw mut value, &raw mut length) == 0
+                || value.is_null()
+            {
+                return None;
+            }
+            let bytes = std::slice::from_raw_parts(value.cast::<u8>(), length);
+            Some(String::from_utf8_lossy(bytes).into_owned())
+        }
+    }
+
+    /// A name with its slash, or `None` for anything else.
+    fn name_of(&self, oh: u32) -> Option<CString> {
+        // SAFETY: the handle is live; qpdf's string is copied before its
+        // next call.
+        unsafe {
+            if qpdf_oh_is_name(self.0, oh) == 0 {
+                return None;
+            }
+            let name = qpdf_oh_get_name(self.0, oh);
+            (!name.is_null()).then(|| CStr::from_ptr(name).to_owned())
+        }
+    }
+
+    fn number(&self, oh: u32) -> Option<f64> {
+        // SAFETY: the handle is live; read only if it is a number.
+        unsafe {
+            (qpdf_oh_is_number(self.0, oh) != 0)
+                .then(|| qpdf_oh_get_numeric_value(self.0, oh))
+                .filter(|number| number.is_finite())
+        }
+    }
+
+    /// The document's form.
+    fn form(&self) -> u32 {
+        // SAFETY: the handle is live and holds a document.
+        let trailer = unsafe { qpdf_get_trailer(self.0) };
+        self.key(self.key(trailer, c"/Root"), c"/AcroForm")
+    }
+
+    /// Every field with none under it, in the form's order.
+    fn leaves(&self, form: u32) -> Result<Vec<Leaf>, MemoryError> {
+        let mut leaves = Vec::new();
+        let mut visits = 0;
+        self.walk(self.key(form, c"/Fields"), &[], &mut visits, &mut leaves)?;
+        Ok(leaves)
+    }
+
+    fn walk(
+        &self,
+        fields: u32,
+        above: &[u32],
+        visits: &mut u32,
+        leaves: &mut Vec<Leaf>,
+    ) -> Result<(), MemoryError> {
+        if above.len() > MAX_FIELD_DEPTH as usize {
+            return Err(MemoryError::Failed);
+        }
+        for field in self.items(fields) {
+            *visits += 1;
+            if *visits > MAX_FIELD_VISITS {
+                return Err(MemoryError::Failed);
+            }
+            let mut chain = above.to_vec();
+            chain.push(field);
+            let kids = self.key(field, c"/Kids");
+            let widgets = self.items(kids);
+            // Kids with a name of their own are fields; the rest show this one.
+            if widgets.iter().any(|&kid| self.has_key(kid, c"/T")) {
+                self.walk(kids, &chain, visits, leaves)?;
+                continue;
+            }
+            *visits = visits.saturating_add(u32::try_from(widgets.len()).unwrap_or(u32::MAX));
+            leaves.push(Leaf {
+                id: u32::try_from(leaves.len()).map_err(|_| MemoryError::Failed)?,
+                chain,
+                widgets: if widgets.is_empty() {
+                    vec![field]
+                } else {
+                    widgets
+                },
+            });
+        }
+        Ok(())
+    }
+
+    /// `leaf`'s `key`, its own or inherited.
+    fn inherited(&self, leaf: &Leaf, key: &CStr) -> Option<u32> {
+        leaf.chain
+            .iter()
+            .rev()
+            .find(|&&field| self.has_key(field, key))
+            .map(|&field| self.key(field, key))
+    }
+
+    fn flags(&self, leaf: &Leaf) -> u32 {
+        self.inherited(leaf, c"/Ff")
+            .and_then(|flags| self.uint(flags))
+            .unwrap_or(0)
+    }
+
+    /// The on states `widget` can show.
+    fn states(&self, widget: u32) -> Vec<CString> {
+        let normal = self.key(self.key(widget, c"/AP"), c"/N");
+        // A stream here is one fixed appearance, not a choice of states.
+        if !self.is_container(normal).1 {
+            return Vec::new();
+        }
+        self.pairs(normal)
+            .into_iter()
+            .map(|(name, _)| name)
+            .filter(|name| name.as_c_str() != c"/Off")
+            .collect()
+    }
+
+    /// What `leaf` holds; `None` for what a user cannot fill in here:
+    /// read-only fields, push buttons, passwords, files and signatures.
+    fn holds(&self, leaf: &Leaf) -> Option<Holds> {
+        let flags = self.flags(leaf);
+        let flag = |bit: u32| flags & (1 << (bit - 1)) != 0;
+        let kind = self.inherited(leaf, c"/FT")?;
+        if flag(1) {
+            None
+        } else if self.is_name(kind, c"/Tx") {
+            let max_chars = self
+                .inherited(leaf, c"/MaxLen")
+                .and_then(|length| self.uint(length))
+                .unwrap_or(0);
+            (!flag(14) && !flag(21)).then_some(Holds::Text {
+                max_chars,
+                comb: flag(25) && !flag(13) && (1..=1000).contains(&max_chars),
+            })
+        } else if self.is_name(kind, c"/Btn") {
+            if flag(17) {
+                return None;
+            }
+            let labels: Vec<Option<String>> = self
+                .inherited(leaf, c"/Opt")
+                .map(|labels| self.items(labels))
+                .unwrap_or_default()
+                .into_iter()
+                .map(|label| self.text(label))
+                .collect();
+            let mut states: Vec<(CString, String)> = Vec::new();
+            for (at, &widget) in leaf.widgets.iter().enumerate() {
+                for state in self.states(widget) {
+                    if states.iter().any(|(known, _)| *known == state) {
+                        continue;
+                    }
+                    let name = state.to_string_lossy();
+                    let label = labels
+                        .get(at)
+                        .and_then(Clone::clone)
+                        .unwrap_or_else(|| name.trim_start_matches('/').to_owned());
+                    states.push((state, short(&label, form::MAX_LABEL_CHARS)));
+                }
+            }
+            // Labels must tell the states apart; their names always do.
+            let clash = states.iter().enumerate().any(|(at, (_, label))| {
+                label.is_empty() || states.iter().skip(at + 1).any(|(_, other)| other == label)
+            });
+            if clash {
+                for (state, label) in &mut states {
+                    *label = short(&state.to_string_lossy(), form::MAX_LABEL_CHARS);
+                }
+            }
+            (1..=form::MAX_OPTIONS)
+                .contains(&states.len())
+                .then_some(Holds::States(states))
+        } else if self.is_name(kind, c"/Ch") {
+            let mut all: Vec<(String, String)> = Vec::new();
+            for option in self
+                .inherited(leaf, c"/Opt")
+                .map(|options| self.items(options))
+                .unwrap_or_default()
+                .into_iter()
+                .take(form::MAX_OPTIONS)
+            {
+                let pair = match self.items(option)[..] {
+                    [value, shown] => self.text(value).zip(self.text(shown)),
+                    _ => self.text(option).map(|text| (text.clone(), text)),
+                };
+                if let Some((value, shown)) = pair {
+                    let shown = short(&shown, form::MAX_LABEL_CHARS);
+                    if !shown.is_empty() && all.iter().all(|(_, known)| *known != shown) {
+                        all.push((value, shown));
+                    }
+                }
+            }
+            let combo = flag(18);
+            (!all.is_empty() || (combo && flag(19))).then_some(Holds::Options { all, combo })
+        } else {
+            None
+        }
+    }
+
+    /// `leaf`'s value, as [`form::Field::value`].
+    fn value(&self, leaf: &Leaf, holds: &Holds) -> String {
+        let Some(value) = self.inherited(leaf, c"/V") else {
+            return String::new();
+        };
+        match holds {
+            Holds::Text { .. } => self
+                .text(value)
+                .unwrap_or_default()
+                .replace("\r\n", "\n")
+                .replace('\r', "\n")
+                .chars()
+                .take(form::MAX_VALUE_CHARS)
+                .collect(),
+            Holds::States(states) => {
+                let name = self.name_of(value);
+                let at = states
+                    .iter()
+                    .position(|(state, _)| Some(state) == name.as_ref());
+                match (
+                    at.and_then(|at| states.get(at)),
+                    is_check(self.flags(leaf), states),
+                ) {
+                    (Some(_), true) => "1".to_owned(),
+                    (Some((_, label)), false) => label.clone(),
+                    (None, _) => String::new(),
+                }
+            }
+            Holds::Options { all, .. } => {
+                let first = self.items(value).first().copied().unwrap_or(value);
+                let text = self.text(first).unwrap_or_default();
+                all.iter().find(|(value, _)| *value == text).map_or_else(
+                    || short(&text, form::MAX_VALUE_CHARS),
+                    |(_, shown)| shown.clone(),
+                )
+            }
+        }
+    }
+
+    /// The fields a user can fill in, in reading order.
+    fn fields(&self) -> Result<Vec<form::Field>, MemoryError> {
+        let form = self.form();
+        let mut page_of = HashMap::new();
+        for index in 0..self.pages()? {
+            let page = self.page(index)?;
+            let annotations = self.key(page, c"/Annots");
+            for annotation in self.items(annotations) {
+                let id = self.object_id(annotation);
+                if id != 0 {
+                    page_of.entry(id).or_insert(index);
+                }
+                self.release(annotation);
+            }
+            self.release(annotations);
+        }
+        let mut found = Vec::new();
+        for leaf in self.leaves(form)? {
+            // One that no page shows cannot be filled in knowingly.
+            let Some((page, place)) = leaf.widgets.iter().find_map(|&widget| {
+                let page = page_of.get(&self.object_id(widget))?;
+                let flags = self.uint(self.key(widget, c"/F")).unwrap_or(0);
+                // Hidden, or not shown on screen.
+                (flags & 0b10_0010 == 0)
+                    .then(|| Some((*page, self.rect(widget, c"/Rect")?)))
+                    .flatten()
+            }) else {
+                continue;
+            };
+            let Some(holds) = self.holds(&leaf) else {
+                continue;
+            };
+            let flags = self.flags(&leaf);
+            let (kind, options) = match &holds {
+                Holds::Text { max_chars, .. } => (
+                    form::FieldKind::Text {
+                        multiline: flags & (1 << 12) != 0,
+                        max_chars: *max_chars,
+                    },
+                    Vec::new(),
+                ),
+                Holds::States(states) if is_check(flags, states) => {
+                    (form::FieldKind::Check, Vec::new())
+                }
+                Holds::States(states) => (
+                    form::FieldKind::Choice { editable: false },
+                    states.iter().map(|(_, label)| label.clone()).collect(),
+                ),
+                Holds::Options { all, combo } => (
+                    form::FieldKind::Choice {
+                        editable: *combo && flags & (1 << 18) != 0,
+                    },
+                    all.iter().map(|(_, shown)| shown.clone()).collect(),
+                ),
+            };
+            let label = [c"/TU", c"/T"]
+                .into_iter()
+                .filter_map(|key| {
+                    let text = self.text(self.key(*leaf.chain.last()?, key))?;
+                    Some(short(&text, form::MAX_LABEL_CHARS))
+                })
+                .find(|label| !label.is_empty())
+                .unwrap_or_default();
+            found.push((
+                (page, place),
+                form::Field {
+                    id: leaf.id,
+                    page,
+                    kind,
+                    required: flags & 0b10 != 0,
+                    label,
+                    value: self.value(&leaf, &holds),
+                    options,
+                },
+            ));
+        }
+        found.sort_by(|((page, a), _), ((other, b), _)| {
+            page.cmp(other)
+                .then(b[3].total_cmp(&a[3]))
+                .then(a[0].total_cmp(&b[0]))
+        });
+        found.truncate(form::MAX_FIELDS);
+        Ok(found.into_iter().map(|(_, field)| field).collect())
+    }
+
+    /// Sets every answer's field and draws its value.
+    fn fill(&self, answers: &[form::Answer]) -> Result<(), MemoryError> {
+        let form = self.form();
+        let leaves = self.leaves(form)?;
+        // SAFETY: the handle is live.
+        let font = unsafe { qpdf_oh_new_dictionary(self.0) };
+        for (key, value) in [
+            (c"/Type", c"/Font"),
+            (c"/Subtype", c"/Type1"),
+            (c"/BaseFont", c"/Helvetica"),
+            (c"/Encoding", c"/WinAnsiEncoding"),
+        ] {
+            self.set(font, key, self.name(value));
+        }
+        // SAFETY: the handle is live and `font` one of its objects.
+        let font = unsafe { qpdf_make_indirect_object(self.0, font) };
+        for answer in answers {
+            let leaf = usize::try_from(answer.field)
+                .ok()
+                .and_then(|at| leaves.get(at))
+                .ok_or(MemoryError::Outside)?;
+            let holds = self.holds(leaf).ok_or(MemoryError::Outside)?;
+            self.answer(form, leaf, &holds, &answer.value, font)?;
+        }
+        self.remove(form, c"/XFA");
+        Ok(())
+    }
+
+    fn answer(
+        &self,
+        form: u32,
+        leaf: &Leaf,
+        holds: &Holds,
+        value: &str,
+        font: u32,
+    ) -> Result<(), MemoryError> {
+        let field = *leaf.chain.last().ok_or(MemoryError::Failed)?;
+        let flags = self.flags(leaf);
+        let multiline = flags & (1 << 12) != 0;
+        let (stored, multiline, cells) = match holds {
+            Holds::States(states) => {
+                let state = if value.is_empty() {
+                    c"/Off"
+                } else if is_check(flags, states) {
+                    states
+                        .first()
+                        .filter(|_| value == "1")
+                        .map(|(state, _)| state.as_c_str())
+                        .ok_or(MemoryError::Failed)?
+                } else {
+                    states
+                        .iter()
+                        .find(|(_, label)| label == value)
+                        .map(|(state, _)| state.as_c_str())
+                        .ok_or(MemoryError::Failed)?
+                };
+                self.set(field, c"/V", self.name(state));
+                for &widget in &leaf.widgets {
+                    let shown = self
+                        .states(widget)
+                        .iter()
+                        .any(|own| own.as_c_str() == state);
+                    let state = if shown { state } else { c"/Off" };
+                    self.set(widget, c"/AS", self.name(state));
+                }
+                return Ok(());
+            }
+            Holds::Text { max_chars, comb } => {
+                let length = value.chars().count();
+                if (*max_chars > 0 && length > *max_chars as usize)
+                    || (!multiline && value.contains('\n'))
+                {
+                    return Err(MemoryError::Failed);
+                }
+                (value, multiline, if *comb { *max_chars } else { 0 })
+            }
+            Holds::Options { all, combo } => {
+                let known = all.iter().find(|(_, shown)| shown == value);
+                let editable = *combo && flags & (1 << 18) != 0;
+                if known.is_none() && !value.is_empty() && !editable || value.contains('\n') {
+                    return Err(MemoryError::Failed);
+                }
+                self.remove(field, c"/I");
+                // A list box shows its choice at the top.
+                (known.map_or(value, |(stored, _)| stored), !combo, 0)
+            }
+        };
+        let stored = CString::new(stored).map_err(|_| MemoryError::Failed)?;
+        // SAFETY: the handle is live and `stored` NUL-terminated UTF-8.
+        self.set(field, c"/V", unsafe {
+            qpdf_oh_new_unicode_string(self.0, stored.as_ptr())
+        });
+        // The value with its formatting would win over the plain one.
+        self.remove(field, c"/RV");
+
+        let from_form = |key: &CStr| {
+            self.inherited(leaf, key)
+                .unwrap_or_else(|| self.key(form, key))
+        };
+        let align = u8::try_from(self.uint(from_form(c"/Q")).unwrap_or(0)).unwrap_or(0);
+        let appearance = self.text(from_form(c"/DA")).unwrap_or_default();
+        for &widget in &leaf.widgets {
+            let Some([x1, y1, x2, y2]) = self.rect(widget, c"/Rect") else {
+                continue;
+            };
+            let own = self.text(self.key(widget, c"/DA"));
+            let (font_size, color) =
+                form::default_appearance(own.as_deref().unwrap_or(&appearance));
+            let looks = self.key(widget, c"/MK");
+            let line = self
+                .number(self.key(self.key(widget, c"/BS"), c"/W"))
+                .unwrap_or(1.0)
+                .clamp(0.0, 20.0);
+            let turns = self.number(self.key(looks, c"/R")).unwrap_or(0.0) / 90.0;
+            let turns = turns.rem_euclid(4.0);
+            let (width, height) = (x2 - x1, y2 - y1);
+            // The content is drawn upright, then turned into the box.
+            let (size, matrix) = if (turns - 1.0).abs() < 0.01 {
+                ((height, width), [0.0, 1.0, -1.0, 0.0, width, 0.0])
+            } else if (turns - 2.0).abs() < 0.01 {
+                ((width, height), [-1.0, 0.0, 0.0, -1.0, width, height])
+            } else if (turns - 3.0).abs() < 0.01 {
+                ((height, width), [0.0, -1.0, 1.0, 0.0, 0.0, height])
+            } else {
+                ((width, height), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])
+            };
+            let content = form::appearance(
+                value,
+                &form::Style {
+                    size,
+                    font_size,
+                    color,
+                    align,
+                    multiline,
+                    cells,
+                    fill: self.color(self.key(looks, c"/BG")),
+                    border: self
+                        .color(self.key(looks, c"/BC"))
+                        .filter(|_| line > 0.0)
+                        .map(|color| (color, line)),
+                },
+            );
+            self.draw(widget, &content, size, matrix, font);
+        }
+        Ok(())
+    }
+
+    /// Makes `content` the appearance of `widget`.
+    fn draw(
+        &self,
+        widget: u32,
+        content: &[u8],
+        (width, height): (f64, f64),
+        matrix: [f64; 6],
+        font: u32,
+    ) {
+        let stream = self.new_stream(content);
+        // SAFETY: the handle is live; every handle set belongs to this
+        // document, and `font` stays valid for the next widget.
+        unsafe {
+            let dict = qpdf_oh_get_dict(self.0, stream);
+            self.set(dict, c"/Type", self.name(c"/XObject"));
+            self.set(dict, c"/Subtype", self.name(c"/Form"));
+            self.set(dict, c"/BBox", self.reals(&[0.0, 0.0, width, height]));
+            self.set(dict, c"/Matrix", self.reals(&matrix));
+            let fonts = qpdf_oh_new_dictionary(self.0);
+            qpdf_oh_replace_key(self.0, fonts, c"/PwHelv".as_ptr(), font);
+            let resources = qpdf_oh_new_dictionary(self.0);
+            self.set(resources, c"/Font", fonts);
+            self.set(dict, c"/Resources", resources);
+            self.release(dict);
+            let appearances = qpdf_oh_new_dictionary(self.0);
+            self.set(appearances, c"/N", stream);
+            self.set(widget, c"/AP", appearances);
+        }
+        self.remove(widget, c"/AS");
+    }
+
+    fn reals(&self, values: &[f64]) -> u32 {
+        // SAFETY: the handle is live; every number belongs to it.
+        unsafe {
+            let array = qpdf_oh_new_array(self.0);
+            for &value in values {
+                let number = qpdf_oh_new_real_from_double(self.0, value, 4);
+                qpdf_oh_append_item(self.0, array, number);
+                self.release(number);
+            }
+            array
+        }
+    }
+
+    /// A colour array as red, green and blue; `None` if it is empty or not
+    /// one.
+    fn color(&self, oh: u32) -> Option<[f64; 3]> {
+        let parts: Vec<f64> = self
+            .items(oh)
+            .into_iter()
+            .filter_map(|part| self.number(part))
+            .map(|part| part.clamp(0.0, 1.0))
+            .collect();
+        match parts[..] {
+            [gray] => Some([gray; 3]),
+            [r, g, b] => Some([r, g, b]),
+            [c, m, y, k] => Some([c, m, y].map(|part| (1.0 - part) * (1.0 - k))),
+            _ => None,
+        }
+    }
+}
+
+/// Whether a button with these flags and states is a plain check box: one
+/// state, and not a radio button.
+fn is_check(flags: u32, states: &[(CString, String)]) -> bool {
+    states.len() == 1 && flags & (1 << 15) == 0
 }

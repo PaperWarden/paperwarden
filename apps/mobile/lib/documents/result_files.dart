@@ -28,6 +28,12 @@ class ResultPdf {
   final List<DocumentNotice> notices;
 }
 
+/// Saving into a folder stopped after [saved] files.
+class SaveAllFailed implements Exception {
+  const SaveAllFailed(this.saved);
+  final int saved;
+}
+
 /// Where results are written, and how they are saved and removed.
 ///
 /// Jobs run in `<temp>/jobs`; results are written to `<temp>/results`. Both
@@ -72,6 +78,33 @@ class ResultFiles {
     if (answer == 'saved') return true;
     if (answer == 'cancelled') return false;
     throw PlatformException(code: 'failed', message: answer);
+  }
+
+  /// Asks the user for a folder and saves each of [files] in it under its
+  /// name. The count saved, or null if the user cancelled; throws
+  /// [SaveAllFailed] if saving stopped part way.
+  Future<int?> saveAll(
+    List<({ResultPdf file, String name})> files,
+    String mimeType,
+  ) async {
+    final answer = await backupChannel.invokeMethod<Map<Object?, Object?>>(
+      'saveAll',
+      {
+        'files': [
+          for (final (:file, :name) in files)
+            {'path': file.path, 'name': name, 'mimeType': mimeType},
+        ],
+      },
+    );
+    final count = answer?['count'];
+    switch (answer?['result']) {
+      case 'saved':
+        return count is int ? count : files.length;
+      case 'cancelled':
+        return null;
+      default:
+        throw SaveAllFailed(count is int ? count : 0);
+    }
   }
 
   /// Deletes [result].

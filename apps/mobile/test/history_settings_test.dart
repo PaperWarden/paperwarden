@@ -35,7 +35,20 @@ class FakeHistory implements HistoryRepository {
   Future<void> clear() async {
     calls.add('clear');
     count = 0;
+    saved.clear();
   }
+
+  final saved = <HistoryEntry>[];
+
+  @override
+  Future<void> recordSaved(String tool, String name) async {
+    if (!enabled) return;
+    count++;
+    saved.insert(0, HistoryEntry(operation: tool, name: name, at: 0));
+  }
+
+  @override
+  Future<List<HistoryEntry>> entries() async => saved;
 }
 
 class BrokenHistory implements HistoryRepository {
@@ -47,6 +60,10 @@ class BrokenHistory implements HistoryRepository {
   Future<void> setFileNames(bool keep) async {}
   @override
   Future<void> clear() async {}
+  @override
+  Future<void> recordSaved(String tool, String name) async {}
+  @override
+  Future<List<HistoryEntry>> entries() async => const [];
 }
 
 Future<void> _pump(

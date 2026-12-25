@@ -4,6 +4,100 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Fixed: two PDFs drawn at the same moment, before any other, could make one
+  of them fail, because PDFium was loaded twice.
+- Batch: repairs, cleans, rotates, compresses and password-protects up to 20
+  PDFs in one go, and saves the copies into a folder. One that fails does not
+  stop the others, and a half-done file is never kept. The steps can be saved
+  to run again (and are in the settings backup); a password never is.
+- Fill in form: lists the fields of a PDF form (text, check boxes, radio
+  buttons and lists) to fill in, and writes the answers into a copy, drawn so
+  that every viewer shows them. qpdf does it in the isolated service. No
+  script in the form runs, so totals a form works out are left as they are.
+  Letters outside Windows-1252 cannot be written yet.
+- The viewer zooms, up to five times: pinch, tap twice, or use the buttons
+  beside the page arrows. Enlarged pages move sideways too, and those on the
+  screen are drawn again so that they stay sharp.
+- The viewer finds words in a PDF: every match is marked on the pages, and
+  arrows step through them. The search runs in the isolated service.
+- Fixed the job history leaving out pictures Convert saved to a folder, and
+  naming a scan or an Images to PDF file a minute off when the save dialog
+  stayed open past the minute.
+- Files and Home list the PDFs you open or save, as references only
+  (ADR-0009): search by name, filter by where they came from, sort them into
+  folders, open them again with a tap. Android keeps read access to those files
+  only. "Remember files" in Settings turns it off and forgets them all.
+- The job history now records what you save with each tool, and Settings shows
+  it. Until now its controls existed but nothing was ever recorded.
+- Every row in Settings now works:
+  - App Lock asks for a PIN of 4 to 12 digits when the app starts and when it
+    returns after a minute away, on its own keypad, and keeps the app out of
+    screenshots and the recents view. The Rust store keeps only a salted
+    PBKDF2-HMAC-SHA256 hash, in a table no backup or setting can reach, and
+    makes tries wait after five wrong PINs (30 seconds, doubling to 15
+    minutes), across restarts. It keeps others out of the app; it does not
+    encrypt anything, and the row says so.
+  - On iOS, the App Lock text leaves out screenshots, which are not blocked
+    there yet, and says that a forgotten PIN means installing the app again.
+  - Biometric Unlock uses Android's own prompt (Android 9 and later). The app
+    learns only whether it succeeded. It adds the `USE_BIOMETRIC` permission.
+  - Default picture format sets what Convert starts with.
+  - Storage used shows what the app keeps on the device, and Clear cache
+    removes its temporary files.
+- Added Security check (Tools, phase 8): pick any file to see what it really
+  is and what in it could act on its own or mislead, before opening it.
+  - The file is identified by content, never by name. It reports programs,
+    disguised or wrong names, Office macros, ActiveX, embedded objects,
+    content loaded from elsewhere (with the host), XML entity declarations,
+    scripts, unsafe archive entries, decompression bombs and more. For PDFs
+    it shows what the pre-check finds.
+  - `paperwarden-inspect` is bounded safe Rust: nothing is run, fetched,
+    extracted to disk or decoded as a picture, and parts are inflated in
+    memory against one budget. What it cannot read it reports as not
+    checked. It has its own fuzz target, `file_inspect`.
+  - The screen says it is not an antivirus and never calls a file safe.
+- Added Find text to redact (in Redact, phase 9): search a PDF for text that
+  looks sensitive, or for typed words such as a name, and choose which finds
+  to black out. Each becomes a box that can still be changed on the page.
+  - It looks for email addresses, phone numbers, card numbers (Luhn check),
+    IBANs (check digits and country length), US social security numbers and
+    IPv4 addresses. The detector is bounded safe Rust
+    (`paperwarden_core::sensitive`) without regular expressions.
+  - A new service call reads every page's text with PDFium in the isolated
+    process and answers with each find's page, text and boxes, in the page
+    as shown (rotation and crop box included). The app checks the answer
+    before using it. Nothing searched for or found is stored or logged.
+  - The screen says that finds are suggestions, that names and addresses
+    are not recognized, and how many pages have no text to search.
+- Added Convert (Tools and Home, #126), built only on engines the app
+  already runs in its isolated service:
+  - PDF to pictures: each page drawn by PDFium as PNG or JPEG, at up to
+    1200, 2000 or 3500 pixels, saved together in a folder the user chooses
+    (the Storage Access Framework's folder picker; no permission).
+  - PDF to text: the text PDFium reads on every page, shown, copied or
+    saved as a .txt file. A PDF without text points to Recognize text.
+  - Picture to PNG or JPEG: decoded and written again in the image service,
+    optionally no larger than 2048 or 1024 pixels. The result is upright and
+    keeps no metadata (no camera details or location).
+  - The app never decodes a picture: it checks a converted file's structure
+    (format, size, complete) before saving it, and encodes page pictures
+    from the render service's verified PPM.
+  - Pictures to PDF links to Images to PDF. Word, Excel and PowerPoint are
+    not offered, and the screen says why: there is no Office engine
+    (`ARCHITECTURE.md`, PW-013).
+- The PDF viewer works on iOS (#91, ADR-0007).
+  - iOS has no isolated process, so PDFium renders in the app, behind the
+    same pre-check and render bounds as on Android
+    (`paperwarden_pdf::service::render_in_process`). Android is unchanged.
+  - `scripts/make_pdfium_xcframework.sh` packs the pinned, verified PDFium
+    builds, and the bridge's podspec embeds and signs them in the app.
+  - iOS CI builds the app with PDFium, records the release app's size, and
+    runs the viewer's corpus test on a simulator.
+- Fixed pages being slow to draw on phones: the render service wrote each
+  pixel to its output on its own, millions of writes a page. It now writes
+  them in large pieces.
+- The scripts that fetch PDFium, qpdf and Tesseract work with the Python in
+  Apple's command-line tools (3.9.6), so an iOS build needs no other Python.
 - Added Redact (Tools, #125, phase 9): drag boxes over what others must not
   see, on any pages, and save a redacted copy as a new PDF.
   - Nothing is just covered. In the isolated service, PDFium draws each
@@ -128,8 +222,6 @@ All notable changes will be documented here after the first release baseline.
   - As with Merge, the result can be viewed and saved, and is deleted when
     the screen closes. Results from every tool now live in `<temp>/results`,
     cleared at startup.
-- Fixed: two PDFs drawn at the same moment, before any other, could make one
-  of them fail, because PDFium was loaded twice.
 - The PDF viewer shows the document as one continuous vertical scroll instead
   of one page at a time. Pages are drawn in the isolated renderer one at a
   time, nearest first: the pages on screen, then the next three, then the one

@@ -18,13 +18,14 @@ use paperwarden_core::{
     CancellationToken, JobError, JobId, JobLimits, JobRunner, Notice, Operation, Outcome,
 };
 use paperwarden_pdf_scan::{scan, ActiveContent, HiddenData, Report, ScanError, ScanLimits};
+use paperwarden_qpdf::form::{split_form, Answer, Field, FieldKind};
 use paperwarden_qpdf::service::{
     transform_job, transform_job_drawing, transform_job_many, JobBounds, Pages, ServiceStatus,
 };
 use paperwarden_qpdf::{
     available, check, limit_in_effect, merge_bytes, page_count, transform, transform_bytes, Clean,
     CompressLevel, Drawing, Ink, PageRange, Placement, QpdfError, QpdfProcessor, Redaction,
-    Rotation, Signature, Transform, LIMITS,
+    Rotation, Signature, Transform, Transformed, LIMITS,
 };
 use std::fs;
 use std::io::Write;
@@ -1530,6 +1531,183 @@ fn a_redaction_is_written_only_once_no_text_is_left() {
         transform_bytes(&input, &redaction(2), 64 << 20),
         Err(QpdfError::InvalidArgument(_))
     ));
+}
+
+/// A one-page form: a name, a comment box, a check box, a colour to pick
+/// with radio buttons, a country list, a serial number in cells, and what
+/// must not be offered: a button, a password, a read-only field, a signature
+/// and a field on no page. The names and a value sit on parent fields.
+fn form_pdf() -> Vec<u8> {
+    let state = |name: &str| format!("/AP << /N << /{name} 14 0 R /Off 14 0 R >> >> /AS /Off");
+    let widget = "/Type /Annot /Subtype /Widget";
+    pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /DA (/Helv 0 Tf 0 0 1 rg) /XFA 14 0 R \
+         /Fields [4 0 R 6 0 R 7 0 R 8 0 R 11 0 R 12 0 R 13 0 R 15 0 R 16 0 R 17 0 R 18 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Annots [5 0 R 6 0 R 7 0 R 9 0 R \
+         10 0 R 11 0 R 12 0 R 13 0 R 15 0 R 16 0 R 17 0 R] >>",
+        "<< /T (person) /FT /Tx /V (Old) /Kids [5 0 R] >>",
+        &format!("<< {widget} /T (name) /TU (Full  name) /Ff 2 /Rect [72 700 272 720] /Parent 4 0 R /RV (<b>) >>"),
+        &format!("<< {widget} /FT /Tx /T (notes) /Ff 4096 /Rect [72 600 272 680] /DA (/F 9 Tf 0 g) /MK << /BG [1 1 0] /BC [0] >> >>"),
+        &format!("<< {widget} /FT /Btn /T (agree) /Rect [72 580 82 590] {} >>", state("Yes")),
+        "<< /FT /Btn /Ff 32768 /T (colour) /Kids [9 0 R 10 0 R] /Opt [(Red one) (Blue one)] >>",
+        &format!("<< {widget} /Parent 8 0 R /Rect [72 560 82 570] {} >>", state("0")),
+        &format!("<< {widget} /Parent 8 0 R /Rect [92 560 102 570] {} >>", state("1")),
+        &format!("<< {widget} /FT /Ch /Ff 131072 /T (country) /Opt [[(PL) (Poland)] [(HU) (Hungary)]] /V (PL) /Rect [72 540 172 555] >>"),
+        &format!("<< {widget} /FT /Tx /Ff 16777216 /MaxLen 4 /T (serial) /Rect [72 520 172 535] /MK << /R 90 >> >>"),
+        &format!("<< {widget} /FT /Btn /Ff 65536 /T (print) /Rect [0 0 9 9] >>"),
+        &stream("<xdp>Old</xdp>"),
+        &format!("<< {widget} /FT /Tx /Ff 8192 /T (secret) /Rect [0 0 9 9] >>"),
+        &format!("<< {widget} /FT /Tx /Ff 1 /T (fixed) /Rect [0 0 9 9] >>"),
+        &format!("<< {widget} /FT /Sig /T (sign) /Rect [0 0 9 9] >>"),
+        &format!("<< {widget} /FT /Tx /T (nowhere) /Rect [0 0 9 9] >>"),
+    ])
+}
+
+fn read_form(pdf: &[u8]) -> Vec<Field> {
+    let list = transform_bytes(pdf, &Transform::ReadForm, 1 << 20).unwrap();
+    split_form(&list.bytes).unwrap()
+}
+
+fn fill_form(pdf: &[u8], values: &[(&str, &str)]) -> Result<Transformed, QpdfError> {
+    let fields = read_form(pdf);
+    let answers = values
+        .iter()
+        .map(|(label, value)| Answer {
+            field: fields
+                .iter()
+                .find(|field| field.label == *label)
+                .unwrap()
+                .id,
+            value: (*value).to_owned(),
+        })
+        .collect();
+    let transform = Transform::FillForm { answers };
+    // As the service gets it.
+    let sent = Transform::decode(&transform.encode().unwrap()).unwrap();
+    assert_eq!(sent, transform);
+    transform_bytes(pdf, &sent, 1 << 20)
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_form_lists_what_a_user_can_fill_in() {
+    let fields = read_form(&form_pdf());
+    let listed: Vec<_> = fields
+        .iter()
+        .map(|field| (field.label.as_str(), field.kind, field.value.as_str()))
+        .collect();
+    let text = |multiline, max_chars| FieldKind::Text {
+        multiline,
+        max_chars,
+    };
+    assert_eq!(
+        listed,
+        [
+            ("Full name", text(false, 0), "Old"),
+            ("notes", text(true, 0), ""),
+            ("agree", FieldKind::Check, ""),
+            ("colour", FieldKind::Choice { editable: false }, ""),
+            ("country", FieldKind::Choice { editable: false }, "Poland"),
+            ("serial", text(false, 4), ""),
+        ]
+    );
+    assert!(fields[0].required && !fields[1].required);
+    assert_eq!(fields[3].options, ["Red one", "Blue one"]);
+    assert_eq!(fields[4].options, ["Poland", "Hungary"]);
+    // A PDF without a form has none.
+    assert_eq!(
+        read_form(&pdf_of(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>"
+        ])),
+        []
+    );
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_form_is_filled_in_and_drawn() {
+    let values = [
+        ("Full name", "Zoë Šimi"),
+        ("notes", "one\ntwo"),
+        ("agree", "1"),
+        ("colour", "Blue one"),
+        ("country", "Hungary"),
+        ("serial", "A1"),
+    ];
+    let filled = fill_form(&form_pdf(), &values).unwrap().bytes;
+    let again = read_form(&filled);
+    for (label, value) in values {
+        let field = again.iter().find(|field| field.label == label).unwrap();
+        assert_eq!(field.value, value);
+    }
+    let raw = String::from_utf8_lossy(&filled);
+    assert!(
+        raw.contains("/V (HU)"),
+        "the stored value, not the shown one"
+    );
+    assert!(raw.contains("/AS /Yes") && raw.contains("/AS /1"));
+    assert!(!raw.contains("/RV") && !raw.contains("/XFA"));
+    let drawn = String::from_utf8_lossy(&stream_text(&filled)).into_owned();
+    assert!(drawn.contains("<5A6FEB208A696D69"), "not drawn: {drawn}");
+    assert!(drawn.contains("<6F6E65> Tj") && drawn.contains("<74776F> Tj"));
+    assert!(drawn.contains("1.000 1.000 0.000 rg 0 0 200.00 80.00 re f"));
+    assert!(drawn.contains("<41> Tj") && drawn.contains("<31> Tj"));
+
+    // Emptied again: nothing is left of the old values.
+    let emptied = values.map(|(label, _)| (label, ""));
+    let empty = fill_form(&filled, &emptied).unwrap().bytes;
+    assert!(read_form(&empty).iter().all(|field| field.value.is_empty()));
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn answers_a_field_does_not_take_are_refused() {
+    let pdf = form_pdf();
+    for (label, value) in [
+        ("serial", "12345"),
+        ("Full name", "two\nlines"),
+        ("agree", "yes"),
+        ("colour", "Green one"),
+        ("country", "France"),
+    ] {
+        assert_eq!(
+            fill_form(&pdf, &[(label, value)]).unwrap_err(),
+            QpdfError::Failed,
+            "{label}"
+        );
+    }
+    // The button, the read-only field, the hidden ones, and past the end.
+    for field in [6, 8, 9, 99] {
+        let transform = Transform::FillForm {
+            answers: vec![Answer {
+                field,
+                value: "x".into(),
+            }],
+        };
+        assert_eq!(
+            transform_bytes(&pdf, &transform, 1 << 20).unwrap_err(),
+            QpdfError::OutsideDocument,
+            "{field}"
+        );
+    }
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_form_that_contains_itself_is_refused_not_followed() {
+    let pdf = pdf_of(&[
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [4 0 R] >> >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] >>",
+        "<< /T (a) /Kids [4 0 R 4 0 R] >>",
+    ]);
+    assert_eq!(
+        transform_bytes(&pdf, &Transform::ReadForm, 1 << 20).unwrap_err(),
+        QpdfError::Failed
+    );
 }
 
 /// [`secrets`] with nothing in streams of its own, and other parts of the

@@ -11,10 +11,13 @@ description = "Local settings, job history, workflows and the optional search in
 workspace = true
 
 [dependencies]
+# App Lock keeps its PIN only as a salted hash.
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
 # Parses backup files (#64) in safe Rust; values only, no derive macros.
 # float_roundtrip: numbers in a workflow must survive export and import
 # exactly (the backup_parse fuzz target found one drifting on each pass).
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+sha2 = { version = "0.11", default-features = false }
 
 # SQLite compiled from source everywhere except iOS, which uses the system's
 # own SQLite (ADR-0006, amended 2026-11-30): the bundled copy calls fstatfs on

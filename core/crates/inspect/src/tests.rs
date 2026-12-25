@@ -1,0 +1,293 @@
+use std::path::Path;
+
+use super::*;
+
+fn corpus(relative: &str) -> Vec<u8> {
+    std::fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../../tests/corpus")
+            .join(relative),
+    )
+    .expect("a corpus file")
+}
+
+fn run(data: &[u8], name: Option<&str>) -> Report {
+    inspect(data, name, &CancellationToken::new()).expect("not cancelled")
+}
+
+fn kinds(report: &Report) -> Vec<FindingKind> {
+    report.findings.iter().map(|finding| finding.kind).collect()
+}
+
+fn details(report: &Report, kind: FindingKind) -> &[String] {
+    &report
+        .findings
+        .iter()
+        .find(|finding| finding.kind == kind)
+        .expect("the finding")
+        .details
+}
+
+#[test]
+fn ordinary_files_have_no_findings() {
+    for (path, name, kind) in [
+        ("valid/office/minimal.docx", "a.docx", FileKind::Word),
+        ("valid/office/minimal.xlsx", "a.xlsx", FileKind::Excel),
+        ("valid/office/minimal.odt", "a.odt", FileKind::OpenDocument),
+        ("valid/archive/two-files.zip", "a.zip", FileKind::Zip),
+        (
+            "valid/archive/legacy-cp437-name.zip",
+            "a.zip",
+            FileKind::Zip,
+        ),
+        ("valid/archive/utf8-names.zip", "a.zip", FileKind::Zip),
+        ("valid/image/2x2.png", "a.png", FileKind::Image),
+        ("valid/image/2x2.bmp", "a.bmp", FileKind::Image),
+        ("valid/image/8x8.jpg", "a.JPG", FileKind::Image),
+        ("valid/image/8x8.tiff", "a.tiff", FileKind::Image),
+        ("valid/image/8x8.webp", "a.webp", FileKind::Image),
+        ("valid/minimal.txt", "a.txt", FileKind::Text),
+        ("valid/pdf/one-page.pdf", "a.pdf", FileKind::Pdf),
+    ] {
+        let report = run(&corpus(path), Some(name));
+        assert_eq!((report.kind, kinds(&report)), (kind, vec![]), "{path}");
+    }
+}
+
+#[test]
+fn hostile_files_are_reported_for_what_they_do() {
+    for (path, kind, finding) in [
+        (
+            "office/macro-part.docm",
+            FileKind::Word,
+            FindingKind::Macros,
+        ),
+        (
+            "office/remote-template.docx",
+            FileKind::Word,
+            FindingKind::RemoteContent,
+        ),
+        (
+            "office/xml-entity-expansion.xlsx",
+            FileKind::Excel,
+            FindingKind::EntityDeclarations,
+        ),
+        (
+            "office/xml-external-entity.docx",
+            FileKind::Word,
+            FindingKind::EntityDeclarations,
+        ),
+        (
+            "archive/absolute-path.zip",
+            FileKind::Zip,
+            FindingKind::UnsafePaths,
+        ),
+        (
+            "archive/backslash-traversal.zip",
+            FileKind::Zip,
+            FindingKind::UnsafePaths,
+        ),
+        (
+            "archive/path-traversal.zip",
+            FileKind::Zip,
+            FindingKind::UnsafePaths,
+        ),
+        (
+            "archive/bidi-filename.zip",
+            FileKind::Zip,
+            FindingKind::DisguisedEntries,
+        ),
+        (
+            "archive/case-collision.zip",
+            FileKind::Zip,
+            FindingKind::DuplicateEntries,
+        ),
+        (
+            "archive/duplicate-names.zip",
+            FileKind::Zip,
+            FindingKind::DuplicateEntries,
+        ),
+        (
+            "archive/nested-depth-6.zip",
+            FileKind::Zip,
+            FindingKind::NestedArchives,
+        ),
+        (
+            "archive/symlink-entry.zip",
+            FileKind::Zip,
+            FindingKind::LinkEntries,
+        ),
+        (
+            "archive/zip-bomb.zip",
+            FileKind::Zip,
+            FindingKind::ExpandsTooMuch,
+        ),
+        (
+            "image/huge-dimensions.png",
+            FileKind::Image,
+            FindingKind::HugeImage,
+        ),
+        (
+            "svg/script-and-external-refs.svg",
+            FileKind::Svg,
+            FindingKind::Scripts,
+        ),
+        (
+            "svg/script-and-external-refs.svg",
+            FileKind::Svg,
+            FindingKind::RemoteContent,
+        ),
+        (
+            "html/remote-resources.html",
+            FileKind::WebPage,
+            FindingKind::Scripts,
+        ),
+        (
+            "html/remote-resources.html",
+            FileKind::WebPage,
+            FindingKind::RemoteContent,
+        ),
+        (
+            "html/remote-resources.html",
+            FileKind::WebPage,
+            FindingKind::WebLinks,
+        ),
+    ] {
+        let report = run(&corpus(&format!("security/{path}")), None);
+        assert_eq!(report.kind, kind, "{path}");
+        assert!(kinds(&report).contains(&finding), "{path}: {report:?}");
+    }
+    let remote = run(&corpus("security/office/remote-template.docx"), None);
+    assert_eq!(
+        details(&remote, FindingKind::RemoteContent),
+        ["paperwarden.invalid"]
+    );
+}
+
+#[test]
+fn damaged_packages_are_reported() {
+    for path in [
+        "archive/bad-central-directory.zip",
+        "archive/truncated.zip",
+        "office/truncated.docx",
+    ] {
+        let report = run(&corpus(&format!("malformed/{path}")), None);
+        assert_eq!(kinds(&report), [FindingKind::Damaged], "{path}");
+    }
+}
+
+#[test]
+fn a_name_is_checked_against_the_content() {
+    let program = b"MZ\x90\0 a program";
+    let report = run(program, Some("invoice.pdf"));
+    assert_eq!(report.kind, FileKind::Program);
+    assert_eq!(
+        kinds(&report),
+        [FindingKind::Program, FindingKind::WrongExtension]
+    );
+    assert_eq!(details(&report, FindingKind::WrongExtension), [".pdf"]);
+
+    for name in [
+        "invoice.pdf.exe",
+        "invoice.pdf   .exe",
+        "photo\u{202E}gnp.exe",
+    ] {
+        let report = run(program, Some(name));
+        assert_eq!(
+            kinds(&report),
+            [FindingKind::Program, FindingKind::DisguisedName],
+            "{name}"
+        );
+        let shown = &details(&report, FindingKind::DisguisedName)[0];
+        assert!(!shown.contains('\u{202E}'), "{shown}");
+    }
+    // An honest program is only a program, and a version is no disguise.
+    assert_eq!(
+        kinds(&run(program, Some("setup-1.2.exe"))),
+        [FindingKind::Program]
+    );
+    // Script text is a program by its name.
+    assert_eq!(run(b"echo hello", Some("run.bat")).kind, FileKind::Program);
+    assert_eq!(
+        run(b"<html><script>x</script>", Some("page.hta")).kind,
+        FileKind::Program
+    );
+    // An unknown extension or none says nothing.
+    assert_eq!(kinds(&run(b"hello", Some("notes.xyz"))), []);
+    assert_eq!(kinds(&run(b"hello", Some("README"))), []);
+}
+
+#[test]
+fn older_office_files_say_they_were_not_fully_checked() {
+    let mut data = vec![0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+    data.extend([0; 512]);
+    assert_eq!(
+        kinds(&run(&data, Some("a.doc"))),
+        [FindingKind::NotFullyChecked]
+    );
+    data.extend("_VBA_PROJECT".encode_utf16().flat_map(u16::to_le_bytes));
+    assert_eq!(
+        kinds(&run(&data, Some("a.doc"))),
+        [FindingKind::Macros, FindingKind::NotFullyChecked]
+    );
+    assert_eq!(
+        kinds(&run(b"{\\rtf1 {\\object\\objdata 00}}", Some("a.rtf"))),
+        [FindingKind::EmbeddedObjects, FindingKind::NotFullyChecked]
+    );
+}
+
+#[test]
+fn a_remote_address_is_shown_by_its_host() {
+    use markup::remote_host;
+    for (address, host) in [
+        ("https://example.com/a?b", Some("example.com")),
+        ("//cdn.example.com/x.js", Some("cdn.example.com")),
+        ("\\\\server\\share", Some("server")),
+        ("https://bank.example@evil.example/", Some("evil.example")),
+        ("file://server/share", Some("file://server")),
+        ("file:///etc/passwd", None),
+        ("mailto:me@example.com", None),
+        ("#here", None),
+    ] {
+        assert_eq!(remote_host(address).as_deref(), host, "{address}");
+    }
+}
+
+#[test]
+fn details_are_few_and_short() {
+    let links: String = (0..50)
+        .map(|n| format!("<a href='https://{n}.{}'>", "x".repeat(300)))
+        .collect();
+    let report = run(format!("<html>{links}").as_bytes(), None);
+    let hosts = details(&report, FindingKind::WebLinks);
+    assert_eq!(hosts.len(), MAX_DETAILS);
+    assert!(hosts
+        .iter()
+        .all(|host| host.chars().count() == MAX_DETAIL_CHARS));
+}
+
+#[test]
+fn cutting_or_changing_a_file_never_panics() {
+    for path in [
+        "valid/office/minimal.docx",
+        "valid/office/minimal.odt",
+        "security/office/remote-template.docx",
+        "security/svg/script-and-external-refs.svg",
+        "security/html/remote-resources.html",
+    ] {
+        let data = corpus(path);
+        for end in 0..data.len() {
+            run(&data[..end], Some("a.docx"));
+            let mut changed = data.clone();
+            changed[end] ^= 0xFF;
+            run(&changed, None);
+        }
+    }
+}
+
+#[test]
+fn cancelling_stops_it() {
+    let token = CancellationToken::new();
+    token.cancel();
+    assert_eq!(inspect(b"hello", None, &token), Err(Cancelled));
+}

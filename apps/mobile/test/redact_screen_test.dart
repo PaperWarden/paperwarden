@@ -1,12 +1,15 @@
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/documents/document_picker.dart';
+import 'package:paperwarden/documents/find_backend.dart';
 import 'package:paperwarden/documents/pdf_tools_backend.dart';
 import 'package:paperwarden/documents/redaction_marks.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
+import 'package:paperwarden/screens/find_to_redact_screen.dart';
 import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/pdf_tool_screen.dart'
     show pdfToolsBackendProvider;
@@ -14,6 +17,7 @@ import 'package:paperwarden/screens/redact_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart'
     show documentPickerProvider, viewerBackendProvider;
 import 'package:paperwarden/src/rust/api/document.dart';
+import 'package:paperwarden/src/rust/api/find.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/src/rust/api/transform.dart';
 import 'package:paperwarden/theme/app_theme.dart';
@@ -90,6 +94,36 @@ class _FakeBackend implements PdfToolsBackend {
   void discard(ResultPdf result) => discarded.add(result);
 }
 
+class _FakeFind implements FindBackend {
+  final asked = <String?>[];
+  BridgeErrorKind? failWith;
+  PdfFindings findings = const PdfFindings(
+    pageCount: 3,
+    pagesWithoutText: 0,
+    more: false,
+    finds: [],
+  );
+
+  @override
+  Future<PdfFindings> find(
+    String path,
+    ViewerCancel cancel, {
+    String? words,
+  }) async {
+    asked.add(words);
+    final kind = failWith;
+    if (kind != null) throw BridgeError(kind: kind, message: 'test');
+    return findings;
+  }
+}
+
+PdfFind _find(int page, FindKind kind, String text, List<int> areas) => PdfFind(
+      page: page,
+      kind: kind,
+      text: text,
+      areas: Uint16List.fromList(areas),
+    );
+
 /// Draws any page of a [pages]-page document, or fails if [fail].
 class _Viewer implements ViewerBackend {
   _Viewer(this.image, {this.pages = 3, this.fail = false});
@@ -123,6 +157,7 @@ void main() {
   late ui.Image image;
   late _FakeBackend backend;
   late _FakeCopy copy;
+  late _FakeFind finder;
 
   setUpAll(() async {
     image = await createTestImage(width: 600, height: 800);
@@ -130,6 +165,7 @@ void main() {
 
   setUp(() {
     backend = _FakeBackend();
+    finder = _FakeFind();
     copy = _FakeCopy('/private/picked/lease.pdf');
   });
 
@@ -147,6 +183,7 @@ void main() {
       overrides: [
         pdfToolsBackendProvider.overrideWithValue(backend),
         viewerBackendProvider.overrideWithValue(viewer),
+        findBackendProvider.overrideWithValue(finder),
         documentPickerProvider.overrideWithValue(_QueuePicker([picked])),
       ],
       child: MaterialApp(
@@ -273,6 +310,72 @@ void main() {
     await tester.pump();
     expect(find.text(tooManyBoxesMessage), findsOneWidget);
     expect(find.text('$maxRedactions boxes on 1 page'), findsOneWidget);
+  });
+
+  testWidgets('chosen finds become boxes on their pages', (tester) async {
+    final viewer = await show(tester);
+    finder.findings = PdfFindings(
+      pageCount: 3,
+      pagesWithoutText: 1,
+      more: false,
+      finds: [
+        _find(2, FindKind.email, 'jo@example.com', [6554, 6554, 13107, 3277]),
+        _find(2, FindKind.phone, '555-123-4567', [0, 0, 100, 100]),
+        // One find over two lines has two boxes.
+        _find(3, FindKind.email, 'a@b.org', [1, 2, 3, 4, 5, 6, 7, 8]),
+      ],
+    );
+    await tester.tap(find.text('Find text to redact'));
+    await tester.pumpAndSettle();
+    expect(find.text(whatIsFoundMessage), findsOneWidget);
+    await tester.tap(find.text(findSensitiveLabel));
+    await tester.pumpAndSettle();
+    expect(finder.asked, [null]);
+    expect(find.text(checkFindsMessage), findsOneWidget);
+    expect(find.text(unsearchedMessage(1, 3)), findsOneWidget);
+    expect(find.text('Email addresses (2)'), findsOneWidget);
+    expect(find.text('Mark 3 for redaction'), findsOneWidget);
+
+    await tester.tap(find.text('555-123-4567'));
+    await tester.pump();
+    await tester.tap(find.text('Mark 2 for redaction'));
+    await tester.pumpAndSettle();
+    expect(find.text('3 boxes on 2 pages'), findsOneWidget);
+    // Page 1 has none, so the first page with one is shown.
+    expect(viewer.drawn.last, 1);
+
+    await tester.tap(find.widgetWithText(FilledButton, 'Redact'));
+    await tester.pumpAndSettle();
+    final sent = backend.transforms.single.redaction!;
+    expect(sent.pages, [2, 3, 3]);
+    // Never smaller than what was found.
+    expect(sent.areas[0], lessThanOrEqualTo(6554));
+    expect(sent.areas[0] + sent.areas[2], greaterThanOrEqualTo(6554 + 13107));
+  });
+
+  testWidgets('typed words are searched, and nothing found is no promise',
+      (tester) async {
+    await show(tester);
+    await tester.tap(find.text('Find text to redact'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    expect(finder.asked, isEmpty, reason: 'no words to look for');
+    await tester.enterText(find.byType(TextField), ' John Smith ');
+    await tester.testTextInput.receiveAction(TextInputAction.search);
+    await tester.pumpAndSettle();
+    expect(finder.asked, ['John Smith']);
+    expect(find.text(nothingFoundMessage), findsOneWidget);
+    expect(find.textContaining('for redaction'), findsNothing);
+
+    finder.failWith = BridgeErrorKind.timedOut;
+    await tester.tap(find.byTooltip('Search'));
+    await tester.pumpAndSettle();
+    expect(
+        find.text(findFailureReason(BridgeErrorKind.timedOut)), findsOneWidget);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('No boxes yet'), findsOneWidget);
   });
 
   testWidgets('an unreadable PDF says so', (tester) async {

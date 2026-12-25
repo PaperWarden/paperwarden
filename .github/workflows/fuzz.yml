@@ -14,6 +14,7 @@ on:
       - "core/Cargo.lock"
       - "fuzz/**"
       - "scripts/fetch_qpdf.py"
+      - "scripts/tar_files.py"
       - ".github/workflows/fuzz.yml"
   schedule:
     - cron: "43 2 * * 4"
@@ -30,7 +31,7 @@ jobs:
       fail-fast: false
       matrix:
         target:
-          [job_id, archive_entry_path, magic_bytes, job_pipeline, store_search, backup_parse, pdf_scan, transform_spec, qpdf_transform]
+          [job_id, archive_entry_path, magic_bytes, job_pipeline, store_search, backup_parse, pdf_scan, transform_spec, qpdf_transform, file_inspect]
     # cargo-fuzz needs a Cargo project in the working directory; the fuzz
     # crate lives outside the core workspace, so point at it explicitly.
     defaults:
