@@ -8,6 +8,7 @@ on:
       - ".github/workflows/ios.yml"
       - "scripts/fetch_pdfium.py"
       - "scripts/fetch_qpdf.py"
+      - "scripts/tar_files.py"
       - "tests/corpus/**"
   push:
     branches: [main]
@@ -17,6 +18,7 @@ on:
       - ".github/workflows/ios.yml"
       - "scripts/fetch_pdfium.py"
       - "scripts/fetch_qpdf.py"
+      - "scripts/tar_files.py"
       - "tests/corpus/**"
 
 permissions:
