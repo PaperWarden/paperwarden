@@ -12,6 +12,8 @@ All notable changes will be documented here after the first release baseline.
     makes tries wait after five wrong PINs (30 seconds, doubling to 15
     minutes), across restarts. It keeps others out of the app; it does not
     encrypt anything, and the row says so.
+  - On iOS, the App Lock text leaves out screenshots, which are not blocked
+    there yet, and says that a forgotten PIN means installing the app again.
   - Biometric Unlock uses Android's own prompt (Android 9 and later). The app
     learns only whether it succeeded. It adds the `USE_BIOMETRIC` permission.
   - Default picture format sets what Convert starts with.

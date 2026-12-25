@@ -168,8 +168,11 @@ class _LockSettings extends ConsumerWidget {
     return GroupedList(children: [
       ListRow(
         title: 'App Lock',
-        subtitle: 'Ask for a PIN to open the app, and keep it out of '
-            'screenshots. It does not encrypt your files.',
+        // iOS has no counterpart to Android's screenshot block yet (#132).
+        subtitle: Theme.of(context).platform == TargetPlatform.iOS
+            ? 'Ask for a PIN to open the app. It does not encrypt your files.'
+            : 'Ask for a PIN to open the app, and keep it out of '
+                'screenshots. It does not encrypt your files.',
         trailing: Switch(value: lock.enabled, onChanged: (_) => toggle()),
         onTap: toggle,
       ),
