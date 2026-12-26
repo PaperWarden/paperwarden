@@ -1664,6 +1664,50 @@ fn a_form_is_filled_in_and_drawn() {
 
 #[test]
 #[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_typed_choice_is_kept_as_it_was_typed() {
+    // The country list, now with room to type.
+    let form = String::from_utf8(form_pdf()).unwrap();
+    let pdf = form.replace("/Ff 131072 /T (country)", "/Ff 393216 /T (country)");
+    assert_ne!(pdf, form);
+    let country = |pdf: &[u8]| {
+        let fields = read_form(pdf);
+        let field = fields.iter().find(|field| field.label == "country");
+        field.unwrap().value.clone()
+    };
+    let editable = FieldKind::Choice { editable: true };
+    assert!(read_form(pdf.as_bytes())
+        .iter()
+        .any(|field| field.label == "country" && field.kind == editable));
+    let long = "x ".repeat(2000);
+    for typed in [
+        "Norway",
+        "Norway ",
+        " Norway",
+        "New  York",
+        "Norway\u{a0}",
+        " ",
+        &long,
+    ] {
+        let filled = fill_form(pdf.as_bytes(), &[("country", typed), ("notes", "kept")])
+            .unwrap_or_else(|error| panic!("{typed:?}: {error:?}"))
+            .bytes;
+        assert_eq!(country(&filled), typed);
+    }
+    // One the list has, by what it shows and by what it stores.
+    for typed in ["Hungary", "HU"] {
+        let filled = fill_form(pdf.as_bytes(), &[("country", typed)])
+            .unwrap_or_else(|error| panic!("{typed:?}: {error:?}"))
+            .bytes;
+        assert_eq!(country(&filled), "Hungary");
+    }
+    assert_eq!(
+        fill_form(pdf.as_bytes(), &[("country", "two\nlines")]).unwrap_err(),
+        QpdfError::Failed
+    );
+}
+
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
 fn answers_a_field_does_not_take_are_refused() {
     let pdf = form_pdf();
     for (label, value) in [

@@ -1252,9 +1252,10 @@ pub(crate) fn transform_memory(
         check.read(&result.bytes, None)?;
         let fields = check.fields()?;
         let kept = answers.iter().all(|answer| {
-            fields
-                .iter()
-                .any(|field| field.id == answer.field && field.value == answer.value)
+            fields.iter().any(|field| {
+                field.id == answer.field
+                    && (field.value == answer.value || check.stores(field, &answer.value))
+            })
         });
         drop(check);
         if !kept {
@@ -2127,11 +2128,32 @@ impl Document {
                 let first = self.items(value).first().copied().unwrap_or(value);
                 let text = self.text(first).unwrap_or_default();
                 all.iter().find(|(value, _)| *value == text).map_or_else(
-                    || short(&text, form::MAX_VALUE_CHARS),
+                    // Typed, so as it was typed: spaces count.
+                    || {
+                        text.replace("\r\n", " ")
+                            .replace(['\r', '\n'], " ")
+                            .chars()
+                            .take(form::MAX_VALUE_CHARS)
+                            .collect()
+                    },
                     |(_, shown)| shown.clone(),
                 )
             }
         }
+    }
+
+    /// Whether `field`, a list with room to type, stores exactly `value`.
+    /// Someone can type what an option stores ("HU"); the field then reads
+    /// back as what that option shows ("Hungary").
+    fn stores(&self, field: &form::Field, value: &str) -> bool {
+        let editable = form::FieldKind::Choice { editable: true };
+        let leaves = self.leaves(self.form()).unwrap_or_default();
+        field.kind == editable
+            && usize::try_from(field.id)
+                .ok()
+                .and_then(|at| leaves.get(at))
+                .and_then(|leaf| self.text(self.inherited(leaf, c"/V")?))
+                .is_some_and(|stored| stored == value)
     }
 
     /// The fields a user can fill in, in reading order.

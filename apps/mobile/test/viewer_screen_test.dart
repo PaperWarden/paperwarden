@@ -198,6 +198,18 @@ void main() {
     expect(offset(), start);
   });
 
+  testWidgets('find: the keyboard does not learn the words', (tester) async {
+    await show(tester, FakeBackend(),
+        finder: FakeFinder((_) async => _findings([1])));
+    await tester.pumpAndSettle();
+    await findWords(tester, 'rent');
+    await tester.pumpAndSettle();
+    final field = tester.widget<TextField>(find.byType(TextField));
+    expect(field.autocorrect, isFalse);
+    expect(field.enableSuggestions, isFalse);
+    expect(field.enableIMEPersonalizedLearning, isFalse);
+  });
+
   testWidgets('find: Back closes the find bar, not the document',
       (tester) async {
     late ViewerCancel searching;
