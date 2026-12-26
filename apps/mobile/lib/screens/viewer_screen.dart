@@ -2,13 +2,16 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/viewer_backend.dart';
+import '../documents/find_backend.dart';
 import '../library/library.dart';
 import '../src/rust/api/document.dart';
+import '../src/rust/api/find.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -67,6 +70,9 @@ Future<void> openPickedPdf(BuildContext context, WidgetRef ref) async {
 /// one behind. Pages near the reader keep their pixels; far ones release
 /// them, and a render that falls far behind the reader is stopped
 /// ([PageStore]).
+///
+/// Find looks for words on every page, in the isolated service too, and marks
+/// them on the pages.
 class ViewerScreen extends ConsumerStatefulWidget {
   const ViewerScreen({super.key, required this.path, this.name});
 
@@ -116,6 +122,16 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   final _scroll = ScrollController();
   final _header = GlobalKey();
   var _current = 0;
+
+  /// Whether the find bar is open.
+  var _finding = false;
+  final _words = TextEditingController();
+  ViewerCancel? _search;
+  PdfFindings? _found;
+  BridgeErrorKind? _findFailed;
+
+  /// The match the reader is at.
+  var _match = 0;
 
   /// Each page's height in the list, with the gap below it.
   double? _extent;
@@ -176,8 +192,81 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
     }
   }
 
+  Future<void> _find() async {
+    final words = _words.text.trim();
+    _search?.cancel();
+    if (words.isEmpty) return;
+    final cancel = ViewerCancel();
+    setState(() {
+      _search = cancel;
+      _found = null;
+      _findFailed = null;
+      _match = 0;
+    });
+    PdfFindings? found;
+    BridgeErrorKind? failed;
+    try {
+      found = await ref
+          .read(findBackendProvider)
+          .find(widget.path, cancel, words: words);
+    } on BridgeError catch (error) {
+      if (error.kind != BridgeErrorKind.cancelled) failed = error.kind;
+    }
+    if (!mounted || !identical(_search, cancel)) return;
+    // Start from the page being read.
+    final here = found?.finds.indexWhere((find) => find.page > _current) ?? -1;
+    setState(() {
+      _search = null;
+      _found = found;
+      _findFailed = failed;
+      _match = math.max(here, 0);
+    });
+    _showMatch();
+  }
+
+  void _closeFind() {
+    _search?.cancel();
+    _words.clear();
+    setState(() {
+      _finding = false;
+      _search = null;
+      _found = null;
+      _findFailed = null;
+    });
+  }
+
+  /// Moves [by] matches, round to the other end after the last.
+  void _step(int by) {
+    final count = _found?.finds.length ?? 0;
+    if (count == 0) return;
+    setState(() => _match = (_match + by) % count);
+    _showMatch();
+  }
+
+  /// Scrolls the current match to the upper part of the screen.
+  void _showMatch() {
+    final finds = _found?.finds;
+    final extent = _extent;
+    if (finds == null || finds.isEmpty || extent == null) return;
+    if (!_scroll.hasClients) return;
+    final find = finds[_match];
+    final top = boxesOf(find).firstOrNull?.top ?? 0;
+    final position = _scroll.position;
+    final target = _headerHeight +
+        (find.page - 1) * extent +
+        top * (extent - Space.md) -
+        position.viewportDimension / 4;
+    _scroll.animateTo(
+      target.clamp(0, position.maxScrollExtent),
+      duration: const Duration(milliseconds: 250),
+      curve: Curves.easeOut,
+    );
+  }
+
   @override
   void dispose() {
+    _search?.cancel();
+    _words.dispose();
     switch (_phase) {
       case _Opening(:final cancel):
         cancel.cancel();
@@ -246,34 +335,140 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(
-        title: Text(widget.name ?? 'Document', overflow: TextOverflow.ellipsis),
+    return PopScope(
+      canPop: !_finding,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) _closeFind();
+      },
+      child: Scaffold(
+        backgroundColor: palette.background,
+        appBar: _finding
+            ? AppBar(
+                leading: IconButton(
+                  tooltip: 'Close find',
+                  icon: const Icon(Icons.close),
+                  onPressed: _closeFind,
+                ),
+                title: TextField(
+                  controller: _words,
+                  autofocus: true,
+                  textInputAction: TextInputAction.search,
+                  // Words from a private document must not be learned by the
+                  // keyboard.
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
+                  inputFormatters: [
+                    LengthLimitingTextInputFormatter(maxFindCharacters),
+                  ],
+                  onSubmitted: (_) => _find(),
+                  decoration: const InputDecoration(
+                    hintText: 'Find in this PDF',
+                    border: InputBorder.none,
+                  ),
+                ),
+                actions: [
+                  IconButton(
+                    tooltip: 'Find',
+                    icon: const Icon(Icons.search),
+                    onPressed: () {
+                      FocusScope.of(context).unfocus();
+                      _find();
+                    },
+                  ),
+                ],
+              )
+            : AppBar(
+                title: Text(
+                  widget.name ?? 'Document',
+                  overflow: TextOverflow.ellipsis,
+                ),
+                actions: [
+                  if (phase is _Open)
+                    IconButton(
+                      tooltip: 'Find in this PDF',
+                      icon: const Icon(Icons.search),
+                      onPressed: () => setState(() => _finding = true),
+                    ),
+                ],
+              ),
+        body: SafeArea(
+          child: switch (phase) {
+            null || _Opening() => _Message(
+                busy: true,
+                title: openingLabel,
+                action: phase is _Opening
+                    ? _CancelButton(onPressed: phase.cancel.cancel)
+                    : null,
+              ),
+            _Refused(:final reason) =>
+              _Centered(child: DocumentRefusal(reason)),
+            _Stopped() => const _Message(
+                icon: Icons.stop_circle_outlined,
+                title: cancelledTitle,
+                body: cancelledBody,
+              ),
+            _Failed(:final kind) => _Message(
+                icon: Icons.error_outline,
+                title: failedTitle,
+                body: failureReason(kind),
+              ),
+            _Open() => _pagesView(phase),
+          },
+        ),
       ),
-      body: SafeArea(
-        child: switch (phase) {
-          null || _Opening() => _Message(
-              busy: true,
-              title: openingLabel,
-              action: phase is _Opening
-                  ? _CancelButton(onPressed: phase.cancel.cancel)
-                  : null,
+    );
+  }
+
+  /// What the find bar says: how the search went, and which match is shown.
+  String get _findStatus {
+    final failed = _findFailed;
+    final found = _found;
+    if (failed != null) {
+      return failed == BridgeErrorKind.timedOut
+          ? 'This took too long and was stopped.'
+          : 'Something went wrong while searching.';
+    }
+    if (_search != null) return 'Searching…';
+    if (found == null) return 'Type what to find';
+    final count = found.finds.length;
+    if (count > 0) {
+      return '${_match + 1} of $count${found.more ? '+' : ''}';
+    }
+    return found.pagesWithoutText == found.pageCount
+        ? 'This PDF has no text to search, as in a scan'
+        : 'Not found';
+  }
+
+  Widget _findBar() {
+    final palette = context.palette;
+    final many = (_found?.finds.length ?? 0) > 1;
+    return Row(
+      children: [
+        IconButton(
+          tooltip: 'Previous match',
+          icon: const Icon(Icons.keyboard_arrow_up),
+          onPressed: many ? () => _step(-1) : null,
+        ),
+        Expanded(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(
+              _findStatus,
+              textAlign: TextAlign.center,
+              style: Theme.of(context)
+                  .textTheme
+                  .labelLarge
+                  ?.copyWith(color: palette.text),
             ),
-          _Refused(:final reason) => _Centered(child: DocumentRefusal(reason)),
-          _Stopped() => const _Message(
-              icon: Icons.stop_circle_outlined,
-              title: cancelledTitle,
-              body: cancelledBody,
-            ),
-          _Failed(:final kind) => _Message(
-              icon: Icons.error_outline,
-              title: failedTitle,
-              body: failureReason(kind),
-            ),
-          _Open() => _pagesView(phase),
-        },
-      ),
+          ),
+        ),
+        IconButton(
+          tooltip: 'Next match',
+          icon: const Icon(Icons.keyboard_arrow_down),
+          onPressed: many ? () => _step(1) : null,
+        ),
+      ],
     );
   }
 
@@ -316,6 +511,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                             key: ValueKey(index),
                             store: store,
                             page: index,
+                            marks: [
+                              for (final (at, find)
+                                  in (_found?.finds ?? const <PdfFind>[])
+                                      .indexed)
+                                if (find.page == index + 1)
+                                  (boxes: boxesOf(find), current: at == _match),
+                            ],
                           ),
                         ),
                         childCount: count,
@@ -334,34 +536,38 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
           ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-            child: Row(
-              children: [
-                IconButton(
-                  tooltip: 'Previous page',
-                  icon: const Icon(Icons.chevron_left),
-                  onPressed: _current > 0 ? () => _goTo(_current - 1) : null,
-                ),
-                Expanded(
-                  child: Semantics(
-                    liveRegion: true,
-                    child: Text(
-                      pageLabel(_current + 1, count),
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context)
-                          .textTheme
-                          .labelLarge
-                          ?.copyWith(color: palette.text),
-                    ),
+            child: _finding
+                ? _findBar()
+                : Row(
+                    children: [
+                      IconButton(
+                        tooltip: 'Previous page',
+                        icon: const Icon(Icons.chevron_left),
+                        onPressed:
+                            _current > 0 ? () => _goTo(_current - 1) : null,
+                      ),
+                      Expanded(
+                        child: Semantics(
+                          liveRegion: true,
+                          child: Text(
+                            pageLabel(_current + 1, count),
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context)
+                                .textTheme
+                                .labelLarge
+                                ?.copyWith(color: palette.text),
+                          ),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'Next page',
+                        icon: const Icon(Icons.chevron_right),
+                        onPressed: _current < count - 1
+                            ? () => _goTo(_current + 1)
+                            : null,
+                      ),
+                    ],
                   ),
-                ),
-                IconButton(
-                  tooltip: 'Next page',
-                  icon: const Icon(Icons.chevron_right),
-                  onPressed:
-                      _current < count - 1 ? () => _goTo(_current + 1) : null,
-                ),
-              ],
-            ),
           ),
         ),
       ],
@@ -542,14 +748,65 @@ class PageStore extends ChangeNotifier {
   }
 }
 
+typedef _Mark = ({List<Rect> boxes, bool current});
+
+/// Marks matches on a page shown with [BoxFit.contain].
+class _MarkPainter extends CustomPainter {
+  const _MarkPainter(this.marks, this.page, this.color);
+
+  final List<_Mark> marks;
+  final Size page;
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final shown = Alignment.center.inscribe(
+      applyBoxFit(BoxFit.contain, page, size).destination,
+      Offset.zero & size,
+    );
+    for (final mark in marks) {
+      for (final box in mark.boxes) {
+        final area = Rect.fromLTWH(
+          shown.left + box.left * shown.width,
+          shown.top + box.top * shown.height,
+          box.width * shown.width,
+          box.height * shown.height,
+        ).inflate(1);
+        canvas.drawRect(area, Paint()..color = color.withValues(alpha: 0.25));
+        if (mark.current) {
+          canvas.drawRect(
+            area.inflate(1),
+            Paint()
+              ..style = PaintingStyle.stroke
+              ..strokeWidth = 2
+              ..color = color,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(_MarkPainter old) =>
+      old.marks != marks || old.page != page || old.color != color;
+}
+
 /// One page in the list: its image, or what is happening to it. It holds
 /// its own handle to the image, so the store can release a page at any
 /// time without pulling pixels from under the screen.
 class _PageTile extends StatefulWidget {
-  const _PageTile({super.key, required this.store, required this.page});
+  const _PageTile({
+    super.key,
+    required this.store,
+    required this.page,
+    this.marks = const [],
+  });
 
   final PageStore store;
   final int page;
+
+  /// Matches on this page, in fractions of it.
+  final List<_Mark> marks;
 
   @override
   State<_PageTile> createState() => _PageTileState();
@@ -599,7 +856,21 @@ class _PageTileState extends State<_PageTile> {
         label: label,
         value: source.text.isEmpty ? noPageText : source.text,
         child: ExcludeSemantics(
-          child: RawImage(image: image, fit: BoxFit.contain),
+          child: CustomPaint(
+            foregroundPainter: widget.marks.isEmpty
+                ? null
+                : _MarkPainter(
+                    widget.marks,
+                    Size(image.width.toDouble(), image.height.toDouble()),
+                    context.palette.accent,
+                  ),
+            child: RawImage(
+              image: image,
+              fit: BoxFit.contain,
+              width: double.infinity,
+              height: double.infinity,
+            ),
+          ),
         ),
       );
     }
