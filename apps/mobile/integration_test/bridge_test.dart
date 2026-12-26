@@ -96,6 +96,11 @@ void main() {
       }
 
       final history = await open();
+      // The app may have been used on this device: start from no entries.
+      await history.setEnabled(true);
+      await history.recordSaved('Merge PDFs', 'Used before.pdf');
+      expect((await history.load()).count, greaterThan(0));
+      await history.clear();
       await history.setEnabled(false);
       await history.setFileNames(false);
       final reopened = await open();
