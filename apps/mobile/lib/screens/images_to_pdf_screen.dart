@@ -6,6 +6,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/scan_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -329,6 +330,7 @@ class _ImagesToPdfScreenState extends ConsumerState<ImagesToPdfScreen> {
     try {
       if (await _backend.save(document, imagesFileName(DateTime.now()))) {
         message = savedMessage;
+        noteSaved(ref, 'Images to PDF', imagesFileName(DateTime.now()));
       }
     } on PlatformException {
       message = saveFailedMessage;

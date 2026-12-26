@@ -72,7 +72,9 @@ contentless and history clearable limits what such an attacker can read
 App Lock is a courtesy barrier on such a device: it keeps someone holding it
 out of the app and the app out of screenshots, with a bounded number of PIN
 tries. It encrypts nothing, and does not stop anyone who can read the app's
-storage.
+storage. The list of remembered files (ADR-0009) shows document names to
+whoever holds an unlocked device; App Lock covers it, and Settings turns it
+off.
 
 ## Known unknowns
 

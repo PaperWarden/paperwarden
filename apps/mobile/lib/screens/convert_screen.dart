@@ -6,6 +6,7 @@ import '../documents/convert_backend.dart';
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -408,7 +409,10 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
     setState(() => _saving = true);
     String? message;
     try {
-      if (await _backend.save(file, name, mimeType)) message = savedMessage;
+      if (await _backend.save(file, name, mimeType)) {
+        message = savedMessage;
+        noteSaved(ref, 'Convert', name, pdf: false);
+      }
     } on PlatformException {
       message = saveFailedMessage;
     }

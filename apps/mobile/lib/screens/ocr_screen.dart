@@ -6,6 +6,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/ocr_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -168,6 +169,8 @@ class _OcrScreenState extends ConsumerState<OcrScreen> {
     try {
       if (await _backend.saveText(text, textFileName(_image?.name))) {
         message = savedMessage;
+        noteSaved(ref, 'Recognize text', textFileName(_image?.name),
+            pdf: false);
       }
     } on PlatformException {
       message = saveFailedMessage;

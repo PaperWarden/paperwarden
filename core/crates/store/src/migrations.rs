@@ -53,6 +53,15 @@ pub(crate) const MIGRATIONS: &[&str] = &[
          failures  INTEGER NOT NULL DEFAULT 0,
          failed_at INTEGER NOT NULL DEFAULT 0
      ) STRICT;",
+    // 4: remembered documents (ADR-0009): references, never copies.
+    "CREATE TABLE documents (
+         id      INTEGER PRIMARY KEY AUTOINCREMENT,
+         address TEXT NOT NULL UNIQUE CHECK (length(address) BETWEEN 1 AND 4096),
+         name    TEXT NOT NULL,
+         source  TEXT NOT NULL CHECK (source IN ('opened', 'made', 'scanned')),
+         folder  TEXT,
+         used_at INTEGER NOT NULL
+     ) STRICT;",
 ];
 
 /// The schema version stored in the database.

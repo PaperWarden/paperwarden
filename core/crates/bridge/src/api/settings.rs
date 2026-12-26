@@ -13,9 +13,13 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use flutter_rust_bridge::frb;
-use paperwarden_store::{parse_backup, Backup, BackupError, Change, PinCheck, Store, StoreError};
+use paperwarden_store::{
+    parse_backup, Backup, BackupError, Change, DocumentSource, HistoryOutcome, JobRecord, PinCheck,
+    Store, StoreError,
+};
 
 use super::probe::{BridgeError, BridgeErrorKind};
+use super::render::job_id;
 
 /// The open settings database.
 #[frb(opaque)]
@@ -82,6 +86,45 @@ pub struct PinResult {
     pub correct: bool,
     /// Seconds until the next PIN may be tried.
     pub wait_seconds: u32,
+}
+
+/// One entry of the job history: a result the user saved.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HistoryEntry {
+    /// The tool, as the app names it.
+    pub operation: String,
+    /// The file's name, unless names are not kept.
+    pub name: Option<String>,
+    /// When, in seconds since the Unix epoch.
+    pub at: i64,
+}
+
+/// How a document came to be remembered (ADR-0009).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LibrarySource {
+    /// The user opened it.
+    Opened,
+    /// A tool made it.
+    Made,
+    /// The scanner made it.
+    Scanned,
+}
+
+/// A remembered document: a reference, never a copy (ADR-0009).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LibraryDocument {
+    /// Its number.
+    pub id: i64,
+    /// Where the platform finds it.
+    pub address: String,
+    /// Its name, for display.
+    pub name: String,
+    /// How it came here.
+    pub source: LibrarySource,
+    /// The folder the user put it in.
+    pub folder: Option<String>,
+    /// When it was last used, in seconds since the Unix epoch.
+    pub used_at: i64,
 }
 
 /// Now, in seconds since the Unix epoch.
@@ -338,6 +381,139 @@ impl SettingsStore {
             .recent_jobs(u32::MAX)
             .map_err(store_error)?;
         Ok(u32::try_from(jobs.len()).unwrap_or(u32::MAX))
+    }
+
+    /// Records that the user saved a result `operation` made, as `name`. The
+    /// history settings apply: with history off nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for an oversized field, or
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn record_saved(&self, operation: String, name: String) -> Result<(), BridgeError> {
+        let at = now();
+        let record = JobRecord {
+            job_id: job_id("saved")?.as_str().to_owned(),
+            operation,
+            outcome: HistoryOutcome::Exported,
+            started_at: at,
+            finished_at: at,
+            display_name: Some(name.chars().take(60).collect()),
+        };
+        self.lock()?.store.record_job(&record).map_err(store_error)
+    }
+
+    /// The job history, newest first.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn history(&self) -> Result<Vec<HistoryEntry>, BridgeError> {
+        let jobs = self
+            .lock()?
+            .store
+            .recent_jobs(u32::MAX)
+            .map_err(store_error)?;
+        Ok(jobs
+            .into_iter()
+            .map(|job| HistoryEntry {
+                operation: job.operation,
+                name: job.display_name,
+                at: job.finished_at,
+            })
+            .collect())
+    }
+
+    /// Whether documents are remembered (ADR-0009).
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn library_enabled(&self) -> Result<bool, BridgeError> {
+        self.lock()?.store.library_enabled().map_err(store_error)
+    }
+
+    /// Turns remembering on or off; off forgets every document. Returns the
+    /// addresses whose permission the platform should give back.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_library_enabled(&self, enabled: bool) -> Result<Vec<String>, BridgeError> {
+        self.lock()?
+            .store
+            .set_library_enabled(enabled)
+            .map_err(store_error)
+    }
+
+    /// The remembered documents, last used first.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn library(&self) -> Result<Vec<LibraryDocument>, BridgeError> {
+        let documents = self.lock()?.store.documents().map_err(store_error)?;
+        Ok(documents
+            .into_iter()
+            .map(|document| LibraryDocument {
+                id: document.id,
+                address: document.address,
+                name: document.name,
+                source: match document.source {
+                    DocumentSource::Opened => LibrarySource::Opened,
+                    DocumentSource::Made => LibrarySource::Made,
+                    DocumentSource::Scanned => LibrarySource::Scanned,
+                },
+                folder: document.folder,
+                used_at: document.used_at,
+            })
+            .collect())
+    }
+
+    /// Remembers a document, or that it was used again. Returns the
+    /// addresses whose permission the platform should give back.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for an empty or oversized address,
+    /// or [`BridgeErrorKind::Storage`] on a database error.
+    pub fn remember_document(
+        &self,
+        address: String,
+        name: String,
+        source: LibrarySource,
+    ) -> Result<Vec<String>, BridgeError> {
+        let source = match source {
+            LibrarySource::Opened => DocumentSource::Opened,
+            LibrarySource::Made => DocumentSource::Made,
+            LibrarySource::Scanned => DocumentSource::Scanned,
+        };
+        self.lock()?
+            .store
+            .remember_document(&address, &name, source, now())
+            .map_err(store_error)
+    }
+
+    /// Puts a document in `folder`, or takes it out with `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for an empty name or full folders,
+    /// or [`BridgeErrorKind::Storage`] on a database error.
+    pub fn move_document(&self, id: i64, folder: Option<String>) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .move_document(id, folder.as_deref())
+            .map_err(store_error)
+    }
+
+    /// Forgets a document. Returns its address, if it was remembered.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn forget_document(&self, id: i64) -> Result<Option<String>, BridgeError> {
+        self.lock()?.store.forget_document(id).map_err(store_error)
     }
 
     /// The backup file of settings and saved workflows: never job history,

@@ -106,7 +106,13 @@ class DocumentPicker {
   /// storage. The caller must [PickedPdf.release] a [PickedPdf].
   Future<PickResult> pick() => _withCopy('pickPdf');
 
-  Future<PickResult> _withCopy(String method) async {
+  /// Copies the remembered file at [address] (ADR-0009) into app-private
+  /// storage again, like a picked one. The caller must [PickedPdf.release] a
+  /// [PickedPdf].
+  Future<PickResult> openKept(String address) =>
+      _withCopy('openKept', address: address);
+
+  Future<PickResult> _withCopy(String method, {String? address}) async {
     final PrivateCopy copy;
     try {
       copy = await _prepare(await _pickedDir());
@@ -115,7 +121,7 @@ class DocumentPicker {
     }
     var keep = false;
     try {
-      final result = await _copyInto(copy, method);
+      final result = await _copyInto(copy, method, address);
       keep = result is PickedPdf;
       return result;
     } finally {
@@ -140,13 +146,18 @@ class DocumentPicker {
     }
   }
 
-  Future<PickResult> _copyInto(PrivateCopy copy, String method) async {
+  Future<PickResult> _copyInto(
+    PrivateCopy copy,
+    String method,
+    String? address,
+  ) async {
     final Object? answer;
     try {
       answer = await pickerChannel.invokeMethod<Object?>(method, {
         'destination': copy.destination,
         'maxBytes': copy.maxBytes,
         if (method == 'pickPdf') 'mimeTypes': types,
+        if (address != null) 'address': address,
       });
     } on Object {
       return const PickFailed(PickFailure.unavailable);

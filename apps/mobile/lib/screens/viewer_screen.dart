@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/document.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
@@ -36,6 +37,10 @@ Future<void> openPickedPdf(BuildContext context, WidgetRef ref) async {
   }
   switch (result) {
     case PickedPdf():
+      ref
+          .read(libraryProvider.notifier)
+          .rememberLast(result.name ?? 'Document', LibrarySource.opened)
+          .ignore();
       try {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(

@@ -197,10 +197,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FindServiceRequest dco_decode_find_service_request(dynamic raw);
 
   @protected
+  HistoryEntry dco_decode_history_entry(dynamic raw);
+
+  @protected
   HistoryPrefs dco_decode_history_prefs(dynamic raw);
 
   @protected
   int dco_decode_i_32(dynamic raw);
+
+  @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
 
   @protected
   InspectedFinding dco_decode_inspected_finding(dynamic raw);
@@ -215,6 +221,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 dco_decode_isize(dynamic raw);
 
   @protected
+  LibraryDocument dco_decode_library_document(dynamic raw);
+
+  @protected
+  LibrarySource dco_decode_library_source(dynamic raw);
+
+  @protected
   List<String> dco_decode_list_String(dynamic raw);
 
   @protected
@@ -224,7 +236,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
 
   @protected
+  List<HistoryEntry> dco_decode_list_history_entry(dynamic raw);
+
+  @protected
   List<InspectedFinding> dco_decode_list_inspected_finding(dynamic raw);
+
+  @protected
+  List<LibraryDocument> dco_decode_list_library_document(dynamic raw);
 
   @protected
   List<PdfFind> dco_decode_list_pdf_find(dynamic raw);
@@ -494,10 +512,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  HistoryEntry sse_decode_history_entry(SseDeserializer deserializer);
+
+  @protected
   HistoryPrefs sse_decode_history_prefs(SseDeserializer deserializer);
 
   @protected
   int sse_decode_i_32(SseDeserializer deserializer);
+
+  @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
 
   @protected
   InspectedFinding sse_decode_inspected_finding(SseDeserializer deserializer);
@@ -513,6 +537,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
 
   @protected
+  LibraryDocument sse_decode_library_document(SseDeserializer deserializer);
+
+  @protected
+  LibrarySource sse_decode_library_source(SseDeserializer deserializer);
+
+  @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
 
   @protected
@@ -524,7 +554,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<HistoryEntry> sse_decode_list_history_entry(
+      SseDeserializer deserializer);
+
+  @protected
   List<InspectedFinding> sse_decode_list_inspected_finding(
+      SseDeserializer deserializer);
+
+  @protected
+  List<LibraryDocument> sse_decode_list_library_document(
       SseDeserializer deserializer);
 
   @protected
@@ -844,10 +882,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       FindServiceRequest self, SseSerializer serializer);
 
   @protected
+  void sse_encode_history_entry(HistoryEntry self, SseSerializer serializer);
+
+  @protected
   void sse_encode_history_prefs(HistoryPrefs self, SseSerializer serializer);
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
 
   @protected
   void sse_encode_inspected_finding(
@@ -864,6 +908,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
 
   @protected
+  void sse_encode_library_document(
+      LibraryDocument self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_source(LibrarySource self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
 
   @protected
@@ -875,8 +926,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       List<DocumentNotice> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_history_entry(
+      List<HistoryEntry> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_inspected_finding(
       List<InspectedFinding> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_library_document(
+      List<LibraryDocument> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_pdf_find(List<PdfFind> self, SseSerializer serializer);
