@@ -1,0 +1,64 @@
+{"appAvailableMB":0,"appPid":85898,"memoryMB":16384,"step":"device","system":"Version 27.1 (Build 24A94425)"}
+{"appPid":85898,"availableMB":0,"footprintMB":4,"helperPid":85930,"ms":86,"step":"start"}
+{"appPid":85898,"connect to a network address":"refused: Connection refused","read a file of the app by path":"allowed","set RLIMIT_AS to 1 GB":"refused: Invalid argument","step":"sandbox","then reserve 2 GB":"allowed","write in its own temporary folder":"allowed","write next to it":"allowed"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"bad-xref-offsets.pdf","footprintMB":5,"helperPid":85930,"ms":224,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"bad-xref-offsets.pdf","footprintMB":4,"helperPid":85941,"ms":141,"outputBytes":705,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"deep-nesting.pdf","footprintMB":5,"helperPid":85942,"ms":151,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"deep-nesting.pdf","footprintMB":4,"helperPid":85943,"ms":135,"outputBytes":705,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"encrypted-aes-128.pdf","footprintMB":5,"helperPid":85944,"ms":157,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"encrypted-aes-128.pdf","footprintMB":4,"helperPid":85947,"ms":137,"outputBytes":1275,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"encrypted-aes-256.pdf","footprintMB":5,"helperPid":85948,"ms":154,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"encrypted-aes-256.pdf","footprintMB":4,"helperPid":85949,"ms":146,"outputBytes":1576,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"encrypted-flate-bomb.pdf","footprintMB":5,"helperPid":85950,"ms":177,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"encrypted-flate-bomb.pdf","footprintMB":4,"helperPid":85951,"ms":135,"outputBytes":17600,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"encrypted-javascript.pdf","footprintMB":5,"helperPid":85952,"ms":155,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"encrypted-javascript.pdf","footprintMB":4,"helperPid":85955,"ms":154,"outputBytes":1960,"step":"job"}
+{"answer":"OpenFailed","appPid":85898,"engine":"pdfium","file":"encrypted-needs-password.pdf","footprintMB":4,"helperPid":85957,"ms":146,"outputBytes":0,"step":"job"}
+{"answer":"Failed","appPid":85898,"engine":"qpdf","file":"encrypted-needs-password.pdf","footprintMB":4,"helperPid":85958,"ms":155,"outputBytes":0,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"encrypted-rc4-128.pdf","footprintMB":5,"helperPid":85960,"ms":156,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"encrypted-rc4-128.pdf","footprintMB":4,"helperPid":85961,"ms":130,"outputBytes":1101,"step":"job"}
+{"answer":"PageFailed","appPid":85898,"engine":"pdfium","file":"extreme-page-size.pdf","footprintMB":5,"helperPid":85962,"ms":141,"outputBytes":0,"step":"job"}
+{"answer":"Rewritten, 2 pages","appPid":85898,"engine":"qpdf","file":"extreme-page-size.pdf","footprintMB":4,"helperPid":85965,"ms":129,"outputBytes":985,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"flate-bomb.pdf","footprintMB":4,"helperPid":85966,"ms":158,"outputBytes":1440028,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"flate-bomb.pdf","footprintMB":4,"helperPid":85967,"ms":134,"outputBytes":16971,"step":"job"}
+{"answer":"OpenFailed","appPid":85898,"engine":"pdfium","file":"header-only.pdf","footprintMB":4,"helperPid":85968,"ms":138,"outputBytes":0,"step":"job"}
+{"answer":"Failed","appPid":85898,"engine":"qpdf","file":"header-only.pdf","footprintMB":4,"helperPid":85969,"ms":135,"outputBytes":0,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"hidden-data.pdf","footprintMB":5,"helperPid":85970,"ms":146,"outputBytes":1440055,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"hidden-data.pdf","footprintMB":4,"helperPid":85973,"ms":128,"outputBytes":2568,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"incremental-update.pdf","footprintMB":5,"helperPid":85974,"ms":152,"outputBytes":1440055,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"incremental-update.pdf","footprintMB":4,"helperPid":85975,"ms":129,"outputBytes":714,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"javascript-openaction.pdf","footprintMB":5,"helperPid":85976,"ms":144,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"javascript-openaction.pdf","footprintMB":4,"helperPid":85977,"ms":137,"outputBytes":782,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"large-image.pdf","footprintMB":4,"helperPid":85978,"ms":170,"outputBytes":5428829,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"large-image.pdf","footprintMB":4,"helperPid":85980,"ms":131,"outputBytes":143538,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"launch-and-uri-actions.pdf","footprintMB":5,"helperPid":85982,"ms":150,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"launch-and-uri-actions.pdf","footprintMB":4,"helperPid":85983,"ms":129,"outputBytes":944,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"many-pages-200.pdf","footprintMB":5,"helperPid":85984,"ms":150,"outputBytes":1440034,"step":"job"}
+{"answer":"Rewritten, 200 pages","appPid":85898,"engine":"qpdf","file":"many-pages-200.pdf","footprintMB":4,"helperPid":85985,"ms":139,"outputBytes":60082,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"no-eof-marker.pdf","footprintMB":5,"helperPid":85986,"ms":150,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"no-eof-marker.pdf","footprintMB":4,"helperPid":85987,"ms":129,"outputBytes":705,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"one-page.pdf","footprintMB":5,"helperPid":85990,"ms":151,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"one-page.pdf","footprintMB":4,"helperPid":85991,"ms":134,"outputBytes":705,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"stream-length-overflow.pdf","footprintMB":5,"helperPid":85992,"ms":151,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"stream-length-overflow.pdf","footprintMB":4,"helperPid":85993,"ms":129,"outputBytes":706,"step":"job"}
+{"answer":"OpenFailed","appPid":85898,"engine":"pdfium","file":"truncated.pdf","footprintMB":4,"helperPid":85994,"ms":139,"outputBytes":0,"step":"job"}
+{"answer":"Failed","appPid":85898,"engine":"qpdf","file":"truncated.pdf","footprintMB":4,"helperPid":85995,"ms":130,"outputBytes":0,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"two-pages-flate.pdf","footprintMB":5,"helperPid":85998,"ms":147,"outputBytes":1440036,"step":"job"}
+{"answer":"Rewritten, 2 pages","appPid":85898,"engine":"qpdf","file":"two-pages-flate.pdf","footprintMB":4,"helperPid":85999,"ms":129,"outputBytes":985,"step":"job"}
+{"answer":"Rendered","appPid":85898,"engine":"pdfium","file":"xref-prev-loop.pdf","footprintMB":5,"helperPid":86000,"ms":150,"outputBytes":1440046,"step":"job"}
+{"answer":"Rewritten, 1 pages","appPid":85898,"engine":"qpdf","file":"xref-prev-loop.pdf","footprintMB":4,"helperPid":86001,"ms":136,"outputBytes":705,"step":"job"}
+{"appPid":85898,"appToldBy":"helper gone: Underlying connection interrupted","callbackAfterMs":-1,"how":"abort","nextHelperPid":86006,"nextStartMs":28,"step":"crash"}
+{"appPid":85898,"appToldBy":"helper gone: Underlying connection interrupted","callbackAfterMs":1,"how":"bad access","nextHelperPid":86008,"nextStartMs":29,"step":"crash"}
+{"appPid":85898,"callbackAfterMs":6987,"countStillAfterMs":-1,"helperPid":86008,"nextPid":"no answer in 2.0 s","processAfterItsWatchdog":"gone","processAfterStop":"exists","step":"stop from the app","with":"session.cancel()","wokeUpAgain":true}
+{"appPid":85898,"callbackAfterMs":-1,"countStillAfterMs":112,"helperPid":86035,"nextPid":"no answer in 2.0 s","processAfterItsWatchdog":"exists","processAfterStop":"exists","step":"stop from the app","with":"process.invalidate()","wokeUpAgain":true}
+{"appPid":85898,"callbackAfterMs":-1,"countStillAfterMs":113,"helperPid":86060,"nextPid":"no answer in 2.0 s","processAfterItsWatchdog":"exists","processAfterStop":"exists","step":"stop from the app","with":"both","wokeUpAgain":true}
+{"appPid":85898,"callbackAfterMs":-1,"countStillAfterMs":6,"helperPid":86089,"killResult":"sent","nextPid":86094,"processAfterItsWatchdog":"gone","processAfterStop":"gone","step":"stop from the app","with":"kill()","wokeUpAgain":false}
+{"appPid":85898,"busyWith":"spin","callbackAfterMs":2012,"count":781400,"file":"none","helperPid":86094,"limitMs":2000,"nextAnswersAfterMs":2152,"nextPid":86124,"processGoneAfterMs":2013,"step":"stop from the helper"}
+{"appPid":85898,"busyWith":"pdfium","callbackAfterMs":2006,"count":53,"file":"large-image","helperPid":86124,"limitMs":2000,"nextAnswersAfterMs":2145,"nextPid":86133,"processGoneAfterMs":2005,"step":"stop from the helper"}
+{"appPid":85898,"busyWith":"pdfium","callbackAfterMs":2011,"count":77,"file":"flate-bomb","helperPid":86133,"limitMs":2000,"nextAnswersAfterMs":2157,"nextPid":86142,"processGoneAfterMs":2011,"step":"stop from the helper"}
+{"appPid":85898,"busyWith":"qpdf","callbackAfterMs":2011,"count":19416,"file":"large-image","helperPid":86142,"limitMs":2000,"nextAnswersAfterMs":2156,"nextPid":86153,"processGoneAfterMs":2013,"step":"stop from the helper"}
+{"appPid":85898,"busyWith":"qpdf","callbackAfterMs":2003,"count":39661,"file":"flate-bomb","helperPid":86153,"limitMs":2000,"nextAnswersAfterMs":2146,"nextPid":86162,"processGoneAfterMs":2005,"step":"stop from the helper"}
+{"appAvailableMB":0,"appPid":85898,"availableAtStartMB":0,"end":"no limit met at 4096 MB","lastFootprintMB":4102,"ourCeilingMB":0,"step":"memory"}
+{"appAvailableMB":0,"appPid":85898,"availableAtStartMB":0,"end":"no limit met at 4096 MB","lastFootprintMB":4102,"ourCeilingMB":0,"step":"memory"}
+{"appAvailableMB":0,"appPid":85898,"availableAtStartMB":0,"end":"helper gone: Underlying connection interrupted","lastFootprintMB":516,"ourCeilingMB":512,"step":"memory"}
+{"appPid":85898,"helperStillStarts":true,"step":"finished"}

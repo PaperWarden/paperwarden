@@ -1,0 +1,20 @@
+[package]
+name = "trial-engines"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[[bin]]
+name = "peak"
+path = "src/peak.rs"
+
+[dependencies]
+paperwarden-pdf = { path = "../../../core/crates/pdf" }
+paperwarden-qpdf = { path = "../../../core/crates/qpdf" }
+paperwarden-service = { path = "../../../core/crates/service" }
+miniz_oxide = "0.9.1"
+
+[workspace]
