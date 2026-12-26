@@ -4,6 +4,19 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Every row in Settings now works:
+  - App Lock asks for a PIN of 4 to 12 digits when the app starts and when it
+    returns after a minute away, on its own keypad, and keeps the app out of
+    screenshots and the recents view. The Rust store keeps only a salted
+    PBKDF2-HMAC-SHA256 hash, in a table no backup or setting can reach, and
+    makes tries wait after five wrong PINs (30 seconds, doubling to 15
+    minutes), across restarts. It keeps others out of the app; it does not
+    encrypt anything, and the row says so.
+  - Biometric Unlock uses Android's own prompt (Android 9 and later). The app
+    learns only whether it succeeded. It adds the `USE_BIOMETRIC` permission.
+  - Default picture format sets what Convert starts with.
+  - Storage used shows what the app keeps on the device, and Clear cache
+    removes its temporary files.
 - Added Security check (Tools, phase 8): pick any file to see what it really
   is and what in it could act on its own or mislead, before opening it.
   - The file is identified by content, never by name. It reports programs,

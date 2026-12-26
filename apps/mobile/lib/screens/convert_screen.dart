@@ -12,6 +12,7 @@ import '../theme/tokens.dart';
 import '../widgets/tool_status.dart';
 import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
+import '../settings/picture_format.dart';
 import 'ocr_screen.dart' show imagePickerProvider;
 import 'viewer_screen.dart' show documentPickerProvider;
 
@@ -180,7 +181,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
   var _picking = false;
   var _saving = false;
 
-  var _format = PictureFormat.png;
+  late PictureFormat _format;
   var _pageSize = PageSize.medium;
   var _pictureSize = PictureSize.original;
 
@@ -190,6 +191,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
   void initState() {
     super.initState();
     _backend = ref.read(convertBackendProvider);
+    _format = ref.read(pictureFormatProvider);
   }
 
   @override

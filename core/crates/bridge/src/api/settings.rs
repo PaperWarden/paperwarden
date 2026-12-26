@@ -10,9 +10,10 @@
 
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use flutter_rust_bridge::frb;
-use paperwarden_store::{parse_backup, Backup, BackupError, Change, Store, StoreError};
+use paperwarden_store::{parse_backup, Backup, BackupError, Change, PinCheck, Store, StoreError};
 
 use super::probe::{BridgeError, BridgeErrorKind};
 
@@ -65,6 +66,33 @@ pub struct HistoryPrefs {
     pub file_names: bool,
 }
 
+/// What App Lock is set to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LockPrefs {
+    /// Whether a PIN is set.
+    pub enabled: bool,
+    /// Whether fingerprint or face unlock may be used instead.
+    pub biometric: bool,
+}
+
+/// The answer to a PIN.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PinResult {
+    /// Whether the PIN was right.
+    pub correct: bool,
+    /// Seconds until the next PIN may be tried.
+    pub wait_seconds: u32,
+}
+
+/// Now, in seconds since the Unix epoch.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_secs()).ok())
+        .unwrap_or_default()
+}
+
 /// What kind of change an import would make.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum BackupChangeKind {
@@ -115,6 +143,17 @@ pub struct BackupPreview {
     pub changes: Vec<BackupChange>,
 }
 
+fn pin_result(check: PinCheck) -> PinResult {
+    let (correct, wait_seconds) = match check {
+        PinCheck::Correct => (true, 0),
+        PinCheck::Wrong(wait) | PinCheck::TooSoon(wait) => (false, wait),
+    };
+    PinResult {
+        correct,
+        wait_seconds,
+    }
+}
+
 impl SettingsStore {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Inner>, BridgeError> {
         self.inner.lock().map_err(|_| BridgeError {
@@ -156,6 +195,89 @@ impl SettingsStore {
     #[frb(sync)]
     pub fn remove_value(&self, key: String) -> Result<(), BridgeError> {
         self.lock()?.store.remove_setting(&key).map_err(store_error)
+    }
+
+    /// What App Lock is set to.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    #[frb(sync)]
+    pub fn lock_prefs(&self) -> Result<LockPrefs, BridgeError> {
+        let lock = self.lock()?.store.lock_settings().map_err(store_error)?;
+        Ok(LockPrefs {
+            enabled: lock.enabled,
+            biometric: lock.biometric,
+        })
+    }
+
+    /// Checks `pin`. Wrong PINs are counted, and after a few of them each
+    /// try must wait. Slow on purpose, so not `sync`.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn check_pin(&self, pin: String) -> Result<PinResult, BridgeError> {
+        Ok(pin_result(
+            self.lock()?
+                .store
+                .check_pin(&pin, now())
+                .map_err(store_error)?,
+        ))
+    }
+
+    /// Seconds until a PIN may be tried.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    #[frb(sync)]
+    pub fn pin_wait(&self) -> Result<u32, BridgeError> {
+        self.lock()?.store.pin_wait(now()).map_err(store_error)
+    }
+
+    /// Sets the PIN to `new`, if `current` is the PIN set now. Without one,
+    /// `current` does not matter.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] unless `new` is 4 to 12 digits, or
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_pin(&self, current: String, new: String) -> Result<PinResult, BridgeError> {
+        let mut inner = self.lock()?;
+        let result = inner.store.check_pin(&current, now());
+        let result = pin_result(result.map_err(store_error)?);
+        if result.correct {
+            inner.store.set_pin(&new).map_err(store_error)?;
+        }
+        Ok(result)
+    }
+
+    /// Turns App Lock off, if `current` is the PIN.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn remove_pin(&self, current: String) -> Result<PinResult, BridgeError> {
+        let mut inner = self.lock()?;
+        let result = inner.store.check_pin(&current, now());
+        let result = pin_result(result.map_err(store_error)?);
+        if result.correct {
+            inner.store.remove_lock().map_err(store_error)?;
+        }
+        Ok(result)
+    }
+
+    /// Allows or refuses fingerprint and face unlock.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_lock_biometric(&self, allowed: bool) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .set_lock_biometric(allowed)
+            .map_err(store_error)
     }
 
     /// How job history behaves now (#63).
