@@ -5,6 +5,7 @@
 //! detached from their `ParcelFileDescriptor`s. Everything after taking
 //! ownership of the descriptors is safe Rust in
 //! [`paperwarden_pdf::service::serve`] (PDFium),
+//! [`paperwarden_pdf::find::serve`] (PDFium, searching the text),
 //! [`paperwarden_qpdf::service::serve_drawing`] (qpdf, with PDFium for Redact),
 //! [`paperwarden_ocr::service::serve`] (Tesseract) or
 //! [`paperwarden_scan::service::serve`] (scan correction).
@@ -116,6 +117,42 @@ pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_transform(
         crate::pdfium_pages::open(Path::new(PDFIUM), bytes)
     })
     .code()
+}
+
+/// `dev.paperwarden.paperwarden.RenderNative.find`: PDFium searching the
+/// document's text for the encoded query read from `query`, a pipe the
+/// service filled.
+#[no_mangle]
+#[allow(
+    clippy::too_many_arguments,
+    reason = "the JNI signature is flat by design"
+)]
+pub extern "system" fn Java_dev_paperwarden_paperwarden_RenderNative_find(
+    _env: *mut c_void,
+    _class: *mut c_void,
+    input: i32,
+    output: i32,
+    query: i32,
+    max_input_bytes: i64,
+    max_output_bytes: i64,
+    time_limit_ms: i64,
+    memory_budget_bytes: i64,
+) -> i32 {
+    // All three descriptors are owned from here on, and closed on every path.
+    let (input, output, query) = (take(input), take(output), take(query));
+    let bounds = (|| {
+        Some(JobBounds {
+            max_input_bytes: unsigned(max_input_bytes)?,
+            max_output_bytes: unsigned(max_output_bytes)?,
+            time_limit: Duration::from_millis(unsigned(time_limit_ms)?),
+            memory_budget: unsigned(memory_budget_bytes)?,
+        })
+    })();
+    let (Some(input), Some(output), Some(query), Some(bounds)) = (input, output, query, bounds)
+    else {
+        return ServiceStatus::InvalidRequest.code();
+    };
+    paperwarden_pdf::find::serve(Path::new(PDFIUM), input, output, query, &bounds).code()
 }
 
 /// `dev.paperwarden.paperwarden.RenderNative.merge`: qpdf merging several

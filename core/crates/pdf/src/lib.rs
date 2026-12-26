@@ -20,6 +20,7 @@
 //! On Android, PDFium never runs in the app process: [`service`] is the entry
 //! point for the disposable, confined process that hosts it (#59).
 
+pub mod find;
 pub mod service;
 
 use paperwarden_core::engine::{

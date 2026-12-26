@@ -660,7 +660,8 @@ fn outcome_result(outcome: EngineOutcome) -> Result<bool, EngineError> {
             | ServiceStatus::TooManyPages
             | ServiceStatus::PageFailed
             | ServiceStatus::Recognized
-            | ServiceStatus::Scanned,
+            | ServiceStatus::Scanned
+            | ServiceStatus::Searched,
         )
         | None => EngineError::Failed("the PDF engine gave an unknown answer"),
     })

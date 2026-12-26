@@ -4,6 +4,19 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Find text to redact (in Redact, phase 9): search a PDF for text that
+  looks sensitive, or for typed words such as a name, and choose which finds
+  to black out. Each becomes a box that can still be changed on the page.
+  - It looks for email addresses, phone numbers, card numbers (Luhn check),
+    IBANs (check digits and country length), US social security numbers and
+    IPv4 addresses. The detector is bounded safe Rust
+    (`paperwarden_core::sensitive`) without regular expressions.
+  - A new service call reads every page's text with PDFium in the isolated
+    process and answers with each find's page, text and boxes, in the page
+    as shown (rotation and crop box included). The app checks the answer
+    before using it. Nothing searched for or found is stored or logged.
+  - The screen says that finds are suggestions, that names and addresses
+    are not recognized, and how many pages have no text to search.
 - Added Convert (Tools and Home, #126), built only on engines the app
   already runs in its isolated service:
   - PDF to pictures: each page drawn by PDFium as PNG or JPEG, at up to
