@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'batch_screen.dart';
 import 'convert_screen.dart';
 import 'form_screen.dart';
 import 'images_to_pdf_screen.dart';
@@ -95,6 +96,12 @@ class ToolsScreen extends StatelessWidget {
       'Security check',
       'See if a file is what it claims',
       (BuildContext context) => const SecurityScreen(),
+    ),
+    (
+      Icons.dynamic_feed,
+      'Batch',
+      'Do the same to several PDFs',
+      (BuildContext context) => const BatchScreen(),
     ),
     for (final tool in PdfTool.values)
       (

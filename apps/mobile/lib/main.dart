@@ -2,6 +2,7 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'app.dart';
+import 'documents/batch.dart';
 import 'documents/document_picker.dart';
 import 'documents/result_files.dart';
 import 'documents/viewer_backend.dart';
@@ -35,6 +36,8 @@ Future<void> main() async {
       settingsProvider.overrideWithValue(settings),
       if (settings is StoreSettings)
         libraryBackendProvider.overrideWithValue(StoreLibrary(settings.store)),
+      if (settings is StoreSettings)
+        savedBatchesProvider.overrideWithValue(StoredBatches(settings.store)),
       if (settings is StoreSettings)
         lockBackendProvider.overrideWithValue(StoreLockBackend(settings.store)),
       // The history controls use the same database. If it could not open,

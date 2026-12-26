@@ -28,12 +28,21 @@ import java.util.concurrent.Executors
  * a document the user's library remembers (ADR-0009); `openKept` copies such
  * a document again, the same way.
  *
+ * `pickPdfs` (Batch) does the same for several files at once: one prepared
+ * destination each, and never more files than destinations.
+ *
  * A photo from the camera (#117) takes the same path: the system camera app
  * writes it to [CaptureProvider]'s file, and it is copied from there into
  * the prepared destination under the same limit, then deleted.
  */
 class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
-    private class Pending(val destination: File, val maxBytes: Long, val result: MethodChannel.Result)
+    private class Pending(
+        val destination: File,
+        val maxBytes: Long,
+        val result: MethodChannel.Result,
+        /** For `pickPdfs`: every destination, else null. */
+        val several: List<File>? = null,
+    )
 
     private var pending: Pending? = null
     private val copies = Executors.newSingleThreadExecutor()
@@ -46,6 +55,7 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         when (call.method) {
             "pickedDir" -> result.success(pickedDir.absolutePath)
             "pickPdf" -> pick(call, result)
+            "pickPdfs" -> pickSeveral(call, result)
             "capturePhoto" -> capture(call, result)
             "openKept" -> openKept(call, result)
             else -> result.notImplemented()
@@ -69,6 +79,28 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
             .setType(types.singleOrNull() ?: "*/*")
         if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
         pending = Pending(destination, maxBytes, result)
+        try {
+            activity.startActivityForResult(intent, REQUEST)
+        } catch (error: ActivityNotFoundException) {
+            pending = null
+            result.error("unavailable", "no document picker", null)
+        }
+    }
+
+    private fun pickSeveral(call: MethodCall, result: MethodChannel.Result) {
+        if (pending != null) return result.error("busy", "the picker is already open", null)
+        val destinations = call.argument<List<String>>("destinations")?.map(::File)
+        val maxBytes = (call.argument<Any>("maxBytes") as? Number)?.toLong()
+        if (destinations.isNullOrEmpty() || destinations.distinct().size != destinations.size ||
+            maxBytes == null || maxBytes <= 0 || !destinations.all(::isPrepared)
+        ) {
+            return result.error("invalid", "not prepared destinations", null)
+        }
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/pdf")
+            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        pending = Pending(destinations.first(), maxBytes, result, destinations)
         try {
             activity.startActivityForResult(intent, REQUEST)
         } catch (error: ActivityNotFoundException) {
@@ -129,6 +161,10 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         if (requestCode != REQUEST) return false
         val request = pending ?: return true
         pending = null
+        if (request.several != null && resultCode == Activity.RESULT_OK && data != null) {
+            onSeveral(request, request.several, data)
+            return true
+        }
         val uri = data?.data
         if (resultCode != Activity.RESULT_OK || uri == null) {
             request.result.success(mapOf("result" to "cancelled"))
@@ -139,6 +175,19 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
             main.post { request.result.success(answer) }
         }
         return true
+    }
+
+    /** One file comes as the intent's data, several as its clip. */
+    private fun onSeveral(request: Pending, destinations: List<File>, data: Intent) {
+        val clip = data.clipData
+        val uris = if (clip != null) (0 until clip.itemCount).mapNotNull { clip.getItemAt(it).uri } else listOfNotNull(data.data)
+        copies.execute {
+            val files = uris.zip(destinations).map { (uri, destination) ->
+                copy(uri, Pending(destination, request.maxBytes, request.result))
+            }
+            val left = (uris.size - destinations.size).coerceAtLeast(0)
+            main.post { request.result.success(mapOf("result" to "picked", "files" to files, "left" to left)) }
+        }
     }
 
     private fun onCaptured(resultCode: Int): Boolean {

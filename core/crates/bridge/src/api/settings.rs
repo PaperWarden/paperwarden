@@ -110,6 +110,16 @@ pub enum LibrarySource {
     Scanned,
 }
 
+/// A batch's steps, saved to run again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SavedWorkflow {
+    /// The name the user gave it.
+    pub name: String,
+    /// The steps, as JSON the app wrote. It can come from a backup file, so
+    /// the app checks it before use.
+    pub steps: String,
+}
+
 /// A remembered document: a reference, never a copy (ADR-0009).
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LibraryDocument {
@@ -516,6 +526,47 @@ impl SettingsStore {
         self.lock()?.store.forget_document(id).map_err(store_error)
     }
 
+    /// The saved batches, by name.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn workflows(&self) -> Result<Vec<SavedWorkflow>, BridgeError> {
+        let inner = self.lock()?;
+        let mut workflows = Vec::new();
+        for name in inner.store.workflow_names().map_err(store_error)? {
+            if let Some(steps) = inner.store.workflow(&name).map_err(store_error)? {
+                workflows.push(SavedWorkflow { name, steps });
+            }
+        }
+        Ok(workflows)
+    }
+
+    /// Saves a batch's steps, replacing the ones saved under the same name.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for a bad name or steps that are
+    /// not bounded JSON, or [`BridgeErrorKind::Storage`] on a database error.
+    pub fn save_workflow(&self, name: String, steps: String) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .save_workflow(&name, &steps, now())
+            .map_err(store_error)
+    }
+
+    /// Deletes a saved batch.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn delete_workflow(&self, name: String) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .delete_workflow(&name)
+            .map_err(store_error)
+    }
+
     /// The backup file of settings and saved workflows: never job history,
     /// the search index or document content.
     ///
@@ -649,6 +700,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn saved_batches_are_listed_replaced_and_deleted() {
+        let dir = Dir::new();
+        let store = open_settings(dir.db()).unwrap();
+        store.save_workflow("Send".into(), "{}".into()).unwrap();
+        store.save_workflow("Send".into(), "[1]".into()).unwrap();
+        let saved = store.workflows().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(
+            (saved[0].name.as_str(), saved[0].steps.as_str()),
+            ("Send", "[1]")
+        );
+        let error = store.save_workflow("Bad".into(), "not json".into());
+        assert_eq!(error.unwrap_err().kind, BridgeErrorKind::InvalidInput);
+        store.delete_workflow("Send".into()).unwrap();
+        assert!(store.workflows().unwrap().is_empty());
     }
 
     #[test]
