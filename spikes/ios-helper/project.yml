@@ -1,0 +1,40 @@
+name: HelperTrial
+options:
+  bundleIdPrefix: dev.paperwarden
+  deploymentTarget: {iOS: "26.0"}
+settings:
+  SWIFT_VERSION: "5.0"
+  GENERATE_INFOPLIST_FILE: YES
+  MARKETING_VERSION: "0.0.1"
+  CURRENT_PROJECT_VERSION: "1"
+  # The Rust library and PDFium are arm64 only, not arm64e.
+  ENABLE_POINTER_AUTHENTICATION: NO
+  ARCHS: arm64
+targets:
+  Trial:
+    type: application
+    platform: iOS
+    sources: [App, Shared, {path: corpus, type: folder, buildPhase: resources}]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: dev.paperwarden.helpertrial
+      # As PaperWarden: the app runs on iOS 17, its helper from iOS 26.
+      IPHONEOS_DEPLOYMENT_TARGET: "17.0"
+      EX_ENABLE_EXTENSION_POINT_GENERATION: YES
+      INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    dependencies:
+      - target: Helper
+      - framework: ../../apps/mobile/rust_builder/ios/Frameworks/pdfium.xcframework
+        embed: true
+        link: false
+  Helper:
+    type: extensionkit-extension
+    platform: iOS
+    sources: [Helper/Main.swift, Shared]
+    settings:
+      PRODUCT_BUNDLE_IDENTIFIER: dev.paperwarden.helpertrial.helper
+      ENABLE_ENHANCED_SECURITY: YES
+      CODE_SIGN_ENTITLEMENTS: Helper/Helper.entitlements
+      SWIFT_OBJC_BRIDGING_HEADER: Shared/Engines.h
+      OTHER_LDFLAGS: "-ltrial_engines -lc++"
+      "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": "$(SRCROOT)/engines/target/aarch64-apple-ios-sim/release"
+      "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/engines/target/aarch64-apple-ios/release"

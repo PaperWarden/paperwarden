@@ -1,0 +1,14 @@
+[package]
+name = "trial-engines"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[lib]
+crate-type = ["staticlib"]
+
+[dependencies]
+paperwarden-pdf = { path = "../../../core/crates/pdf" }
+paperwarden-qpdf = { path = "../../../core/crates/qpdf" }
+
+[workspace]
