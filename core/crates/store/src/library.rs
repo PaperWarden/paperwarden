@@ -95,13 +95,14 @@ fn clean(name: &str) -> String {
 }
 
 impl Store {
-    /// Whether documents are remembered. On unless the user turns it off.
+    /// Whether documents are remembered. Off until the user turns it on.
     ///
     /// # Errors
     ///
     /// Returns a database error.
     pub fn library_enabled(&self) -> Result<bool> {
-        self.flag(LIBRARY_ENABLED)
+        // Not `flag`, which counts a missing setting as on.
+        Ok(self.setting(LIBRARY_ENABLED)?.as_deref() == Some("on"))
     }
 
     /// Turns remembering on or off. Turning it off forgets every document,
@@ -264,8 +265,11 @@ mod tests {
     use super::*;
     use DocumentSource::{Made, Opened, Scanned};
 
+    /// A store whose user has turned remembering on.
     fn store() -> Store {
-        Store::open_in_memory().expect("open")
+        let mut store = Store::open_in_memory().expect("open");
+        store.set_library_enabled(true).unwrap();
+        store
     }
 
     fn names(store: &Store) -> Vec<String> {
@@ -342,6 +346,35 @@ mod tests {
         store
             .move_document(ids[MAX_IN_FOLDERS], Some("Work"))
             .unwrap();
+    }
+
+    #[test]
+    fn a_new_install_remembers_nothing_until_it_is_turned_on() {
+        let mut store = Store::open_in_memory().unwrap();
+        assert!(!store.library_enabled().unwrap());
+        // The address comes back, so that its permission is given back.
+        assert_eq!(store.remember_document("a", "A", Opened, 1).unwrap(), ["a"]);
+        assert!(store.documents().unwrap().is_empty());
+        // The job history keeps its own default.
+        assert!(store.history_settings().unwrap().enabled);
+
+        store.set_library_enabled(true).unwrap();
+        assert!(store.library_enabled().unwrap());
+        assert!(store
+            .remember_document("a", "A", Opened, 1)
+            .unwrap()
+            .is_empty());
+        assert_eq!(names(&store), ["A"]);
+    }
+
+    #[test]
+    fn a_choice_already_made_is_kept() {
+        // As stored by versions that remembered files by default.
+        for (stored, enabled) in [("on", true), ("off", false)] {
+            let store = Store::open_in_memory().unwrap();
+            store.set_setting("library.enabled", stored).unwrap();
+            assert_eq!(store.library_enabled().unwrap(), enabled);
+        }
     }
 
     #[test]
