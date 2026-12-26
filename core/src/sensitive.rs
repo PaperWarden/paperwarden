@@ -463,61 +463,67 @@ fn ip_address(text: &[char], start: usize) -> Option<usize> {
 }
 
 /// An international number (`+` and 8 to 15 digits), or a national one: 10
-/// or 11 digits that start with 0 or are grouped 3-3-4.
+/// or 11 digits that start with 0 or are grouped 3-3-4. The longest that is
+/// one wins, so what follows the number does not hide it.
 fn phone(text: &[char], start: usize) -> Option<usize> {
     let international = char_at(text, start)? == '+';
     let mut at = start + usize::from(international);
     let mut groups: Vec<usize> = Vec::new();
     let mut first_digit = None;
     let mut count = 0;
-    let mut run = 0;
     let mut open = false;
-    let mut end = None;
+    let mut slashes = false;
+    let mut best = None;
     // At most two separators in a row, as in "(555) 123".
     let mut separators = 0;
     while let Some(c) = char_at(text, at) {
         if c.is_ascii_digit() {
             first_digit.get_or_insert(c);
             count += 1;
-            run += 1;
-            separators = 0;
             if count > 15 {
-                return None;
+                break;
             }
-            end = Some(at + 1);
+            match groups.last_mut() {
+                Some(run) if separators == 0 => *run += 1,
+                _ => groups.push(1),
+            }
+            separators = 0;
         } else {
             let allowed = match c {
                 '(' if !open && separators <= 1 => {
                     open = true;
                     true
                 }
-                ')' if open && run > 0 => {
+                ')' if open && separators == 0 && count > 0 => {
                     open = false;
                     true
                 }
                 _ => count > 0 && (is_blank(c) || is_dash(c) || matches!(c, '.' | '/')),
             };
-            if run > 0 {
-                groups.push(run);
-                run = 0;
-            }
+            slashes |= c == '/';
             separators += 1;
             if !allowed || separators > 2 {
                 break;
             }
         }
         at += 1;
+        let grouped = matches!(groups.as_slice(), [3, 3, 4] | [1, 3, 3, 4]);
+        let whole = if international {
+            (8..=15).contains(&count)
+        } else {
+            (10..=11).contains(&count) && (first_digit == Some('0') || grouped)
+        };
+        // Not in the middle of a longer number, or of two dates.
+        let goes_on = continues(text, at)
+            || (slashes
+                && char_at(text, at) == Some('/')
+                && char_at(text, at + 1).is_some_and(|next| next.is_ascii_digit()));
+        let ends = c.is_ascii_digit() || c == ')';
+        if whole && ends && !open && ends_word(text, at) && !goes_on {
+            best = Some(at);
+        }
     }
-    if run > 0 {
-        groups.push(run);
-    }
-    let end = end?;
-    if !ends_word(text, end) || open {
-        return None;
-    }
-    let grouped = matches!(groups.as_slice(), [3, 3, 4] | [1, 3, 3, 4]);
-    let national = (10..=11).contains(&count) && (first_digit == Some('0') || grouped);
-    ((international && (8..=15).contains(&count)) || (!international && national)).then_some(end)
+    best
 }
 
 #[cfg(test)]
@@ -667,6 +673,38 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_number_is_found_whatever_follows_it() {
+        for (text, number) in [
+            ("555-123-4567 (home)", "555-123-4567"),
+            ("Call (555) 123-4567 (office).", "(555) 123-4567"),
+            ("020 7946 0018 (work)", "020 7946 0018"),
+            ("+44 20 7946 0018 (work)", "+44 20 7946 0018"),
+            ("+1 202 555 0143 (mobile)", "+1 202 555 0143"),
+            ("555-123-4567 2024", "555-123-4567"),
+            ("555-123-4567 (2)", "555-123-4567"),
+            ("+44 20 7946 0018 / 2024 2025", "+44 20 7946 0018"),
+            ("020 7946 0018 (2)", "020 7946 0018"),
+            ("555-123-4567/8", "555-123-4567"),
+        ] {
+            one(text, SensitiveKind::Phone, number);
+        }
+        // Two in a row are two finds.
+        let two = |a: &str, b: &str| {
+            [a, b]
+                .map(|n| (SensitiveKind::Phone, n.to_owned()))
+                .to_vec()
+        };
+        assert_eq!(
+            found("555-123-4567 555-987-6543"),
+            two("555-123-4567", "555-987-6543")
+        );
+        assert_eq!(
+            found("(555) 123-4567 (555) 987-6543"),
+            two("(555) 123-4567", "(555) 987-6543")
+        );
+    }
+
+    #[test]
     fn ordinary_numbers_are_left_alone() {
         for text in [
             "31/12/2026",
@@ -679,6 +717,12 @@ mod tests {
             "(1)",
             "10 000 000 000",
             "ISO 9001:2015",
+            // Two dates, and numbers that go on.
+            "01/02/2024 05/06/2024",
+            "01-02-2024 05-06-2024",
+            "01.02.2024 05.06.2024",
+            "555-123-4567-2023",
+            "555.123.4567.2024",
         ] {
             nothing(text);
         }
