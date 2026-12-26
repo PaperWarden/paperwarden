@@ -353,6 +353,11 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen> {
                   controller: _words,
                   autofocus: true,
                   textInputAction: TextInputAction.search,
+                  // Words from a private document must not be learned by the
+                  // keyboard.
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  enableIMEPersonalizedLearning: false,
                   inputFormatters: [
                     LengthLimitingTextInputFormatter(maxFindCharacters),
                   ],
