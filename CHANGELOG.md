@@ -4,6 +4,9 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Fixed the job history leaving out pictures Convert saved to a folder, and
+  naming a scan or an Images to PDF file a minute off when the save dialog
+  stayed open past the minute.
 - Files and Home list the PDFs you open or save, as references only
   (ADR-0009): search by name, filter by where they came from, sort them into
   folders, open them again with a tap. Android keeps read access to those files
