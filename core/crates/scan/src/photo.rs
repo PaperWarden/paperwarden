@@ -15,8 +15,11 @@
 //!
 //! Grey images stay grey. Sizes are checked against [`MAX_PIXELS`] before
 //! any pixel memory is allocated.
+//!
+//! Convert (#126) writes the decoded picture back out as its own file, PNG
+//! or JPEG ([`Photo::write_as`]), the same way: new pixels, no metadata.
 
-use std::io::Cursor;
+use std::io::{self, Cursor, Write};
 
 use paperwarden_ocr::{exif_rotation, Rotation, JPEG_SIGNATURE, PNG_SIGNATURE};
 
@@ -34,6 +37,15 @@ pub struct Photo {
     components: u8,
     pixels: Vec<u8>,
     lossless: bool,
+}
+
+/// The file a [`Photo`] is written as (Convert, #126).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ImageFormat {
+    /// Lossless. Transparency has already been flattened onto white.
+    Png,
+    /// At [`JPEG_QUALITY`].
+    Jpeg,
 }
 
 /// How a [`Photo`] is stored in the PDF.
@@ -316,6 +328,61 @@ impl Photo {
             .encode(&self.pixels, width, height, color)
             .map_err(|_| ScanError::InvalidImage)?;
         Ok(Encoded::Jpeg(jpeg))
+    }
+}
+
+impl Photo {
+    /// Writes the photo to `output` as a `format` file: upright, with no
+    /// metadata, grey if it is grey.
+    ///
+    /// # Errors
+    ///
+    /// The writer's own errors; [`io::ErrorKind::InvalidData`] for a side a
+    /// JPEG cannot hold (over 65535) or a photo the encoder refuses.
+    pub fn write_as(&self, format: ImageFormat, output: impl Write) -> io::Result<()> {
+        let grey = self.components == 1;
+        match format {
+            ImageFormat::Png => {
+                let mut encoder = png::Encoder::new(output, self.width, self.height);
+                encoder.set_color(if grey {
+                    png::ColorType::Grayscale
+                } else {
+                    png::ColorType::Rgb
+                });
+                encoder.set_depth(png::BitDepth::Eight);
+                let mut writer = encoder.write_header().map_err(png_error)?;
+                writer.write_image_data(&self.pixels).map_err(png_error)?;
+                writer.finish().map_err(png_error)
+            }
+            ImageFormat::Jpeg => {
+                let (Ok(width), Ok(height)) =
+                    (u16::try_from(self.width), u16::try_from(self.height))
+                else {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "too large for a JPEG",
+                    ));
+                };
+                let color = if grey {
+                    jpeg_encoder::ColorType::Luma
+                } else {
+                    jpeg_encoder::ColorType::Rgb
+                };
+                jpeg_encoder::Encoder::new(output, JPEG_QUALITY)
+                    .encode(&self.pixels, width, height, color)
+                    .map_err(|error| match error {
+                        jpeg_encoder::EncodingError::IoError(error) => error,
+                        other => io::Error::new(io::ErrorKind::InvalidData, other.to_string()),
+                    })
+            }
+        }
+    }
+}
+
+fn png_error(error: png::EncodingError) -> io::Error {
+    match error {
+        png::EncodingError::IoError(error) => error,
+        other => io::Error::new(io::ErrorKind::InvalidData, other.to_string()),
     }
 }
 

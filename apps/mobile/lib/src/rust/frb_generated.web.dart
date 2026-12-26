@@ -6,6 +6,7 @@
 // Static analysis wrongly picks the IO variant, thus ignore this
 // ignore_for_file: argument_type_not_assignable
 
+import 'api/convert.dart';
 import 'api/document.dart';
 import 'api/ocr.dart';
 import 'api/picked.dart';
@@ -267,6 +268,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PdfTransformKind dco_decode_pdf_transform_kind(dynamic raw);
 
   @protected
+  PictureFormat dco_decode_picture_format(dynamic raw);
+
+  @protected
   RecognizedText dco_decode_recognized_text(dynamic raw);
 
   @protected
@@ -523,6 +527,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PdfTransformKind sse_decode_pdf_transform_kind(SseDeserializer deserializer);
+
+  @protected
+  PictureFormat sse_decode_picture_format(SseDeserializer deserializer);
 
   @protected
   RecognizedText sse_decode_recognized_text(SseDeserializer deserializer);
@@ -822,6 +829,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_pdf_transform_kind(
       PdfTransformKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_picture_format(PictureFormat self, SseSerializer serializer);
 
   @protected
   void sse_encode_recognized_text(

@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'convert_screen.dart';
 import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
@@ -27,6 +28,12 @@ class ToolsScreen extends StatelessWidget {
 
   /// Tools that work, with the screen each opens.
   static final _built = [
+    (
+      Icons.sync,
+      'Convert',
+      'PDF to pictures or text, PNG and JPEG',
+      (BuildContext context) => const ConvertScreen(),
+    ),
     (
       Icons.merge_type,
       'Merge PDFs',
@@ -84,10 +91,6 @@ class ToolsScreen extends StatelessWidget {
       ),
   ];
 
-  static const _tools = [
-    (Icons.sync, 'Convert', 'Export between formats'),
-  ];
-
   @override
   Widget build(BuildContext context) {
     final accent = context.palette.accent;
@@ -112,13 +115,6 @@ class ToolsScreen extends StatelessWidget {
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: screen),
                 ),
-              ),
-            for (final (icon, title, subtitle) in _tools)
-              ListRow(
-                leading: Icon(icon, color: accent),
-                title: title,
-                subtitle: subtitle,
-                comingSoon: true,
               ),
           ],
         ),
