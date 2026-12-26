@@ -219,10 +219,30 @@ void main() {
     expect(find.text('File ${recentOnHome + 1}.pdf'), findsNothing);
   });
 
-  testWidgets('turned off, the empty list says where to turn it on',
-      (tester) async {
-    await _pump(tester, const FilesScreen(), FakeLibrary([], on: false));
-    expect(find.textContaining('You can turn that on in'), findsOneWidget);
+  for (final (name, screen) in const [
+    ('Files', FilesScreen()),
+    ('Home', HomeScreen()),
+  ]) {
+    testWidgets('turned off, $name says so and where to turn it on',
+        (tester) async {
+      await _pump(tester, screen, FakeLibrary([], on: false));
+      expect(find.textContaining('is not remembering files'), findsOneWidget);
+      expect(find.textContaining('You can turn that on in Settings'),
+          findsOneWidget);
+    });
+  }
+
+  testWidgets('it is turned on in Settings', (tester) async {
+    final library = FakeLibrary([], on: false);
+    await _pump(tester, const SettingsScreen(), library);
+    final row = find.widgetWithText(ListRow, 'Remember files');
+    final toggle = find.descendant(of: row, matching: find.byType(Switch));
+    expect(tester.widget<Switch>(toggle).value, isFalse);
+
+    await tester.tap(row);
+    await tester.pumpAndSettle();
+    expect(library.calls, ['enabled=true']);
+    expect(tester.widget<Switch>(toggle).value, isTrue);
   });
 
   testWidgets('turning it off asks first, then forgets', (tester) async {

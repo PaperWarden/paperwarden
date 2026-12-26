@@ -39,10 +39,11 @@ Remember references, never copies.
 - **Limits:** 100 documents, of which at most 80 in folders. The oldest outside
   folders go first. Dropping an entry gives its grant back.
 - **Folders** are labels in PaperWarden. They do not move files on the device.
-- **Control:** on by default, like the job history, and explained in Settings.
-  Turning it off forgets every entry and gives every grant back. Entries never
-  go into a settings backup, and the database is excluded from device backups
-  (ADR-0006).
+- **Control:** off by default, unlike the job history: the app keeps no list of
+  the PDFs someone opens until they turn on "Remember files" in Settings.
+  Turning it off again forgets every entry and gives every grant back. Entries
+  never go into a settings backup, and the database is excluded from device
+  backups (ADR-0006).
 - **Search** in Files matches names and folders only. The full-text index stays
   opt-in and is not part of this decision.
 
