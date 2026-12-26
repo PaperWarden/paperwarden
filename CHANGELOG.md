@@ -4,6 +4,8 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- The iOS app links with the qpdf sources present (`scripts/fetch_qpdf.py`):
+  the bridge's podspec now asks for the C++ library that qpdf needs.
 - Added Redact (Tools, #125, phase 9): drag boxes over what others must not
   see, on any pages, and save a redacted copy as a new PDF.
   - Nothing is just covered. In the isolated service, PDFium draws each
