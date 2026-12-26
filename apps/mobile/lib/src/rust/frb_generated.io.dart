@@ -6,6 +6,7 @@
 import 'api/convert.dart';
 import 'api/document.dart';
 import 'api/find.dart';
+import 'api/form.dart';
 import 'api/inspect.dart';
 import 'api/ocr.dart';
 import 'api/picked.dart';
@@ -195,6 +196,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   FindServiceRequest dco_decode_find_service_request(dynamic raw);
 
   @protected
+  FormAnswer dco_decode_form_answer(dynamic raw);
+
+  @protected
+  FormField dco_decode_form_field(dynamic raw);
+
+  @protected
+  FormFieldKind dco_decode_form_field_kind(dynamic raw);
+
+  @protected
   HistoryEntry dco_decode_history_entry(dynamic raw);
 
   @protected
@@ -232,6 +242,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
+
+  @protected
+  List<FormAnswer> dco_decode_list_form_answer(dynamic raw);
+
+  @protected
+  List<FormField> dco_decode_list_form_field(dynamic raw);
 
   @protected
   List<HistoryEntry> dco_decode_list_history_entry(dynamic raw);
@@ -292,6 +308,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  List<FormAnswer>? dco_decode_opt_list_form_answer(dynamic raw);
 
   @protected
   PdfClean dco_decode_pdf_clean(dynamic raw);
@@ -510,6 +529,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  FormAnswer sse_decode_form_answer(SseDeserializer deserializer);
+
+  @protected
+  FormField sse_decode_form_field(SseDeserializer deserializer);
+
+  @protected
+  FormFieldKind sse_decode_form_field_kind(SseDeserializer deserializer);
+
+  @protected
   HistoryEntry sse_decode_history_entry(SseDeserializer deserializer);
 
   @protected
@@ -550,6 +578,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   List<DocumentNotice> sse_decode_list_document_notice(
       SseDeserializer deserializer);
+
+  @protected
+  List<FormAnswer> sse_decode_list_form_answer(SseDeserializer deserializer);
+
+  @protected
+  List<FormField> sse_decode_list_form_field(SseDeserializer deserializer);
 
   @protected
   List<HistoryEntry> sse_decode_list_history_entry(
@@ -620,6 +654,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  List<FormAnswer>? sse_decode_opt_list_form_answer(
+      SseDeserializer deserializer);
 
   @protected
   PdfClean sse_decode_pdf_clean(SseDeserializer deserializer);
@@ -880,6 +918,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       FindServiceRequest self, SseSerializer serializer);
 
   @protected
+  void sse_encode_form_answer(FormAnswer self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_form_field(FormField self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_form_field_kind(FormFieldKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_history_entry(HistoryEntry self, SseSerializer serializer);
 
   @protected
@@ -922,6 +969,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_document_notice(
       List<DocumentNotice> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_form_answer(
+      List<FormAnswer> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_form_field(
+      List<FormField> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_history_entry(
@@ -996,6 +1051,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_form_answer(
+      List<FormAnswer>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_pdf_clean(PdfClean self, SseSerializer serializer);

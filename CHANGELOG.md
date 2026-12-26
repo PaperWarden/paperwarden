@@ -4,6 +4,11 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Fill in form: lists the fields of a PDF form (text, check boxes, radio
+  buttons and lists) to fill in, and writes the answers into a copy, drawn so
+  that every viewer shows them. qpdf does it in the isolated service. No
+  script in the form runs, so totals a form works out are left as they are.
+  Letters outside Windows-1252 cannot be written yet.
 - The viewer finds words in a PDF: every match is marked on the pages, and
   arrows step through them. The search runs in the isolated service.
 - Files and Home list the PDFs you open or save, as references only

@@ -26,6 +26,7 @@ use paperwarden_core::validation::{MagicBytes, Rejection};
 use paperwarden_core::{JobLimits, JobRunner, Notice, Operation};
 use paperwarden_pdf::precheck;
 use paperwarden_pdf_scan::{scan, ScanLimits};
+use paperwarden_qpdf::form::Answer;
 use paperwarden_qpdf::{
     Clean, CompressLevel, Ink, PageRange, Placement, Redaction, Rotation, Signature, Transform,
 };
@@ -58,6 +59,8 @@ pub enum PdfTransformKind {
     Sign,
     /// Redact areas of pages for good (roadmap phase 9).
     Redact,
+    /// Fill in form fields: `answers`.
+    FillForm,
 }
 
 /// The colour of a drawn signature.
@@ -212,6 +215,18 @@ pub struct PdfTransform {
     pub signature: Option<PdfSignature>,
     /// For Redact: the boxes.
     pub redaction: Option<PdfRedaction>,
+    /// For FillForm: a value for each field to change.
+    pub answers: Option<Vec<FormAnswer>>,
+}
+
+/// A form field's new value (roadmap phase 10).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FormAnswer {
+    /// The field's number, as `read_form` gave it.
+    pub field: u32,
+    /// Text, the chosen option, or `"1"` for a check that is on; empty for
+    /// none.
+    pub value: String,
 }
 
 impl PdfTransform {
@@ -258,6 +273,17 @@ impl PdfTransform {
                     .as_ref()
                     .ok_or_else(|| BridgeError::invalid_input("there is nothing to redact"))?
                     .to_marks()?,
+            },
+            PdfTransformKind::FillForm => Transform::FillForm {
+                answers: self
+                    .answers
+                    .iter()
+                    .flatten()
+                    .map(|answer| Answer {
+                        field: answer.field,
+                        value: answer.value.clone(),
+                    })
+                    .collect(),
             },
             PdfTransformKind::Arrange => Transform::Arrange {
                 order: self.order.clone(),
@@ -392,7 +418,7 @@ fn transform_with(
 }
 
 /// The encoded transform, cleared on drop: it can hold passwords.
-struct Encoded(Vec<u8>);
+pub(super) struct Encoded(pub(super) Vec<u8>);
 
 impl Drop for Encoded {
     fn drop(&mut self) {
@@ -561,11 +587,11 @@ impl<F: Fn(MergeRequest) -> EngineOutcome> Processor for ServiceMerge<'_, F> {
     }
 }
 
-struct ServiceTransform<'a, F> {
-    engine: F,
-    transform: &'a Transform,
-    encoded: &'a Encoded,
-    limits: JobLimits,
+pub(super) struct ServiceTransform<'a, F> {
+    pub(super) engine: F,
+    pub(super) transform: &'a Transform,
+    pub(super) encoded: &'a Encoded,
+    pub(super) limits: JobLimits,
 }
 
 impl<F: Fn(TransformRequest) -> EngineOutcome> Processor for ServiceTransform<'_, F> {
@@ -764,6 +790,7 @@ mod tests {
             order: Vec::new(),
             signature: None,
             redaction: None,
+            answers: None,
         }
     }
 
@@ -1307,7 +1334,24 @@ mod tests {
             },
             PdfTransform {
                 kind: PdfTransformKind::Decrypt,
-                password: "x".repeat(8192),
+                password: "x".repeat(paperwarden_qpdf::MAX_SPEC_BYTES),
+                ..rewrite()
+            },
+            // Nothing to fill in, and more text than one job takes.
+            PdfTransform {
+                kind: PdfTransformKind::FillForm,
+                ..rewrite()
+            },
+            PdfTransform {
+                kind: PdfTransformKind::FillForm,
+                answers: Some(
+                    (0..9)
+                        .map(|field| FormAnswer {
+                            field,
+                            value: "x".repeat(4000),
+                        })
+                        .collect(),
+                ),
                 ..rewrite()
             },
         ];

@@ -11,7 +11,7 @@ import 'render.dart';
 
 // These functions are ignored because they are not marked as `pub`: `merge_with`, `outcome_result`, `to_marks`, `to_signature`, `to_transform`, `transform_with`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Encoded`, `ServiceMerge`, `ServiceTransform`, `TransformVerifier`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `drop`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `process`, `process`, `verify`
 
 /// Runs `transform` on the PDF at `path` through the job runner, with qpdf
 /// run by `engine`, and saves the result at `destination`, which must not
@@ -67,6 +67,32 @@ Future<TransformedPdf> mergePdfs(
         destination: destination,
         cancel: cancel,
         engine: engine);
+
+/// A form field's new value (roadmap phase 10).
+class FormAnswer {
+  /// The field's number, as `read_form` gave it.
+  final int field;
+
+  /// Text, the chosen option, or `"1"` for a check that is on; empty for
+  /// none.
+  final String value;
+
+  const FormAnswer({
+    required this.field,
+    required this.value,
+  });
+
+  @override
+  int get hashCode => field.hashCode ^ value.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is FormAnswer &&
+          runtimeType == other.runtimeType &&
+          field == other.field &&
+          value == other.value;
+}
 
 /// What the service is asked to do for a merge (#84). Paths are inside the
 /// job's workspace: the staged copies, in order, never the originals, and an
@@ -334,6 +360,9 @@ class PdfTransform {
   /// For Redact: the boxes.
   final PdfRedaction? redaction;
 
+  /// For FillForm: a value for each field to change.
+  final List<FormAnswer>? answers;
+
   const PdfTransform({
     required this.kind,
     required this.quarterTurns,
@@ -346,6 +375,7 @@ class PdfTransform {
     required this.order,
     this.signature,
     this.redaction,
+    this.answers,
   });
 
   @override
@@ -360,7 +390,8 @@ class PdfTransform {
       clean.hashCode ^
       order.hashCode ^
       signature.hashCode ^
-      redaction.hashCode;
+      redaction.hashCode ^
+      answers.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -377,7 +408,8 @@ class PdfTransform {
           clean == other.clean &&
           order == other.order &&
           signature == other.signature &&
-          redaction == other.redaction;
+          redaction == other.redaction &&
+          answers == other.answers;
 }
 
 /// Which structural transform to run.
@@ -411,6 +443,9 @@ enum PdfTransformKind {
 
   /// Redact areas of pages for good (roadmap phase 9).
   redact,
+
+  /// Fill in form fields: `answers`.
+  fillForm,
   ;
 }
 

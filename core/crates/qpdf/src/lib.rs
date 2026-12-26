@@ -24,6 +24,14 @@
 mod ffi;
 #[cfg_attr(
     not(paperwarden_qpdf),
+    allow(
+        dead_code,
+        reason = "drawing the answers is used only when qpdf is built in"
+    )
+)]
+pub mod form;
+#[cfg_attr(
+    not(paperwarden_qpdf),
     allow(dead_code, reason = "used only when qpdf is built in")
 )]
 mod images;
@@ -362,6 +370,18 @@ pub enum Transform {
         /// The boxes, at most [`MAX_REDACTIONS`].
         marks: Vec<Redaction>,
     },
+    /// List the fields a user can fill in (roadmap phase 10). The result is
+    /// not a PDF but [`form::write_form`]'s list. Runs in memory only
+    /// ([`transform_bytes`]).
+    ReadForm,
+    /// Fill in form fields and draw their values. Any XFA form goes, since
+    /// it holds every value again and would win over them. The result is read
+    /// again, and must hold every value. Runs in memory only
+    /// ([`transform_bytes`]).
+    FillForm {
+        /// The values, checked by [`form::check`].
+        answers: Vec<form::Answer>,
+    },
 }
 
 impl Transform {
@@ -467,6 +487,9 @@ fn job_json(input: &Path, output: &Path, transform: &Transform) -> Result<String
         // PaperWarden's own walk over the document.
         Transform::Sanitize { .. } => {
             return Err(QpdfError::InvalidArgument("cleaning runs in memory only"))
+        }
+        Transform::ReadForm | Transform::FillForm { .. } => {
+            return Err(QpdfError::InvalidArgument("forms run in memory only"))
         }
         Transform::Arrange { .. } => {
             return Err(QpdfError::InvalidArgument(
@@ -655,6 +678,11 @@ pub fn transform_bytes(
             signature.check()?;
             MemoryOp::Sign(signature.clone())
         }
+        Transform::ReadForm => MemoryOp::ReadForm,
+        Transform::FillForm { answers } => {
+            form::check(answers)?;
+            MemoryOp::FillForm(answers.clone())
+        }
         // PDFium must draw the pages first: see redact_bytes.
         Transform::Redact { marks } => {
             redact::check(marks)?;
@@ -796,6 +824,9 @@ enum MemoryOp {
     Sign(Signature),
     /// Checked, burnt-in pages, in order.
     Redact(Vec<Burned>),
+    ReadForm,
+    /// Checked answers.
+    FillForm(Vec<form::Answer>),
 }
 
 #[cfg(paperwarden_qpdf)]
@@ -838,6 +869,8 @@ fn memory(
         (MemoryOp::Arrange(order), _) => Op::Arrange(order),
         (MemoryOp::Sign(signature), _) => Op::Sign(signature),
         (MemoryOp::Redact(burned), _) => Op::Redact(burned),
+        (MemoryOp::ReadForm, _) => Op::ReadForm,
+        (MemoryOp::FillForm(answers), _) => Op::FillForm(answers),
     };
     ffi::transform_memory(input, password.map(Secret::get), &op, limit)
         .map(transformed)
@@ -858,7 +891,10 @@ fn memory(
 /// The encoded form of a [`Transform`] starts with this, and its version.
 const SPEC_MAGIC: &[u8; 4] = b"PWT1";
 /// The longest encoded transform [`Transform::decode`] accepts.
-pub const MAX_SPEC_BYTES: usize = 4096;
+///
+/// It crosses to the service through a pipe that is filled before it is
+/// read, so it must fit a pipe's buffer, 64 KiB on Android.
+pub const MAX_SPEC_BYTES: usize = 32_768;
 
 /// The most pages a [`Transform::Arrange`] can list: what fits in a spec.
 pub const MAX_ARRANGE_PAGES: usize = 1000;
@@ -997,6 +1033,17 @@ impl Transform {
                     }
                 }
             }
+            Self::ReadForm => out.push(12),
+            Self::FillForm { answers } => {
+                form::check(answers)?;
+                out.push(13);
+                let count = u16::try_from(answers.len()).unwrap_or(u16::MAX);
+                out.extend_from_slice(&count.to_le_bytes());
+                for answer in answers {
+                    out.extend_from_slice(&answer.field.to_le_bytes());
+                    text(&mut out, &answer.value);
+                }
+            }
             Self::Arrange { order } => {
                 out.push(9);
                 let count = u32::try_from(order.len()).unwrap_or(u32::MAX);
@@ -1008,7 +1055,9 @@ impl Transform {
         }
         if out.len() > MAX_SPEC_BYTES {
             out.fill(0);
-            return Err(QpdfError::InvalidArgument("a password is too long"));
+            return Err(QpdfError::InvalidArgument(
+                "a password is too long, or the answers together are",
+            ));
         }
         Ok(out)
     }
@@ -1116,6 +1165,19 @@ impl Transform {
                 // Only what could be redacted is read back.
                 redact::check(&marks).ok()?;
                 Self::Redact { marks }
+            }
+            12 => Self::ReadForm,
+            13 => {
+                let answers = (0..reader.u16()?)
+                    .map(|_| {
+                        Some(form::Answer {
+                            field: reader.u32()?,
+                            value: reader.text()?,
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()?;
+                form::check(&answers).ok()?;
+                Self::FillForm { answers }
             }
             _ => return None,
         };
