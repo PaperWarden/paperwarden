@@ -4,6 +4,7 @@ options:
   deploymentTarget: {iOS: "26.0"}
 settings:
   SWIFT_VERSION: "5.0"
+  SWIFT_OBJC_BRIDGING_HEADER: Shared/Engines.h
   GENERATE_INFOPLIST_FILE: YES
   MARKETING_VERSION: "0.0.1"
   CURRENT_PROJECT_VERSION: "1"
@@ -34,7 +35,6 @@ targets:
       PRODUCT_BUNDLE_IDENTIFIER: dev.paperwarden.helpertrial.helper
       ENABLE_ENHANCED_SECURITY: YES
       CODE_SIGN_ENTITLEMENTS: Helper/Helper.entitlements
-      SWIFT_OBJC_BRIDGING_HEADER: Shared/Engines.h
       OTHER_LDFLAGS: "-ltrial_engines -lc++"
       "LIBRARY_SEARCH_PATHS[sdk=iphonesimulator*]": "$(SRCROOT)/engines/target/aarch64-apple-ios-sim/release"
       "LIBRARY_SEARCH_PATHS[sdk=iphoneos*]": "$(SRCROOT)/engines/target/aarch64-apple-ios/release"

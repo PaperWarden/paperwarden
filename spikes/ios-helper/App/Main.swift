@@ -109,22 +109,38 @@ final class Running: @unchecked Sendable {
   func pid() async throws -> Int { try await ask("hello")["pid", as: Int.self] ?? -1 }
 
   /// Starts a job that never ends, and does not wait for it.
-  func hang(_ engine: String, _ notes: FileHandle, watchdogMs: Int = 0, input: FileHandle? = nil, output: FileHandle? = nil) {
+  func hang(_ engine: String, _ notes: Notes, watchdogMs: Int, input: Data? = nil) {
     var message = XPCDictionary()
     message["do"] = "hang"
     message["engine"] = engine
     message["watchdogMs"] = watchdogMs
-    message.set("notes", notes)
-    if let input, let output {
-      message.set("in", input)
-      message.set("out", output)
-    }
+    notes.put(in: message)
+    if let input { message.set("in", input) }
     session.send(message: message) { _ in }
   }
 
   func end() {
     session.cancel(reason: "done")
     process.invalidate()
+  }
+
+  /// Ends the helper and waits until its process is gone: how long that took,
+  /// or -1 if it was still there after 3 s.
+  @discardableResult
+  func endAndWait(_ pid: Int, invalidate: Bool = false, pauseAfter: Int = 100) async -> Double {
+    let clock = ContinuousClock()
+    let begin = clock.now
+    _ = try? await ask("quit", within: 1)
+    session.cancel(reason: "done")
+    if invalidate { process.invalidate() }
+    while state(of: pid) != "gone" {
+      if clock.now - begin > .seconds(3) { return -1 }
+      await pause(1)
+    }
+    let gone = milliseconds(clock.now - begin)
+    // Without this, iOS now and then ends the helper that is started next.
+    await pause(pauseAfter)
+    return gone
   }
 }
 
@@ -166,12 +182,6 @@ struct Trial {
     await show(String(decoding: data, as: UTF8.self))
   }
 
-  private func scratch(_ name: String) -> FileHandle {
-    let url = folder.appendingPathComponent(name)
-    FileManager.default.createFile(atPath: url.path, contents: nil)
-    return try! FileHandle(forUpdating: url)
-  }
-
   func run() async {
     FileManager.default.createFile(atPath: results.path, contents: nil)
     let system = ProcessInfo.processInfo
@@ -186,6 +196,7 @@ struct Trial {
       }
       try await basics(identity)
       try await corpus(identity)
+      for way in Way.allCases { await backToBack(identity, way) }
       for how in ["abort", "bad access"] { try await crash(identity, how) }
       try await stopFromOutside(identity)
       try await stopFromInside(identity)
@@ -205,7 +216,7 @@ struct Trial {
     await record("start", [
       "ms": helper.started, "helperPid": hello["pid", as: Int.self] ?? -1,
       "footprintMB": (hello["footprint", as: Int.self] ?? 0) >> 20,
-      "availableMB": (hello["available", as: Int.self] ?? 0) >> 20,
+      "availableBytes": hello["available", as: Int.self] ?? 0,
     ])
     let secret = folder.appendingPathComponent("secret.txt")
     try "x".write(to: secret, atomically: true, encoding: .utf8)
@@ -213,7 +224,30 @@ struct Trial {
     var found: [String: Any] = [:]
     for key in probed.keys { found[key] = probed[key, as: String.self] ?? "?" }
     await record("sandbox", found)
-    helper.end()
+    await record("handles", try await handles(helper))
+    await helper.endAndWait(hello["pid", as: Int.self] ?? -1)
+  }
+
+  /// What can be handed to the helper in a message.
+  private func handles(_ helper: Running) async throws -> [String: Any] {
+    let url = folder.appendingPathComponent("secret.txt")
+    var ends: [Int32] = [0, 0]
+    pipe(&ends)
+    write(ends[1], "x", 1)
+    var found: [String: Any] = [:]
+    for (kind, file) in [
+      ("file open for reading", open(url.path, O_RDONLY)), ("file open for writing", open(url.path, O_RDWR)),
+      ("pipe", ends[0]),
+    ] {
+      let reply = try? await helper.ask("handle") { message in
+        message.withUnsafeUnderlyingDictionary { xpc_dictionary_set_fd($0, "handle", file) }
+      }
+      found[kind] = reply?["answer", as: String.self] ?? "no answer"
+    }
+    let notes = Notes()
+    let reply = try? await helper.ask("shared memory") { notes.put(in: $0) }
+    found["shared memory"] = (reply?["answer", as: String.self] ?? "no answer") + (notes.value == 7 ? ", writable" : "")
+    return found
   }
 
   /// Every corpus PDF through both engines, without the pre-check that the
@@ -222,10 +256,11 @@ struct Trial {
     let files = (Bundle.main.urls(forResourcesWithExtension: "pdf", subdirectory: "corpus") ?? [])
       .sorted { $0.lastPathComponent < $1.lastPathComponent }
     for file in files {
-      for engine in ["pdfium", "qpdf"] {
+      for engine in ["pdfium", "qpdf", "pdfium", "qpdf", "pdfium", "qpdf"] {
         let helper = try await Running.start(identity)
-        let input = try FileHandle(forReadingFrom: file)
-        let output = scratch("output")
+        let pid = try await helper.pid()
+        let notes = Notes()
+        let input = try Data(contentsOf: file)
         let clock = ContinuousClock()
         let begin = clock.now
         var values: [String: Any] = ["file": file.lastPathComponent, "engine": engine]
@@ -234,22 +269,71 @@ struct Trial {
             $0["engine"] = engine
             $0["limitMs"] = UInt64(8000)
             $0.set("in", input)
-            $0.set("out", output)
+            notes.put(in: $0)
           }
           values["answer"] = answer["answer", as: String.self] ?? "?"
-          values["footprintMB"] = (answer["footprint", as: Int.self] ?? 0) >> 20
+          values["peakMB"] = (answer["footprint", as: Int.self] ?? 0) >> 20
+          values["outputBytes"] = answer.data("out")?.count ?? 0
         } catch {
           values["answer"] = "\(error)"
         }
         values["ms"] = milliseconds(clock.now - begin)
-        values["outputBytes"] = Int(lseek(output.fileDescriptor, 0, SEEK_END))
-        // Ends itself, so that the next job gets a new process.
-        values["helperPid"] = (try? await helper.pid()) ?? -1
-        _ = try? await helper.ask("quit")
-        helper.end()
+        values["helperPid"] = pid
+        values["lastPeakSeenMB"] = Int(notes.value >> 20)
+        // One process per job: the next one starts once this one is gone.
+        values["goneAfterMs"] = await helper.endAndWait(pid)
         await record("job", values)
       }
     }
+  }
+
+  enum Way: String, CaseIterable {
+    case invalidateOnly = "invalidate, start the next at once"
+    case waitForTheEnd = "quit and invalidate, wait until it is gone"
+    case waitLonger = "the same, then 100 ms more"
+    case noInvalidate = "quit, wait until it is gone, never invalidate"
+    case noEngine = "no engine at all: 60 ms idle, then as the second"
+  }
+
+  /// The simplest document 40 times, a helper each, and different ways from
+  /// one helper to the next.
+  private func backToBack(_ identity: AppExtensionIdentity, _ way: Way) async {
+    let input = try! Data(
+      contentsOf: Bundle.main.url(forResource: "one-page", withExtension: "pdf", subdirectory: "corpus")!)
+    var failed: [String] = []
+    var reused = 0
+    var before = -1
+    for _ in 1...40 {
+      do {
+        let helper = try await Running.start(identity)
+        let pid = try await helper.pid()
+        if pid == before { reused += 1 }
+        before = pid
+        do {
+          if way == .noEngine {
+            await pause(60)
+            _ = try await helper.pid()
+          } else {
+            _ = try await helper.ask("job") {
+              $0["engine"] = "pdfium"
+              $0["limitMs"] = UInt64(8000)
+              $0.set("in", input)
+            }
+          }
+        } catch { failed.append("job: \(error)") }
+        switch way {
+        case .invalidateOnly: helper.end()
+        case .noInvalidate: await helper.endAndWait(pid, pauseAfter: 0)
+        default: await helper.endAndWait(pid, invalidate: true, pauseAfter: way == .waitLonger ? 100 : 0)
+        }
+      } catch { failed.append("start: \(error)") }
+    }
+    await pause(200)
+    await record("back to back", [
+      "way": way.rawValue, "jobs": 40, "failed": failed.count, "sameProcessAsBefore": reused,
+      "errors": Array(Set(failed)).sorted(),
+    ])
+    await pause(1000)
   }
 
   private func crash(_ identity: AppExtensionIdentity, _ how: String) async throws {
@@ -271,15 +355,15 @@ struct Trial {
   }
 
   /// The app tries to end a helper that spins. Each has a watchdog of its
-  /// own at 8 s, so that the trial goes on whatever happens.
+  /// own at 5 s, so that the trial goes on whatever happens.
   private func stopFromOutside(_ identity: AppExtensionIdentity) async throws {
     for with in ["session.cancel()", "process.invalidate()", "both", "kill()"] {
       let helper = try await Running.start(identity)
       let pid = try await helper.pid()
-      let notes = scratch("notes")
+      let notes = Notes()
       let clock = ContinuousClock()
       let hung = clock.now
-      helper.hang("spin", notes, watchdogMs: 8000)
+      helper.hang("spin", notes, watchdogMs: 5000)
       await pause(1000)
       let begin = clock.now
       var values: [String: Any] = ["with": with, "helperPid": pid]
@@ -292,19 +376,19 @@ struct Trial {
       let still = await waitUntilStill(notes, atMost: 2)
       values["countStillAfterMs"] = still.map { milliseconds($0 - begin) } ?? -1
       values["processAfterStop"] = state(of: pid)
-      let count = noted(in: notes)
+      let count = notes.value
       // The next job.
       do {
         let next = try await Running.start(identity, within: 2)
         values["nextPid"] = try await next.ask("hello", within: 2)["pid", as: Int.self] ?? -1
         next.end()
       } catch { values["nextPid"] = "\(error)" }
-      values["wokeUpAgain"] = noted(in: notes) != count
+      values["wokeUpAgain"] = notes.value != count
       // Until the watchdog has certainly run.
-      while clock.now - hung < .milliseconds(8500) { await pause(50) }
+      while clock.now - hung < .milliseconds(5500) { await pause(50) }
       values["processAfterItsWatchdog"] = state(of: pid)
       values["callbackAfterMs"] = helper.endedAt.map { milliseconds($0 - begin) } ?? -1
-      helper.end()
+      await helper.endAndWait(pid)
       await record("stop from the app", values)
     }
   }
@@ -317,36 +401,36 @@ struct Trial {
         let file = Bundle.main.url(forResource: name, withExtension: "pdf", subdirectory: "corpus")!
         let helper = try await Running.start(identity)
         let pid = try await helper.pid()
-        let notes = scratch("notes")
+        let notes = Notes()
         let clock = ContinuousClock()
         let begin = clock.now
         helper.hang(
-          engine, notes, watchdogMs: 2000, input: try FileHandle(forReadingFrom: file), output: scratch("output"))
+          engine, notes, watchdogMs: 2000, input: try Data(contentsOf: file))
         while state(of: pid) == "exists", clock.now - begin < .seconds(6) { await pause(2) }
         let gone = milliseconds(clock.now - begin)
         let next = try await Running.start(identity)
         let nextPid = try await next.pid()
         await record("stop from the helper", [
-          "busyWith": engine, "file": engine == "spin" ? "none" : name, "limitMs": 2000, "count": noted(in: notes),
+          "busyWith": engine, "file": engine == "spin" ? "none" : name, "limitMs": 2000, "count": notes.value,
           "processGoneAfterMs": state(of: pid) == "gone" ? gone : -1,
           "callbackAfterMs": helper.endedAt.map { milliseconds($0 - begin) } ?? -1,
           "helperPid": pid, "nextPid": nextPid, "nextAnswersAfterMs": milliseconds(clock.now - begin),
         ])
-        next.end()
+        await next.endAndWait(nextPid)
         helper.end()
       }
     }
   }
 
   /// When the count last changed, once it has been still for half a second.
-  private func waitUntilStill(_ notes: FileHandle, atMost seconds: Double) async -> ContinuousClock.Instant? {
+  private func waitUntilStill(_ notes: Notes, atMost seconds: Double) async -> ContinuousClock.Instant? {
     let clock = ContinuousClock()
     let end = clock.now + .seconds(seconds)
-    var value = noted(in: notes)
+    var value = notes.value
     var changed = clock.now
     while clock.now < end {
       await pause(5)
-      let now = noted(in: notes)
+      let now = notes.value
       if now != value { (value, changed) = (now, clock.now) }
       if clock.now - changed > .milliseconds(500) { return changed }
     }
@@ -355,26 +439,24 @@ struct Trial {
 
   /// With no ceiling of ours, twice, then with one of 512 MB, as on Android.
   private func memory(_ identity: AppExtensionIdentity) async throws {
-    for ceiling in [0, 0, 512] {
+    for ceiling in [0, 0, 0, 24, 512] {
       let helper = try await Running.start(identity)
       let available = try await helper.ask("hello")["available", as: Int.self] ?? 0
-      let notes = scratch("notes")
+      let pid = try await helper.pid()
+      let notes = Notes()
       var answer: String
       do {
         answer = try await helper.ask("grow", within: 60) {
           $0["ceiling"] = ceiling << 20
-          $0.set("notes", notes)
+          notes.put(in: $0)
         }["answer", as: String.self] ?? "?"
       } catch { answer = "\(error)" }
       await record("memory", [
-        "ourCeilingMB": ceiling, "availableAtStartMB": available >> 20,
-        "lastFootprintMB": Int(noted(in: notes) >> 20), "end": answer,
+        "ourCeilingMB": ceiling, "availableAtStartBytes": available,
+        "lastFootprintMB": Int(notes.value >> 20), "end": answer,
         "appAvailableMB": os_proc_available_memory() >> 20,
       ])
-      // Ends itself if it still runs, so that the memory goes back.
-      _ = try? await helper.ask("quit", within: 2)
-      helper.end()
-      await pause(1000)
+      await helper.endAndWait(pid)
     }
   }
 }
