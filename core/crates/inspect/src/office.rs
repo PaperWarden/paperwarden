@@ -67,7 +67,9 @@ fn package_part(data: &[u8], kind: FileKind, entry: &Entry, job: &mut Job<'_>) {
         job.detail(FindingKind::EmbeddedObjects, &entry.name);
     }
     let relationships = key.ends_with(".rels");
+    let types = kind != FileKind::OpenDocument && key == "[content_types].xml";
     let linked = relationships
+        || types
         || (kind == FileKind::OpenDocument && matches!(key, "content.xml" | "styles.xml"));
     let xml = linked || key.ends_with(".xml") || key.ends_with(".vml");
     if !xml {
@@ -94,14 +96,22 @@ fn package_part(data: &[u8], kind: FileKind, entry: &Entry, job: &mut Job<'_>) {
             // Declarations stand before the first element.
             return;
         }
-        if relationships {
+        if types {
+            // A macro part can have any name; its type says what it is.
+            if tag.attribute("ContentType").is_some_and(|t| is_macro(&t)) {
+                match tag.attribute("PartName") {
+                    Some(part) => job.detail(FindingKind::Macros, part.trim_start_matches('/')),
+                    None => job.add(FindingKind::Macros),
+                }
+            }
+        } else if relationships {
             relationship(
-                tag.attribute("TargetMode"),
-                tag.attribute("Type"),
-                tag.attribute("Target"),
+                tag.attribute("TargetMode").as_deref(),
+                tag.attribute("Type").as_deref(),
+                tag.attribute("Target").as_deref(),
                 job,
             );
-        } else if let Some(host) = tag.attribute("xlink:href").and_then(remote_host) {
+        } else if let Some(host) = tag.attribute("xlink:href").as_deref().and_then(remote_host) {
             let is_link = matches!(tag.name, "text:a" | "draw:a" | "form:button");
             job.detail(link_kind(is_link), &host);
         }
@@ -119,9 +129,20 @@ fn link_kind(is_link: bool) -> FindingKind {
     }
 }
 
-/// An OOXML relationship to something outside the package. A hyperlink
-/// waits for a tap; anything else is fetched when the document opens.
+/// Whether a content type or relationship type is that of a part with
+/// macros: a VBA project, or an Excel 4 macro sheet.
+fn is_macro(kind: &str) -> bool {
+    let kind = kind.to_ascii_lowercase();
+    kind.contains("vbaproject") || kind.contains("macrosheet")
+}
+
+/// An OOXML relationship: whether it leads to macros, and to something
+/// outside the package. A hyperlink waits for a tap; anything else outside is
+/// fetched when the document opens.
 fn relationship(mode: Option<&str>, kind: Option<&str>, target: Option<&str>, job: &mut Job<'_>) {
+    if kind.is_some_and(is_macro) {
+        job.add(FindingKind::Macros);
+    }
     if !mode.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("external")) {
         return;
     }
