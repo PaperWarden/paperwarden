@@ -30,7 +30,8 @@ enum FileFilter {
 ///
 /// "Open a PDF" picks a file with the system picker and shows it (#90); the
 /// private copy is removed when the viewer closes. The list holds
-/// references, never copies (ADR-0009), and can be turned off in Settings.
+/// references, never copies (ADR-0009), and is off until it is turned on in
+/// Settings.
 class FilesScreen extends ConsumerStatefulWidget {
   const FilesScreen({super.key});
 
