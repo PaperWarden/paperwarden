@@ -4,6 +4,8 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- The iOS app links with the qpdf sources present (`scripts/fetch_qpdf.py`):
+  the bridge's podspec now asks for the C++ library that qpdf needs.
 - Added Convert (Tools and Home, #126), built only on engines the app
   already runs in its isolated service:
   - PDF to pictures: each page drawn by PDFium as PNG or JPEG, at up to
