@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 119002104;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1575116500;
 
 // Section: executor
 
@@ -1129,6 +1129,60 @@ fn wire__crate__api__find__find_in_pdf_impl(
                         &*api_cancel_guard,
                         api_engine,
                     )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__inspect__inspect_file_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "inspect_file",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_path = <String>::sse_decode(&mut deserializer);
+            let api_name = <Option<String>>::sse_decode(&mut deserializer);
+            let api_cancel = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CancelHandle>,
+            >>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_cancel_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_cancel,
+                                0,
+                                false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_cancel_guard = Some(api_cancel.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_cancel_guard = api_cancel_guard.unwrap();
+                    let output_ok =
+                        crate::api::inspect::inspect_file(api_path, api_name, &*api_cancel_guard)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -2444,6 +2498,21 @@ impl SseDecode for crate::api::render::EngineRequest {
     }
 }
 
+impl SseDecode for crate::api::inspect::FileInspection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::inspect::InspectedKind>::sse_decode(deserializer);
+        let mut var_findings =
+            <Vec<crate::api::inspect::InspectedFinding>>::sse_decode(deserializer);
+        let mut var_pdf = <Option<crate::api::document::PdfInspection>>::sse_decode(deserializer);
+        return crate::api::inspect::FileInspection {
+            kind: var_kind,
+            findings: var_findings,
+            pdf: var_pdf,
+        };
+    }
+}
+
 impl SseDecode for crate::api::find::FindKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2502,6 +2571,74 @@ impl SseDecode for i32 {
     }
 }
 
+impl SseDecode for crate::api::inspect::InspectedFinding {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_kind = <crate::api::inspect::InspectedFindingKind>::sse_decode(deserializer);
+        let mut var_details = <Vec<String>>::sse_decode(deserializer);
+        return crate::api::inspect::InspectedFinding {
+            kind: var_kind,
+            details: var_details,
+        };
+    }
+}
+
+impl SseDecode for crate::api::inspect::InspectedFindingKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::inspect::InspectedFindingKind::Program,
+            1 => crate::api::inspect::InspectedFindingKind::DisguisedName,
+            2 => crate::api::inspect::InspectedFindingKind::WrongExtension,
+            3 => crate::api::inspect::InspectedFindingKind::Macros,
+            4 => crate::api::inspect::InspectedFindingKind::ActiveX,
+            5 => crate::api::inspect::InspectedFindingKind::Scripts,
+            6 => crate::api::inspect::InspectedFindingKind::RemoteContent,
+            7 => crate::api::inspect::InspectedFindingKind::EmbeddedObjects,
+            8 => crate::api::inspect::InspectedFindingKind::EntityDeclarations,
+            9 => crate::api::inspect::InspectedFindingKind::ProgramsInside,
+            10 => crate::api::inspect::InspectedFindingKind::UnsafePaths,
+            11 => crate::api::inspect::InspectedFindingKind::LinkEntries,
+            12 => crate::api::inspect::InspectedFindingKind::DisguisedEntries,
+            13 => crate::api::inspect::InspectedFindingKind::DuplicateEntries,
+            14 => crate::api::inspect::InspectedFindingKind::ExpandsTooMuch,
+            15 => crate::api::inspect::InspectedFindingKind::HugeImage,
+            16 => crate::api::inspect::InspectedFindingKind::NestedArchives,
+            17 => crate::api::inspect::InspectedFindingKind::PasswordProtected,
+            18 => crate::api::inspect::InspectedFindingKind::WebLinks,
+            19 => crate::api::inspect::InspectedFindingKind::Damaged,
+            20 => crate::api::inspect::InspectedFindingKind::NotFullyChecked,
+            _ => unreachable!("Invalid variant for InspectedFindingKind: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::inspect::InspectedKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::inspect::InspectedKind::Pdf,
+            1 => crate::api::inspect::InspectedKind::Word,
+            2 => crate::api::inspect::InspectedKind::Excel,
+            3 => crate::api::inspect::InspectedKind::PowerPoint,
+            4 => crate::api::inspect::InspectedKind::OpenDocument,
+            5 => crate::api::inspect::InspectedKind::LegacyOffice,
+            6 => crate::api::inspect::InspectedKind::RichText,
+            7 => crate::api::inspect::InspectedKind::Zip,
+            8 => crate::api::inspect::InspectedKind::OtherArchive,
+            9 => crate::api::inspect::InspectedKind::Image,
+            10 => crate::api::inspect::InspectedKind::Svg,
+            11 => crate::api::inspect::InspectedKind::WebPage,
+            12 => crate::api::inspect::InspectedKind::Text,
+            13 => crate::api::inspect::InspectedKind::Program,
+            14 => crate::api::inspect::InspectedKind::Unknown,
+            _ => unreachable!("Invalid variant for InspectedKind: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for isize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -2542,6 +2679,20 @@ impl SseDecode for Vec<crate::api::document::DocumentNotice> {
         let mut ans_ = Vec::with_capacity(len_ as usize);
         for idx_ in 0..len_ {
             ans_.push(<crate::api::document::DocumentNotice>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::inspect::InspectedFinding> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::inspect::InspectedFinding>::sse_decode(
                 deserializer,
             ));
         }
@@ -2683,6 +2834,19 @@ impl SseDecode for Option<crate::api::settings::BackupRefusal> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::settings::BackupRefusal>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::document::PdfInspection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::document::PdfInspection>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -3193,37 +3357,38 @@ fn pde_ffi_dispatcher_primary_impl(
         19 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
         20 => wire__crate__api__convert__convert_image_impl(port, ptr, rust_vec_len, data_len),
         22 => wire__crate__api__find__find_in_pdf_impl(port, ptr, rust_vec_len, data_len),
-        23 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
-        24 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
-        25 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
-        26 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
-        27 => {
+        23 => wire__crate__api__inspect__inspect_file_impl(port, ptr, rust_vec_len, data_len),
+        24 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
+        25 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
+        26 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
+        27 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
+        28 => {
             wire__crate__api__transform__pdf_clean_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        28 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
-        29 => wire__crate__api__transform__pdf_redaction_default_impl(
+        29 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
+        30 => wire__crate__api__transform__pdf_redaction_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__transform__pdf_signature_default_impl(
+        31 => wire__crate__api__transform__pdf_signature_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
-        32 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
-        33 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
-        34 => {
+        32 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
+        33 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
+        35 => {
             wire__crate__api__picked__recover_picked_copies_impl(port, ptr, rust_vec_len, data_len)
         }
-        35 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
-        36 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
+        36 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
+        37 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3248,7 +3413,7 @@ fn pde_ffi_dispatcher_sync_impl(
         17 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
         18 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
         21 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -3557,6 +3722,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::render::EngineRequest>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::inspect::FileInspection {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.findings.into_into_dart().into_dart(),
+            self.pdf.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::inspect::FileInspection
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::inspect::FileInspection>
+    for crate::api::inspect::FileInspection
+{
+    fn into_into_dart(self) -> crate::api::inspect::FileInspection {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::find::FindKind {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -3621,6 +3808,101 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::settings::HistoryPrefs>
     for crate::api::settings::HistoryPrefs
 {
     fn into_into_dart(self) -> crate::api::settings::HistoryPrefs {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::inspect::InspectedFinding {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.kind.into_into_dart().into_dart(),
+            self.details.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::inspect::InspectedFinding
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::inspect::InspectedFinding>
+    for crate::api::inspect::InspectedFinding
+{
+    fn into_into_dart(self) -> crate::api::inspect::InspectedFinding {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::inspect::InspectedFindingKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Program => 0.into_dart(),
+            Self::DisguisedName => 1.into_dart(),
+            Self::WrongExtension => 2.into_dart(),
+            Self::Macros => 3.into_dart(),
+            Self::ActiveX => 4.into_dart(),
+            Self::Scripts => 5.into_dart(),
+            Self::RemoteContent => 6.into_dart(),
+            Self::EmbeddedObjects => 7.into_dart(),
+            Self::EntityDeclarations => 8.into_dart(),
+            Self::ProgramsInside => 9.into_dart(),
+            Self::UnsafePaths => 10.into_dart(),
+            Self::LinkEntries => 11.into_dart(),
+            Self::DisguisedEntries => 12.into_dart(),
+            Self::DuplicateEntries => 13.into_dart(),
+            Self::ExpandsTooMuch => 14.into_dart(),
+            Self::HugeImage => 15.into_dart(),
+            Self::NestedArchives => 16.into_dart(),
+            Self::PasswordProtected => 17.into_dart(),
+            Self::WebLinks => 18.into_dart(),
+            Self::Damaged => 19.into_dart(),
+            Self::NotFullyChecked => 20.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::inspect::InspectedFindingKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::inspect::InspectedFindingKind>
+    for crate::api::inspect::InspectedFindingKind
+{
+    fn into_into_dart(self) -> crate::api::inspect::InspectedFindingKind {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::inspect::InspectedKind {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Pdf => 0.into_dart(),
+            Self::Word => 1.into_dart(),
+            Self::Excel => 2.into_dart(),
+            Self::PowerPoint => 3.into_dart(),
+            Self::OpenDocument => 4.into_dart(),
+            Self::LegacyOffice => 5.into_dart(),
+            Self::RichText => 6.into_dart(),
+            Self::Zip => 7.into_dart(),
+            Self::OtherArchive => 8.into_dart(),
+            Self::Image => 9.into_dart(),
+            Self::Svg => 10.into_dart(),
+            Self::WebPage => 11.into_dart(),
+            Self::Text => 12.into_dart(),
+            Self::Program => 13.into_dart(),
+            Self::Unknown => 14.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::inspect::InspectedKind
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::inspect::InspectedKind>
+    for crate::api::inspect::InspectedKind
+{
+    fn into_into_dart(self) -> crate::api::inspect::InspectedKind {
         self
     }
 }
@@ -4393,6 +4675,15 @@ impl SseEncode for crate::api::render::EngineRequest {
     }
 }
 
+impl SseEncode for crate::api::inspect::FileInspection {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::inspect::InspectedKind>::sse_encode(self.kind, serializer);
+        <Vec<crate::api::inspect::InspectedFinding>>::sse_encode(self.findings, serializer);
+        <Option<crate::api::document::PdfInspection>>::sse_encode(self.pdf, serializer);
+    }
+}
+
 impl SseEncode for crate::api::find::FindKind {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4442,6 +4733,78 @@ impl SseEncode for i32 {
     }
 }
 
+impl SseEncode for crate::api::inspect::InspectedFinding {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::inspect::InspectedFindingKind>::sse_encode(self.kind, serializer);
+        <Vec<String>>::sse_encode(self.details, serializer);
+    }
+}
+
+impl SseEncode for crate::api::inspect::InspectedFindingKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::inspect::InspectedFindingKind::Program => 0,
+                crate::api::inspect::InspectedFindingKind::DisguisedName => 1,
+                crate::api::inspect::InspectedFindingKind::WrongExtension => 2,
+                crate::api::inspect::InspectedFindingKind::Macros => 3,
+                crate::api::inspect::InspectedFindingKind::ActiveX => 4,
+                crate::api::inspect::InspectedFindingKind::Scripts => 5,
+                crate::api::inspect::InspectedFindingKind::RemoteContent => 6,
+                crate::api::inspect::InspectedFindingKind::EmbeddedObjects => 7,
+                crate::api::inspect::InspectedFindingKind::EntityDeclarations => 8,
+                crate::api::inspect::InspectedFindingKind::ProgramsInside => 9,
+                crate::api::inspect::InspectedFindingKind::UnsafePaths => 10,
+                crate::api::inspect::InspectedFindingKind::LinkEntries => 11,
+                crate::api::inspect::InspectedFindingKind::DisguisedEntries => 12,
+                crate::api::inspect::InspectedFindingKind::DuplicateEntries => 13,
+                crate::api::inspect::InspectedFindingKind::ExpandsTooMuch => 14,
+                crate::api::inspect::InspectedFindingKind::HugeImage => 15,
+                crate::api::inspect::InspectedFindingKind::NestedArchives => 16,
+                crate::api::inspect::InspectedFindingKind::PasswordProtected => 17,
+                crate::api::inspect::InspectedFindingKind::WebLinks => 18,
+                crate::api::inspect::InspectedFindingKind::Damaged => 19,
+                crate::api::inspect::InspectedFindingKind::NotFullyChecked => 20,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
+impl SseEncode for crate::api::inspect::InspectedKind {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::inspect::InspectedKind::Pdf => 0,
+                crate::api::inspect::InspectedKind::Word => 1,
+                crate::api::inspect::InspectedKind::Excel => 2,
+                crate::api::inspect::InspectedKind::PowerPoint => 3,
+                crate::api::inspect::InspectedKind::OpenDocument => 4,
+                crate::api::inspect::InspectedKind::LegacyOffice => 5,
+                crate::api::inspect::InspectedKind::RichText => 6,
+                crate::api::inspect::InspectedKind::Zip => 7,
+                crate::api::inspect::InspectedKind::OtherArchive => 8,
+                crate::api::inspect::InspectedKind::Image => 9,
+                crate::api::inspect::InspectedKind::Svg => 10,
+                crate::api::inspect::InspectedKind::WebPage => 11,
+                crate::api::inspect::InspectedKind::Text => 12,
+                crate::api::inspect::InspectedKind::Program => 13,
+                crate::api::inspect::InspectedKind::Unknown => 14,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for isize {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -4478,6 +4841,16 @@ impl SseEncode for Vec<crate::api::document::DocumentNotice> {
         <i32>::sse_encode(self.len() as _, serializer);
         for item in self {
             <crate::api::document::DocumentNotice>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::inspect::InspectedFinding> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::inspect::InspectedFinding>::sse_encode(item, serializer);
         }
     }
 }
@@ -4583,6 +4956,16 @@ impl SseEncode for Option<crate::api::settings::BackupRefusal> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::settings::BackupRefusal>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::document::PdfInspection> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::document::PdfInspection>::sse_encode(value, serializer);
         }
     }
 }

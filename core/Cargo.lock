@@ -659,6 +659,14 @@ name = "paperwarden-core"
 version = "0.0.1"
 
 [[package]]
+name = "paperwarden-inspect"
+version = "0.0.1"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "paperwarden-core",
+]
+
+[[package]]
 name = "paperwarden-ocr"
 version = "0.0.1"
 dependencies = [
@@ -741,6 +749,7 @@ dependencies = [
  "flutter_rust_bridge",
  "futures-executor",
  "paperwarden-core",
+ "paperwarden-inspect",
  "paperwarden-ocr",
  "paperwarden-pdf",
  "paperwarden-pdf-scan",

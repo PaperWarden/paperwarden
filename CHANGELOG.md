@@ -4,6 +4,18 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Added Security check (Tools, phase 8): pick any file to see what it really
+  is and what in it could act on its own or mislead, before opening it.
+  - The file is identified by content, never by name. It reports programs,
+    disguised or wrong names, Office macros, ActiveX, embedded objects,
+    content loaded from elsewhere (with the host), XML entity declarations,
+    scripts, unsafe archive entries, decompression bombs and more. For PDFs
+    it shows what the pre-check finds.
+  - `paperwarden-inspect` is bounded safe Rust: nothing is run, fetched,
+    extracted to disk or decoded as a picture, and parts are inflated in
+    memory against one budget. What it cannot read it reports as not
+    checked. It has its own fuzz target, `file_inspect`.
+  - The screen says it is not an antivirus and never calls a file safe.
 - Added Find text to redact (in Redact, phase 9): search a PDF for text that
   looks sensitive, or for typed words such as a name, and choose which finds
   to black out. Each becomes a box that can still be changed on the page.

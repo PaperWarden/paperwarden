@@ -6,6 +6,7 @@
 import 'api/convert.dart';
 import 'api/document.dart';
 import 'api/find.dart';
+import 'api/inspect.dart';
 import 'api/ocr.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
@@ -146,6 +147,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRefusal dco_decode_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
+  PdfInspection dco_decode_box_autoadd_pdf_inspection(dynamic raw);
+
+  @protected
   PdfRedaction dco_decode_box_autoadd_pdf_redaction(dynamic raw);
 
   @protected
@@ -182,6 +186,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EngineRequest dco_decode_engine_request(dynamic raw);
 
   @protected
+  FileInspection dco_decode_file_inspection(dynamic raw);
+
+  @protected
   FindKind dco_decode_find_kind(dynamic raw);
 
   @protected
@@ -194,6 +201,15 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  InspectedFinding dco_decode_inspected_finding(dynamic raw);
+
+  @protected
+  InspectedFindingKind dco_decode_inspected_finding_kind(dynamic raw);
+
+  @protected
+  InspectedKind dco_decode_inspected_kind(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_isize(dynamic raw);
 
   @protected
@@ -204,6 +220,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
+
+  @protected
+  List<InspectedFinding> dco_decode_list_inspected_finding(dynamic raw);
 
   @protected
   List<PdfFind> dco_decode_list_pdf_find(dynamic raw);
@@ -237,6 +256,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BackupRefusal? dco_decode_opt_box_autoadd_backup_refusal(dynamic raw);
+
+  @protected
+  PdfInspection? dco_decode_opt_box_autoadd_pdf_inspection(dynamic raw);
 
   @protected
   PdfRedaction? dco_decode_opt_box_autoadd_pdf_redaction(dynamic raw);
@@ -410,6 +432,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  PdfInspection sse_decode_box_autoadd_pdf_inspection(
+      SseDeserializer deserializer);
+
+  @protected
   PdfRedaction sse_decode_box_autoadd_pdf_redaction(
       SseDeserializer deserializer);
 
@@ -450,6 +476,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EngineRequest sse_decode_engine_request(SseDeserializer deserializer);
 
   @protected
+  FileInspection sse_decode_file_inspection(SseDeserializer deserializer);
+
+  @protected
   FindKind sse_decode_find_kind(SseDeserializer deserializer);
 
   @protected
@@ -463,6 +492,16 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
+  InspectedFinding sse_decode_inspected_finding(SseDeserializer deserializer);
+
+  @protected
+  InspectedFindingKind sse_decode_inspected_finding_kind(
+      SseDeserializer deserializer);
+
+  @protected
+  InspectedKind sse_decode_inspected_kind(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
 
   @protected
@@ -474,6 +513,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DocumentNotice> sse_decode_list_document_notice(
+      SseDeserializer deserializer);
+
+  @protected
+  List<InspectedFinding> sse_decode_list_inspected_finding(
       SseDeserializer deserializer);
 
   @protected
@@ -510,6 +553,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BackupRefusal? sse_decode_opt_box_autoadd_backup_refusal(
+      SseDeserializer deserializer);
+
+  @protected
+  PdfInspection? sse_decode_opt_box_autoadd_pdf_inspection(
       SseDeserializer deserializer);
 
   @protected
@@ -726,6 +773,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       BackupRefusal self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_pdf_inspection(
+      PdfInspection self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_pdf_redaction(
       PdfRedaction self, SseSerializer serializer);
 
@@ -768,6 +819,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_engine_request(EngineRequest self, SseSerializer serializer);
 
   @protected
+  void sse_encode_file_inspection(
+      FileInspection self, SseSerializer serializer);
+
+  @protected
   void sse_encode_find_kind(FindKind self, SseSerializer serializer);
 
   @protected
@@ -779,6 +834,17 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_i_32(int self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_inspected_finding(
+      InspectedFinding self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_inspected_finding_kind(
+      InspectedFindingKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_inspected_kind(InspectedKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
@@ -793,6 +859,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_document_notice(
       List<DocumentNotice> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_inspected_finding(
+      List<InspectedFinding> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_pdf_find(List<PdfFind> self, SseSerializer serializer);
@@ -833,6 +903,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_backup_refusal(
       BackupRefusal? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_pdf_inspection(
+      PdfInspection? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_pdf_redaction(
