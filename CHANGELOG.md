@@ -29,6 +29,8 @@ All notable changes will be documented here after the first release baseline.
     before using it. Nothing searched for or found is stored or logged.
   - The screen says that finds are suggestions, that names and addresses
     are not recognized, and how many pages have no text to search.
+- The iOS app links with the qpdf sources present (`scripts/fetch_qpdf.py`):
+  the bridge's podspec now asks for the C++ library that qpdf needs.
 - Added Convert (Tools and Home, #126), built only on engines the app
   already runs in its isolated service:
   - PDF to pictures: each page drawn by PDFium as PNG or JPEG, at up to
