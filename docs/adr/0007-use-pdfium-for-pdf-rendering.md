@@ -106,3 +106,11 @@ Android and handled every hostile one without a crash or hang. It also showed:
   releases with PDFium fixes.
 - Devices that cannot run iOS 17 (older than iPhone XS and XR) are not
   supported.
+
+## Amendment (2026-12-27): iOS has a helper process, too small for PDFium
+
+"iOS gives apps no separate process" was true when this was written. From
+iOS 26, an app can contain a helper extension with a process of its own. On an
+iPhone it had about 35 MB of memory, and a valid corpus file ended it
+(ADR-0010). PDFium therefore still renders in the app process on iOS, and the
+residual risk above stays accepted.

@@ -63,8 +63,8 @@ output.
   reopens its result to check the page count before writing it. The app
   process only encodes the transform; it never calls qpdf.
 - Kotlin there is transport only: binding, Binder, file descriptors, JNI.
-- iOS has no equivalent for apps (PW-011); there, the pre-check is the
-  containment.
+- iOS has no equivalent that is large enough (ADR-0010). There, the pre-check
+  is the containment for the viewer, and the qpdf tools stay off.
 
 ## Who owns what (reviewed 2026-12-09, #9)
 
