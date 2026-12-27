@@ -59,7 +59,7 @@ class CoreFormBackend implements FormBackend {
   @override
   Future<List<bridge.FormField>> read(String path, ViewerCancel cancel) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await bridge.readForm(
         path: path,
@@ -68,6 +68,7 @@ class CoreFormBackend implements FormBackend {
         engine: transformInService,
       );
     } finally {
+      release();
       handle.dispose();
     }
   }

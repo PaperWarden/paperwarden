@@ -23,10 +23,11 @@ typedef InspectFile = Future<FileInspection> Function(
 final inspectFileProvider = Provider<InspectFile>(
   (ref) => (path, name, cancel) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await inspectFile(path: path, name: name, cancel: handle);
     } finally {
+      release();
       handle.dispose();
     }
   },
