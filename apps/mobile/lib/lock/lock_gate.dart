@@ -7,6 +7,16 @@ import '../theme/tokens.dart';
 import 'app_lock.dart';
 import 'pin_pad.dart';
 
+/// How to get back in without the PIN. iOS cannot clear one app's storage;
+/// there, only deleting the app does.
+String forgottenPinHelp(TargetPlatform platform) {
+  final reset = platform == TargetPlatform.iOS
+      ? 'Delete PaperWarden and install it again.'
+      : "Clear PaperWarden's storage in your phone's settings.";
+  return 'Forgot it? $reset That resets the app. Documents you saved are not '
+      'in it and stay where they are.';
+}
+
 /// Watches the app come and go, for App Lock. It stands above [MaterialApp],
 /// so that Back reaches it first: while the app is locked, Back leaves the
 /// app instead of closing a screen behind the lock.
@@ -125,9 +135,7 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                 const SizedBox(height: Space.lg),
               ],
               Text(
-                "Forgot it? Clear PaperWarden's storage in your phone's "
-                'settings. That resets the app. Documents you saved are not '
-                'in it and stay where they are.',
+                forgottenPinHelp(Theme.of(context).platform),
                 textAlign: TextAlign.center,
                 style: Theme.of(context)
                     .textTheme
