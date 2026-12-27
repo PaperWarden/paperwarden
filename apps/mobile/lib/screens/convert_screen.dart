@@ -393,6 +393,14 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
       );
       if (saved != null) {
         message = saved == 1 ? 'Saved 1 picture' : 'Saved $saved pictures';
+        noteSaved(
+          ref,
+          'Convert',
+          saved == 1
+              ? pagePictureName(_stem, 1, pictures.length, _format)
+              : '$saved pictures',
+          pdf: false,
+        );
       }
     } on SaveAllFailed catch (error) {
       message = 'Saving stopped after ${error.saved} of ${pictures.length} '

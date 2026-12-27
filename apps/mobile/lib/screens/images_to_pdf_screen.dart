@@ -327,10 +327,12 @@ class _ImagesToPdfScreenState extends ConsumerState<ImagesToPdfScreen> {
   Future<void> _save(ResultPdf document) async {
     setState(() => _saving = true);
     String? message;
+    // Named once: the save dialog can stay open past the minute.
+    final name = imagesFileName(DateTime.now());
     try {
-      if (await _backend.save(document, imagesFileName(DateTime.now()))) {
+      if (await _backend.save(document, name)) {
         message = savedMessage;
-        noteSaved(ref, 'Images to PDF', imagesFileName(DateTime.now()));
+        noteSaved(ref, 'Images to PDF', name);
       }
     } on PlatformException {
       message = saveFailedMessage;

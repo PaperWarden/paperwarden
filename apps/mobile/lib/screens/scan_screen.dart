@@ -269,11 +269,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Future<void> _save(ResultPdf document) async {
     setState(() => _saving = true);
     String? message;
+    // Named once: the save dialog can stay open past the minute.
+    final name = scanFileName(DateTime.now());
     try {
-      if (await _backend.save(document, scanFileName(DateTime.now()))) {
+      if (await _backend.save(document, name)) {
         message = savedMessage;
-        noteSaved(ref, 'Scan', scanFileName(DateTime.now()),
-            source: LibrarySource.scanned);
+        noteSaved(ref, 'Scan', name, source: LibrarySource.scanned);
       }
     } on PlatformException {
       message = saveFailedMessage;
