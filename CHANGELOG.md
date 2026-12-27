@@ -4,6 +4,10 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- On iPhone, the tools that cannot run there yet are shown dimmed with "Not
+  on iPhone yet", on Home and in Tools, instead of failing after a file is
+  chosen (ADR-0010). Security check still opens. The viewer does not offer
+  Find there yet.
 - Fixed: two PDFs drawn at the same moment, before any other, could make one
   of them fail, because PDFium was loaded twice.
 - Batch: repairs, cleans, rotates, compresses and password-protects up to 20

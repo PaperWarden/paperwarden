@@ -13,6 +13,7 @@ import 'package:paperwarden/screens/privacy_screen.dart';
 import 'package:paperwarden/screens/redact_screen.dart';
 import 'package:paperwarden/screens/sign_screen.dart';
 import 'package:paperwarden/screens/scan_screen.dart';
+import 'package:paperwarden/screens/security_screen.dart';
 import 'package:paperwarden/screens/tools_screen.dart';
 import 'package:paperwarden/widgets/grouped_list.dart';
 import 'package:paperwarden/widgets/quick_action.dart';
@@ -264,5 +265,54 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(ToolsScreen), findsOneWidget);
     });
+  });
+
+  group('On iOS, which has no service for the engines', () {
+    final ios = TargetPlatformVariant.only(TargetPlatform.iOS);
+
+    testWidgets('Scan and Convert say so and do not open', (tester) async {
+      await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+
+      expect(find.text('Not on iPhone yet'), findsNWidgets(2));
+      for (final label in ['Scan', 'Convert']) {
+        await tester.tap(_quickAction(label), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(find.byType(HomeScreen), findsOneWidget, reason: label);
+      }
+      await tester.tap(_quickAction('Files'));
+      await tester.pumpAndSettle();
+      expect(find.byType(FilesScreen), findsOneWidget);
+    }, variant: ios);
+
+    testWidgets('every tool but Security check says so', (tester) async {
+      await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+      await _openTools(tester);
+
+      final rows = tester
+          .widgetList<ListRow>(find.descendant(
+            of: find.byType(ToolsScreen),
+            matching: find.byType(ListRow),
+          ))
+          .toList();
+      expect(rows, hasLength(18));
+      expect(
+        [
+          for (final row in rows)
+            if (row.notHere == null) row.title
+        ],
+        ['Security check'],
+      );
+
+      await tester.tap(find.text('Merge PDFs'), warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(find.byType(MergeScreen), findsNothing);
+
+      final check = find.text('Security check');
+      await Scrollable.ensureVisible(tester.element(check), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await tester.tap(check);
+      await tester.pumpAndSettle();
+      expect(find.byType(SecurityScreen), findsOneWidget);
+    }, variant: ios);
   });
 }

@@ -36,6 +36,7 @@ class GroupedList extends StatelessWidget {
 /// A [comingSoon] row is shown dimmed with a "Coming soon" label and cannot be
 /// opened. Use it for any capability whose engine has not passed feasibility,
 /// so the UI never advertises an unproven feature (`PRODUCT_INVARIANTS.md` 12).
+/// [notHere] does the same with its own label, for what this platform lacks.
 class ListRow extends StatelessWidget {
   const ListRow({
     super.key,
@@ -46,6 +47,7 @@ class ListRow extends StatelessWidget {
     this.trailing,
     this.onTap,
     this.comingSoon = false,
+    this.notHere,
   });
 
   final String title;
@@ -60,11 +62,15 @@ class ListRow extends StatelessWidget {
   final VoidCallback? onTap;
   final bool comingSoon;
 
+  /// Why the row cannot be opened on this platform, or null if it can.
+  final String? notHere;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    final enabled = !comingSoon && onTap != null;
+    final off = notHere ?? (comingSoon ? 'Coming soon' : null);
+    final enabled = off == null && onTap != null;
 
     final details = Row(
       children: [
@@ -101,13 +107,13 @@ class ListRow extends StatelessWidget {
             child: Row(
               children: [
                 Expanded(
-                  child: comingSoon
+                  child: off != null
                       ? Opacity(opacity: 0.55, child: details)
                       : details,
                 ),
                 const SizedBox(width: Space.sm),
-                if (comingSoon)
-                  const ComingSoonBadge()
+                if (off != null)
+                  ComingSoonBadge(off)
                 else ...[
                   if (value != null)
                     Text(
@@ -131,7 +137,9 @@ class ListRow extends StatelessWidget {
 
 /// Pill marking a capability that is not available yet.
 class ComingSoonBadge extends StatelessWidget {
-  const ComingSoonBadge({super.key});
+  const ComingSoonBadge(this.label, {super.key});
+
+  final String label;
 
   @override
   Widget build(BuildContext context) {
@@ -148,7 +156,7 @@ class ComingSoonBadge extends StatelessWidget {
           vertical: 3,
         ),
         child: Text(
-          'Coming soon',
+          label,
           style: Theme.of(context)
               .textTheme
               .labelSmall

@@ -7,6 +7,7 @@ import '../theme/tokens.dart';
 ///
 /// A [comingSoon] action keeps its full-contrast label, dims its icon, adds a
 /// "Coming soon" caption and cannot be opened (`PRODUCT_INVARIANTS.md` 12).
+/// [notHere] does the same with its own caption, for what this platform lacks.
 class QuickAction extends StatelessWidget {
   const QuickAction({
     super.key,
@@ -14,6 +15,7 @@ class QuickAction extends StatelessWidget {
     required this.label,
     this.onTap,
     this.comingSoon = false,
+    this.notHere,
   });
 
   final IconData icon;
@@ -21,11 +23,15 @@ class QuickAction extends StatelessWidget {
   final VoidCallback? onTap;
   final bool comingSoon;
 
+  /// Why the action cannot be opened on this platform, or null if it can.
+  final String? notHere;
+
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    final enabled = !comingSoon && onTap != null;
+    final off = notHere ?? (comingSoon ? 'Coming soon' : null);
+    final enabled = off == null && onTap != null;
 
     return MergeSemantics(
       child: Semantics(
@@ -40,7 +46,7 @@ class QuickAction extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Opacity(
-                  opacity: comingSoon ? 0.6 : 1,
+                  opacity: off != null ? 0.6 : 1,
                   child: Icon(icon, color: palette.onBrand, size: 30),
                 ),
                 const SizedBox(height: Space.sm),
@@ -48,9 +54,10 @@ class QuickAction extends StatelessWidget {
                   label,
                   style: text.labelLarge?.copyWith(color: palette.onBrand),
                 ),
-                if (comingSoon)
+                if (off != null)
                   Text(
-                    'Coming soon',
+                    off,
+                    textAlign: TextAlign.center,
                     style: text.labelSmall?.copyWith(color: palette.onBrand),
                   ),
               ],

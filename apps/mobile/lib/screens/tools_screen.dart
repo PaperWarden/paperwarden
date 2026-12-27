@@ -14,6 +14,7 @@ import 'scan_screen.dart';
 import 'security_screen.dart';
 import 'sign_screen.dart';
 
+import '../platform_support.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped_list.dart';
@@ -21,11 +22,14 @@ import '../widgets/hero_card.dart';
 import '../widgets/page_scaffold.dart';
 import '../widgets/trust_footer.dart';
 
+/// The one tool that works without the engines' service.
+const securityCheckTitle = 'Security check';
+
 /// Tools tab: the document capabilities PaperWarden is building.
 ///
 /// A tool is "Coming soon" until its engine passes feasibility and its
 /// corpus lands (`PRODUCT_INVARIANTS.md` 12). The built ones open their
-/// screen.
+/// screen, except on iOS, where most cannot run yet (ADR-0010).
 class ToolsScreen extends StatelessWidget {
   const ToolsScreen({super.key});
 
@@ -93,7 +97,7 @@ class ToolsScreen extends StatelessWidget {
     ),
     (
       Icons.security,
-      'Security check',
+      securityCheckTitle,
       'See if a file is what it claims',
       (BuildContext context) => const SecurityScreen(),
     ),
@@ -133,6 +137,11 @@ class ToolsScreen extends StatelessWidget {
                 leading: Icon(icon, color: accent),
                 title: title,
                 subtitle: subtitle,
+                // The security check is Rust in the app; the others need the
+                // engines' service.
+                notHere: hasEngineService || title == securityCheckTitle
+                    ? null
+                    : notOnIphone,
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(builder: screen),
                 ),
