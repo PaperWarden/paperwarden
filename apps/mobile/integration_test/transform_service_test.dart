@@ -542,14 +542,14 @@ void main() {
 
   test('a qpdf job past its time limit is killed with its process', () async {
     final slow = '${root.path}/slow.pdf';
-    await File(slow).writeAsBytes(slowToRepair(200000));
+    await File(slow).writeAsBytes(slowToRepair(600000));
 
     // How long qpdf takes with time to finish (it repairs the file).
     final started = DateTime.now();
     final finished = await direct(input: slow, timeLimitMs: 120000);
     final took = DateTime.now().difference(started);
     // ignore: avoid_print
-    print('repairing 200000 objects: ${finished.outcome.end.name} '
+    print('repairing 600000 objects: ${finished.outcome.end.name} '
         '${finished.outcome.status} in ${took.inMilliseconds} ms');
     expect(took, greaterThan(const Duration(seconds: 2)),
         reason: 'the input must keep qpdf busy past the watchdog');
