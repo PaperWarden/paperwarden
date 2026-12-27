@@ -73,6 +73,16 @@ fn hostile_files_are_reported_for_what_they_do() {
             FindingKind::Macros,
         ),
         (
+            "office/objects-renamed-parts.docx",
+            FileKind::Word,
+            FindingKind::ActiveX,
+        ),
+        (
+            "office/objects-renamed-parts.docx",
+            FileKind::Word,
+            FindingKind::EmbeddedObjects,
+        ),
+        (
             "office/remote-template-entity.docx",
             FileKind::Word,
             FindingKind::RemoteContent,
@@ -249,6 +259,126 @@ fn macros_are_found_by_type_whatever_the_part_is_called() {
     let rels = ("word/_rels/document.xml.rels", "<Relationships/>");
     let ordinary = run(&package(&[(TYPES, plain), document, rels, bin]), None);
     assert_eq!(kinds(&ordinary), []);
+}
+
+#[test]
+fn controls_and_objects_are_found_by_type_whatever_the_part_is_called() {
+    const TYPES: &str = "[Content_Types].xml";
+    const PLAIN: &str = "<Types/>";
+    const NONE: &str = "<Relationships/>";
+    const OFFICE: &str = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let relationship = |kind: &str, more: &str| {
+        format!(
+            "<Relationships><Relationship Type='{kind}' Target='data.bin'{more}/></Relationships>"
+        )
+    };
+    let report = |types: &str, relationships: &str| {
+        run(
+            &package(&[
+                (TYPES, types),
+                ("word/document.xml", "<w:document/>"),
+                ("word/_rels/document.xml.rels", relationships),
+                ("word/data.bin", "inert"),
+            ]),
+            None,
+        )
+    };
+    for (kind, finding) in [
+        (
+            "application/vnd.ms-office.activeX+xml",
+            FindingKind::ActiveX,
+        ),
+        ("application/vnd.ms-office.activeX", FindingKind::ActiveX),
+        (
+            "application/vnd.ms-office.active&#88;",
+            FindingKind::ActiveX,
+        ),
+        (
+            "application/vnd.openxmlformats-officedocument.oleObject",
+            FindingKind::EmbeddedObjects,
+        ),
+    ] {
+        for types in [
+            format!("<Types><Override PartName='/word/data.bin' ContentType='{kind}'/></Types>"),
+            format!("<Types><Default Extension='bin' ContentType='{kind}'/></Types>"),
+        ] {
+            assert_eq!(kinds(&report(&types, NONE)), [finding], "{types}");
+        }
+    }
+    for (kind, finding) in [
+        (format!("{OFFICE}/control"), FindingKind::ActiveX),
+        (
+            "http://purl.oclc.org/ooxml/officeDocument/relationships/control".to_owned(),
+            FindingKind::ActiveX,
+        ),
+        (
+            "http://schemas.microsoft.com/office/2006/relationships/activeXControlBinary"
+                .to_owned(),
+            FindingKind::ActiveX,
+        ),
+        (format!("{OFFICE}/oleObject"), FindingKind::EmbeddedObjects),
+        (format!("{OFFICE}/package"), FindingKind::EmbeddedObjects),
+    ] {
+        let found = report(PLAIN, &relationship(&kind, ""));
+        assert_eq!(kinds(&found), [finding], "{kind}");
+    }
+    let named = run(&corpus("security/office/objects-renamed-parts.docx"), None);
+    assert_eq!(details(&named, FindingKind::ActiveX), ["word/one.xml"]);
+    assert_eq!(
+        details(&named, FindingKind::EmbeddedObjects),
+        ["word/two.bin"]
+    );
+
+    // A linked object is outside the file, not inside it.
+    let linked = relationship(&format!("{OFFICE}/oleObject"), " TargetMode='External'");
+    assert_eq!(kinds(&report(PLAIN, &linked)), [FindingKind::RemoteContent]);
+    // Neither a form control of Excel's own nor printer settings are either.
+    for kind in ["ctrlProp", "printerSettings"] {
+        let ordinary = relationship(&format!("{OFFICE}/{kind}"), "");
+        assert_eq!(kinds(&report(PLAIN, &ordinary)), [], "{kind}");
+    }
+    // Declaring a type for an extension no part has means nothing is there.
+    let unused = "<Types><Default Extension='ole' ContentType='application/vnd.openxmlformats-officedocument.oleObject'/></Types>";
+    assert_eq!(kinds(&report(unused, NONE)), []);
+}
+
+#[test]
+fn many_types_for_many_parts_take_a_bounded_time() {
+    let unused = "<Default Extension='x' ContentType='application/vnd.openxmlformats-officedocument.oleObject'/>";
+    let types = format!("<Types>{}</Types>", unused.repeat(100_000));
+    let names: Vec<String> = (0..9_000).map(|n| format!("word/part{n}.bin")).collect();
+    let mut parts = vec![("[Content_Types].xml", types.as_str())];
+    parts.extend(names.iter().map(|name| (name.as_str(), "")));
+    let data = package(&parts);
+    let started = std::time::Instant::now();
+    assert_eq!(run(&data, None).kind, FileKind::Word);
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
+
+#[test]
+fn an_embedded_object_in_opendocument_is_found_whatever_its_name() {
+    let report = |content: &str| {
+        run(
+            &package(&[
+                ("mimetype", "application/vnd.oasis.opendocument.text"),
+                ("META-INF/manifest.xml", "<manifest:manifest/>"),
+                ("content.xml", content),
+                ("data/content.xml", "<office:document-content/>"),
+            ]),
+            None,
+        )
+    };
+    for tag in ["draw:object", "draw:object-ole"] {
+        let found = report(&format!(
+            "<office:body><{tag} xlink:href='./data'/></office:body>"
+        ));
+        assert_eq!(kinds(&found), [FindingKind::EmbeddedObjects], "{tag}");
+    }
+    let picture = report("<office:body><draw:image xlink:href='./data'/></office:body>");
+    assert_eq!(kinds(&picture), []);
+    let linked =
+        report("<office:body><draw:object xlink:href='https://cdn.example/a.ods'/></office:body>");
+    assert_eq!(kinds(&linked), [FindingKind::RemoteContent]);
 }
 
 #[test]
@@ -450,6 +580,7 @@ fn cutting_or_changing_a_file_never_panics() {
         "security/html/remote-resources.html",
         "security/html/disguised-script-and-css.html",
         "security/office/macro-renamed-part.docx",
+        "security/office/objects-renamed-parts.docx",
         "security/office/remote-template-entity.docx",
     ] {
         let data = corpus(path);
