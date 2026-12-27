@@ -379,7 +379,8 @@ fn outcome_result(outcome: EngineOutcome) -> Result<(), EngineError> {
             | ServiceStatus::NotVerified
             | ServiceStatus::TransformFailed
             | ServiceStatus::Recognized
-            | ServiceStatus::Scanned,
+            | ServiceStatus::Scanned
+            | ServiceStatus::Searched,
         )
         | None => EngineError::Failed("the PDF engine gave an unknown answer"),
     })

@@ -24,6 +24,7 @@ class MainActivity : FlutterActivity() {
                 val job: () -> Map<String, Any> = when (call.method) {
                     "render" -> parse(call)?.let { request -> { client.render(request) } }
                     "transform" -> parseTransform(call)?.let { request -> { client.transform(request) } }
+                    "find" -> parseTransform(call)?.let { request -> { client.find(request) } }
                     "merge" -> parseMerge(call)?.let { request -> { client.merge(request) } }
                     "ocr" -> parseImage(call)?.let { request -> { client.ocr(request) } }
                     "scan" -> parseImage(call)?.let { request -> { client.scan(request) } }

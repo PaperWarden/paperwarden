@@ -4,6 +4,17 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/documents/redaction_marks.dart';
 
 void main() {
+  test('finds are added once, up to what one redaction holds', () {
+    final marks = RedactionMarks();
+    const box = Rect.fromLTRB(0.1, 0.1, 0.2, 0.2);
+    expect(marks.addAll([(1, box), (2, box), (1, box)]), isTrue);
+    expect(marks.addAll([(1, box)]), isTrue);
+    expect(marks.count, 2);
+    final many = [for (var page = 3; page < 200; page++) (page, box)];
+    expect(marks.addAll(many), isFalse);
+    expect(marks.pages, hasLength(maxRedactedPages));
+  });
+
   test('boxes are kept per page, in the order drawn', () {
     final marks = RedactionMarks();
     expect(marks.isEmpty, isTrue);

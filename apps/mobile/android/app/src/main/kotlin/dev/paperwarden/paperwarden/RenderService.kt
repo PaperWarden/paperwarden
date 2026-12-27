@@ -20,6 +20,7 @@ import java.io.File
  * user id with no permissions, no network and no access to the app's files.
  * It receives the staged input and the job's output as file descriptors and
  * hands them to Rust (`paperwarden_pdf::service::serve` to render,
+ * `paperwarden_pdf::find::serve` to search its text,
  * `paperwarden_qpdf::service::serve` to transform,
  * `paperwarden_ocr::service::serve` to recognise text,
  * `paperwarden_scan::service::serve` to correct a photographed page), which
@@ -35,7 +36,7 @@ class RenderService : Service() {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             if (code != RenderProtocol.RENDER && code != RenderProtocol.TRANSFORM &&
                 code != RenderProtocol.MERGE && code != RenderProtocol.OCR &&
-                code != RenderProtocol.SCAN
+                code != RenderProtocol.SCAN && code != RenderProtocol.FIND
             ) {
                 return super.onTransact(code, data, reply, flags)
             }
@@ -46,7 +47,8 @@ class RenderService : Service() {
             }
             val status = when (code) {
                 RenderProtocol.RENDER -> render(data)
-                RenderProtocol.TRANSFORM -> transform(data)
+                RenderProtocol.TRANSFORM -> withSpec(data, RenderNative::transform)
+                RenderProtocol.FIND -> withSpec(data, RenderNative::find)
                 RenderProtocol.OCR -> ocr(data)
                 RenderProtocol.SCAN -> scan(data)
                 else -> merge(data)
@@ -83,7 +85,14 @@ class RenderService : Service() {
         )
     }
 
-    private fun transform(data: Parcel): Int {
+    /**
+     * A job with an encoded request besides its input and output: a qpdf
+     * transform, or what to search for.
+     */
+    private fun withSpec(
+        data: Parcel,
+        native: (Int, Int, Int, Long, Long, Long, Long) -> Int,
+    ): Int {
         val input = data.readFileDescriptor()
         val output = data.readFileDescriptor()
         val spec = data.createByteArray()
@@ -111,7 +120,7 @@ class RenderService : Service() {
             spec.fill(0)
         }
         // Ownership of all three descriptors passes to Rust, which closes them.
-        return RenderNative.transform(
+        return native(
             input.detachFd(), output.detachFd(), specRead.detachFd(),
             maxInputBytes, maxOutputBytes, timeLimitMs, memoryBudgetBytes,
         )
@@ -231,6 +240,7 @@ internal object RenderProtocol {
     const val MERGE = IBinder.FIRST_CALL_TRANSACTION + 2
     const val OCR = IBinder.FIRST_CALL_TRANSACTION + 3
     const val SCAN = IBinder.FIRST_CALL_TRANSACTION + 4
+    const val FIND = IBinder.FIRST_CALL_TRANSACTION + 5
 
     /** `paperwarden_core::runner::MAX_INPUTS`. */
     const val MAX_INPUTS = 32
@@ -294,6 +304,17 @@ internal object RenderNative {
         timeLimitMs: Long,
         memoryBudgetBytes: Long,
         mode: Int,
+    ): Int
+
+    @JvmStatic
+    external fun find(
+        input: Int,
+        output: Int,
+        query: Int,
+        maxInputBytes: Long,
+        maxOutputBytes: Long,
+        timeLimitMs: Long,
+        memoryBudgetBytes: Long,
     ): Int
 
     @JvmStatic
