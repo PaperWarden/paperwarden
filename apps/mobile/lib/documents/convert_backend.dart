@@ -96,10 +96,11 @@ class CoreConvertBackend implements ConvertBackend {
     Future<T> Function(CancelHandle) job,
   ) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await job(handle);
     } finally {
+      release();
       handle.dispose();
     }
   }

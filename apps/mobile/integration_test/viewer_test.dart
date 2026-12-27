@@ -132,6 +132,17 @@ void main() {
     timeout: const Timeout(Duration(minutes: 15)),
   );
 
+  test('a stop reaches the running call after an earlier one ended', () async {
+    final pdf = '${root.path}/one-page.pdf';
+    File(pdf).writeAsStringSync(_pages(1));
+    final cancel = ViewerCancel();
+    await CoreViewerBackend(root: root).check(pdf, cancel);
+    var stopped = false;
+    cancel.onCancel(() => stopped = true);
+    cancel.cancel();
+    expect(stopped, isTrue);
+  });
+
   testWidgets('closing while a page draws stops it and leaves nothing',
       (tester) async {
     final pdf = '${root.path}/many-pages.pdf';

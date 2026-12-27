@@ -60,7 +60,7 @@ class CoreScanBackend implements ScanBackend {
   }) async {
     final destination = await _files.next('scan-page');
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       final page = await scanPhoto(
         path: path,
@@ -75,6 +75,7 @@ class CoreScanBackend implements ScanBackend {
       if (destination.existsSync()) destination.deleteSync();
       rethrow;
     } finally {
+      release();
       handle.dispose();
     }
   }

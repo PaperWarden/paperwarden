@@ -119,6 +119,34 @@ void main() {
     );
   });
 
+  group('in the app process on iOS (#91)', () {
+    test('iOS renders in the app; every other platform uses the service', () {
+      expect(renderEngine(ios: true), same(renderInAppProcess));
+      expect(renderEngine(ios: false), same(renderInService));
+    });
+
+    test('without PDFium in the app, rendering is unavailable', () async {
+      const unavailable = EngineOutcome(end: EngineEnd.unavailable, status: -1);
+      // No handler: the platform has no PDFium to offer.
+      expect(await renderInAppProcess(request), unavailable);
+      // The platform has none in the app bundle.
+      final asked = <String>[];
+      answerWith((call) {
+        asked.add(call.method);
+        throw PlatformException(code: 'unavailable');
+      });
+      expect(await renderInAppProcess(request), unavailable);
+      answerWith((call) {
+        asked.add(call.method);
+        return null;
+      });
+      expect(await renderInAppProcess(request), unavailable);
+      // Only the library's path is asked for; the document never crosses
+      // the channel.
+      expect(asked, ['pdfiumPath', 'pdfiumPath']);
+    });
+  });
+
   group('transforms (#80)', () {
     final spec = Uint8List.fromList([0x50, 0x57, 0x54, 0x31, 1]);
     TransformRequest transform() => TransformRequest(

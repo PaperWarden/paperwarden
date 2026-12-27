@@ -57,6 +57,16 @@ All notable changes will be documented here after the first release baseline.
     memory against one budget. What it cannot read it reports as not
     checked. It has its own fuzz target, `file_inspect`.
   - The screen says it is not an antivirus and never calls a file safe.
+- Fixed Stop, and closing a screen, not stopping a job that has several steps,
+  such as Convert from page 2 on or the viewer drawing its first page.
+- The PDF viewer works on iOS (#91, ADR-0007).
+  - iOS has no isolated process, so PDFium renders in the app, behind the
+    same pre-check and render bounds as on Android
+    (`paperwarden_pdf::service::render_in_process`). Android is unchanged.
+  - `scripts/make_pdfium_xcframework.sh` packs the pinned, verified PDFium
+    builds, and the bridge's podspec embeds and signs them in the app.
+  - iOS CI builds the app with PDFium, records the release app's size, and
+    runs the viewer's corpus test on a simulator.
 - Added Find text to redact (in Redact, phase 9): search a PDF for text that
   looks sensitive, or for typed words such as a name, and choose which finds
   to black out. Each becomes a box that can still be changed on the page.

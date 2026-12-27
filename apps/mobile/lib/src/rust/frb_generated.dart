@@ -79,7 +79,7 @@ class RustLib extends BaseEntrypoint<RustLibApi, RustLibApiImpl, RustLibWire> {
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -540357598;
+  int get rustContentHash => -706450545;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -268,6 +268,9 @@ abstract class RustLibApi extends BaseApi {
   Future<int> crateApiRenderRecoverJobs({required String jobsDir});
 
   Future<int> crateApiPickedRecoverPickedCopies({required String pickedDir});
+
+  Future<EngineOutcome> crateApiRenderRenderInProcess(
+      {required EngineRequest request, required String pdfiumLibrary});
 
   Future<RenderedPdf> crateApiRenderRenderPdf(
       {required String path,
@@ -1841,6 +1844,33 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       );
 
   @override
+  Future<EngineOutcome> crateApiRenderRenderInProcess(
+      {required EngineRequest request, required String pdfiumLibrary}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_box_autoadd_engine_request(request, serializer);
+        sse_encode_String(pdfiumLibrary, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 55, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_engine_outcome,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiRenderRenderInProcessConstMeta,
+      argValues: [request, pdfiumLibrary],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiRenderRenderInProcessConstMeta =>
+      const TaskConstMeta(
+        debugName: "render_in_process",
+        argNames: ["request", "pdfiumLibrary"],
+      );
+
+  @override
   Future<RenderedPdf> crateApiRenderRenderPdf(
       {required String path,
       required String jobsDir,
@@ -1864,7 +1894,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 55, port: port_);
+            funcId: 56, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_rendered_pdf,
@@ -1912,7 +1942,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCancelHandle(
             cancel, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 56, port: port_);
+            funcId: 57, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_u_32,
@@ -1936,7 +1966,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_scan_mode(that, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 57, port: port_);
+            funcId: 58, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_i_32,
@@ -1973,7 +2003,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_scan_service_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 58, port: port_);
+            funcId: 59, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_scanned_page,
@@ -2017,7 +2047,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
         sse_encode_DartFn_Inputs_transform_request_Output_engine_outcome_AnyhowException(
             engine, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
-            funcId: 59, port: port_);
+            funcId: 60, port: port_);
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_transformed_pdf,
@@ -2048,7 +2078,7 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(id, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 60)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 61)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_String,
@@ -2481,6 +2511,12 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
   BackupRefusal dco_decode_box_autoadd_backup_refusal(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_backup_refusal(raw);
+  }
+
+  @protected
+  EngineRequest dco_decode_box_autoadd_engine_request(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_engine_request(raw);
   }
 
   @protected
@@ -3407,6 +3443,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_backup_refusal(deserializer));
+  }
+
+  @protected
+  EngineRequest sse_decode_box_autoadd_engine_request(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_engine_request(deserializer));
   }
 
   @protected
@@ -4537,6 +4580,13 @@ class RustLibApiImpl extends RustLibApiImplPlatform implements RustLibApi {
       BackupRefusal self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_backup_refusal(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_engine_request(
+      EngineRequest self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_engine_request(self, serializer);
   }
 
   @protected

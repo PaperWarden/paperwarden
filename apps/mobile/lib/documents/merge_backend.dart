@@ -39,7 +39,7 @@ class CoreMergeBackend implements MergeBackend {
   Future<ResultPdf> merge(List<String> paths, ViewerCancel cancel) async {
     final destination = await _files.next('merged');
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       final result = await mergePdfs(
         paths: paths,
@@ -57,6 +57,7 @@ class CoreMergeBackend implements MergeBackend {
       if (destination.existsSync()) destination.deleteSync();
       rethrow;
     } finally {
+      release();
       handle.dispose();
     }
   }

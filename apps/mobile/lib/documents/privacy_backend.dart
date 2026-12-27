@@ -44,10 +44,11 @@ class CorePrivacyBackend implements PrivacyBackend {
   @override
   Future<PdfInspection> inspect(String path, ViewerCancel cancel) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await inspectPdf(path: path, cancel: handle);
     } finally {
+      release();
       handle.dispose();
     }
   }

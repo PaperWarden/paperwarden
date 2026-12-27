@@ -27,3 +27,6 @@ migrate_working_dir/
 **/doc/api/
 .dart_tool/
 build/
+
+# PDFium for iOS, packed by scripts/make_pdfium_xcframework.sh (#91; not committed)
+/ios/Frameworks/

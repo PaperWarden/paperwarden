@@ -40,7 +40,7 @@ class CoreFindBackend implements FindBackend {
     String? words,
   }) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await findInPdf(
         path: path,
@@ -50,6 +50,7 @@ class CoreFindBackend implements FindBackend {
         engine: findInService,
       );
     } finally {
+      release();
       handle.dispose();
     }
   }
