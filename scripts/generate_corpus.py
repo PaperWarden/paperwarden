@@ -448,6 +448,33 @@ def office_fixtures() -> list[Fixture]:
         ],
     )
 
+    # The part's name says nothing; its content type and relationship do.
+    renamed_macro = docx(
+        extra_types='<Override PartName="/word/data.bin" ContentType="application/vnd.ms-office.vbaProject"/>',
+        extra_parts=[
+            ("word/_rels/document.xml.rels", relationships(
+                '<Relationship Id="rId1" Type="http://schemas.microsoft.com/office/2006/relationships/vbaProject" '
+                'Target="data.bin"/>')),
+            ("word/data.bin", b"PAPERWARDEN INERT PLACEHOLDER - NOT A VBA PROJECT, CONTAINS NO CODE\n"),
+        ],
+    )
+
+    entity_template = docx(
+        extra_types='<Override PartName="/word/settings.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>',
+        extra_parts=[
+            ("word/_rels/document.xml.rels", relationships(
+                f'<Relationship Id="rId1" Type="{OFFICE_REL}/settings" Target="settings.xml"/>')),
+            ("word/settings.xml", (
+                '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
+                f'<w:settings xmlns:w="{W_NS}" xmlns:r="{OFFICE_REL}"><w:attachedTemplate r:id="rId1"/></w:settings>'
+            ).encode()),
+            ("word/_rels/settings.xml.rels", relationships(
+                f'<Relationship Id="rId1" Type="{OFFICE_REL}/attachedTemplate" '
+                f'Target="{REMOTE}/template.dotm" TargetMode="&#69;xternal"/>')),
+        ],
+    )
+
     xxe = docx(document=word_document(
         SAMPLE_TEXT,
         doctype='<!DOCTYPE w:document [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>\n',
@@ -492,6 +519,12 @@ def office_fixtures() -> list[Fixture]:
                 "Never execute; flag the macro part (PRODUCT_INVARIANTS.md 6)"),
         Fixture("security/office/remote-template.docx", remote_template,
                 f"Attached template loaded from {REMOTE} through an external relationship",
+                "Never fetch the template; flag the external relationship (PRODUCT_INVARIANTS.md 7)"),
+        Fixture("security/office/macro-renamed-part.docx", renamed_macro,
+                "Macro part named data.bin, known only by its content type and relationship (inert placeholder bytes)",
+                "Never execute; flag the macro part whatever its name (PRODUCT_INVARIANTS.md 6)"),
+        Fixture("security/office/remote-template-entity.docx", entity_template,
+                f"Attached template loaded from {REMOTE}, with TargetMode written as a character reference",
                 "Never fetch the template; flag the external relationship (PRODUCT_INVARIANTS.md 7)"),
         Fixture("security/office/xml-external-entity.docx", xxe,
                 "Document body that references an external entity pointing at file:///etc/passwd",
@@ -647,6 +680,14 @@ def text_fixtures() -> list[Fixture]:
 <a href="{REMOTE}/link">link</a>
 </body></html>
 """
+    disguised = f"""<!doctype html>
+<html><head><meta charset="utf-8"><title>Disguised</title>
+<style>p {{ background:url({REMOTE}/sheet.png) }}</style>
+</head><body>
+<p style="background:url('{REMOTE}/style.png')">PaperWarden corpus</p>
+<a href="&#106;avascript:/* PaperWarden inert corpus marker */">link</a>
+</body></html>
+"""
     svg = f"""<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="10" height="10">
 <script>/* PaperWarden inert corpus marker */</script>
 <image href="{REMOTE}/pixel.png" width="10" height="10"/>
@@ -675,6 +716,9 @@ def text_fixtures() -> list[Fixture]:
                 "Reject as UTF-8, or replace invalid bytes visibly; never crash"),
         Fixture("security/html/remote-resources.html", html.encode(),
                 "HTML with remote stylesheet, script, image, frame and link, plus an inline script",
+                "Never fetch or execute anything; show the text only (PRODUCT_INVARIANTS.md 6 and 7)"),
+        Fixture("security/html/disguised-script-and-css.html", disguised.encode(),
+                "HTML with a script link written with a character reference, and remote images in CSS",
                 "Never fetch or execute anything; show the text only (PRODUCT_INVARIANTS.md 6 and 7)"),
         Fixture("security/svg/script-and-external-refs.svg", svg.encode(),
                 "SVG with a script, an event handler and external image and use references",
@@ -867,6 +911,12 @@ DECLARED: dict[str, dict] = {
     "security/office/remote-template.docx": {"outcome": "neutralize", "facts": {
         "zip_valid": True,
         "zip_text_contains": {"word/_rels/settings.xml.rels": 'TargetMode="External"'}}},
+    "security/office/macro-renamed-part.docx": {"outcome": "neutralize", "facts": {
+        "zip_valid": True,
+        "zip_text_contains": {"[Content_Types].xml": "vbaProject", "word/data.bin": "NOT A VBA PROJECT"}}},
+    "security/office/remote-template-entity.docx": {"outcome": "neutralize", "facts": {
+        "zip_valid": True,
+        "zip_text_contains": {"word/_rels/settings.xml.rels": 'TargetMode="&#69;xternal"'}}},
     "security/office/xml-external-entity.docx": {"outcome": "neutralize", "facts": {
         "xml_doctype": True,
         "zip_text_contains": {"word/document.xml": 'SYSTEM "file:///etc/passwd"'}}},
@@ -915,6 +965,8 @@ DECLARED: dict[str, dict] = {
     "malformed/text/invalid-utf8.txt": {"facts": {"utf8": False}},
     "security/html/remote-resources.html": {"outcome": "neutralize", "facts": {
         "contains": ["<script", "<iframe", "<link", REMOTE]}},
+    "security/html/disguised-script-and-css.html": {"outcome": "neutralize", "facts": {
+        "contains": ["&#106;avascript:", "background:url(", REMOTE]}},
     "security/svg/script-and-external-refs.svg": {"outcome": "neutralize", "facts": {
         "contains": ["<script", "onload=", "xlink:href", REMOTE]}},
     # Conversion

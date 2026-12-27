@@ -9,10 +9,11 @@ All notable changes will be documented here after the first release baseline.
   screen are drawn again so that they stay sharp.
 - The viewer finds words in a PDF: every match is marked on the pages, and
   arrows step through them. The search runs in the isolated service.
-- Files and Home list the PDFs you open or save, as references only
+- Files and Home can list the PDFs you open or save, as references only
   (ADR-0009): search by name, filter by where they came from, sort them into
   folders, open them again with a tap. Android keeps read access to those files
-  only. "Remember files" in Settings turns it off and forgets them all.
+  only. It is off until you turn on "Remember files" in Settings; turning it
+  off again forgets them all.
 - The job history now records what you save with each tool, and Settings shows
   it. Until now its controls existed but nothing was ever recorded.
 - Every row in Settings now works:
@@ -69,6 +70,9 @@ All notable changes will be documented here after the first release baseline.
   - Pictures to PDF links to Images to PDF. Word, Excel and PowerPoint are
     not offered, and the screen says why: there is no Office engine
     (`ARCHITECTURE.md`, PW-013).
+- Fixed pages being slow to draw on phones: the render service wrote each
+  pixel to its output on its own, millions of writes a page. It now writes
+  them in large pieces.
 - Added Redact (Tools, #125, phase 9): drag boxes over what others must not
   see, on any pages, and save a redacted copy as a new PDF.
   - Nothing is just covered. In the isolated service, PDFium draws each

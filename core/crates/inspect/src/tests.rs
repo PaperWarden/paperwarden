@@ -68,6 +68,16 @@ fn hostile_files_are_reported_for_what_they_do() {
             FindingKind::RemoteContent,
         ),
         (
+            "office/macro-renamed-part.docx",
+            FileKind::Word,
+            FindingKind::Macros,
+        ),
+        (
+            "office/remote-template-entity.docx",
+            FileKind::Word,
+            FindingKind::RemoteContent,
+        ),
+        (
             "office/xml-entity-expansion.xlsx",
             FileKind::Excel,
             FindingKind::EntityDeclarations,
@@ -152,16 +162,180 @@ fn hostile_files_are_reported_for_what_they_do() {
             FileKind::WebPage,
             FindingKind::WebLinks,
         ),
+        (
+            "html/disguised-script-and-css.html",
+            FileKind::WebPage,
+            FindingKind::Scripts,
+        ),
+        (
+            "html/disguised-script-and-css.html",
+            FileKind::WebPage,
+            FindingKind::RemoteContent,
+        ),
     ] {
         let report = run(&corpus(&format!("security/{path}")), None);
         assert_eq!(report.kind, kind, "{path}");
         assert!(kinds(&report).contains(&finding), "{path}: {report:?}");
     }
-    let remote = run(&corpus("security/office/remote-template.docx"), None);
-    assert_eq!(
-        details(&remote, FindingKind::RemoteContent),
-        ["paperwarden.invalid"]
-    );
+    for path in ["remote-template.docx", "remote-template-entity.docx"] {
+        let remote = run(&corpus(&format!("security/office/{path}")), None);
+        assert_eq!(
+            details(&remote, FindingKind::RemoteContent),
+            ["paperwarden.invalid"],
+            "{path}"
+        );
+    }
+}
+
+/// A ZIP of stored `parts`.
+fn package(parts: &[(&str, &str)]) -> Vec<u8> {
+    let (mut data, mut directory) = (Vec::new(), Vec::new());
+    for (name, body) in parts {
+        let offset = u32::try_from(data.len()).unwrap();
+        let length = u16::try_from(name.len()).unwrap();
+        let size = u32::try_from(body.len()).unwrap();
+        // The fields both headers share: no flags, stored, no CRC checked.
+        let mut fields = vec![0; 12];
+        fields.extend(size.to_le_bytes());
+        fields.extend(size.to_le_bytes());
+        fields.extend(length.to_le_bytes());
+        fields.extend([0, 0]);
+        data.extend(b"PK\x03\x04\x14\0");
+        data.extend(&fields);
+        data.extend(name.as_bytes());
+        data.extend(body.as_bytes());
+        directory.extend(b"PK\x01\x02\x14\0\x14\0");
+        directory.extend(&fields);
+        directory.extend([0; 10]);
+        directory.extend(offset.to_le_bytes());
+        directory.extend(name.as_bytes());
+    }
+    let start = u32::try_from(data.len()).unwrap();
+    let size = u32::try_from(directory.len()).unwrap();
+    let count = u16::try_from(parts.len()).unwrap();
+    data.extend(directory);
+    data.extend(b"PK\x05\x06\0\0\0\0");
+    data.extend(count.to_le_bytes());
+    data.extend(count.to_le_bytes());
+    data.extend(size.to_le_bytes());
+    data.extend(start.to_le_bytes());
+    data.extend([0, 0]);
+    data
+}
+
+#[test]
+fn macros_are_found_by_type_whatever_the_part_is_called() {
+    const TYPES: &str = "[Content_Types].xml";
+    let plain = "<Types><Default Extension='bin' ContentType='application/octet-stream'/></Types>";
+    let document = ("word/document.xml", "<w:document/>");
+    let bin = ("word/data.bin", "inert");
+    // Each says it on its own, also with a character reference in the type.
+    for (types, relationships) in [
+        ("<Types><Override PartName='/word/data.bin' ContentType='application/vnd.ms-office.vbaProject'/></Types>", "<Relationships/>"),
+        ("<Types><Default Extension='bin' ContentType='application/vnd.ms-office.vbaProject'/></Types>", "<Relationships/>"),
+        ("<Types><Override PartName='/word/data.bin' ContentType='application/vnd.ms-office.&#x76;baProject'/></Types>", "<Relationships/>"),
+        (plain, "<Relationships><Relationship Type='http://schemas.microsoft.com/office/2006/relationships/vbaProject' Target='data.bin'/></Relationships>"),
+        ("<Types><Override PartName='/word/data.bin' ContentType='application/vnd.ms-excel.macrosheet+xml'/></Types>", "<Relationships/>"),
+        (plain, "<Relationships><Relationship Type='http://schemas.microsoft.com/office/2006/relationships/xlMacrosheet' Target='data.bin'/></Relationships>"),
+    ] {
+        let rels = ("word/_rels/document.xml.rels", relationships);
+        let report = run(&package(&[(TYPES, types), document, rels, bin]), None);
+        assert_eq!(report.kind, FileKind::Word);
+        assert_eq!(kinds(&report), [FindingKind::Macros], "{types} {relationships}");
+    }
+    let named = run(&corpus("security/office/macro-renamed-part.docx"), None);
+    assert_eq!(details(&named, FindingKind::Macros), ["word/data.bin"]);
+    // An ordinary binary part is no macro.
+    let rels = ("word/_rels/document.xml.rels", "<Relationships/>");
+    let ordinary = run(&package(&[(TYPES, plain), document, rels, bin]), None);
+    assert_eq!(kinds(&ordinary), []);
+}
+
+#[test]
+fn references_in_attributes_are_decoded_once() {
+    use markup::unescape;
+    for (written, meant) in [
+        ("&#69;xternal", "External"),
+        ("&#x45;xterna&#X6c;", "External"),
+        ("&#0000000000069;xternal", "External"),
+        ("a&amp;b &lt;&gt;&quot;&apos;", "a&b <>\"'"),
+        // Once: what comes out is not read again.
+        ("&amp;#69;", "&#69;"),
+        // Browsers accept a missing `;`.
+        ("&#106avascript:", "javascript:"),
+        ("java&Tab;script&colon;", "java\tscript:"),
+        // Not references, or ones only the document defines.
+        ("a & b &unknown; &#; &#x; &", "a & b &unknown; &#; &#x; &"),
+        (
+            "&#x110000; &#xD800; &#99999999999999999999;",
+            "\u{FFFD} \u{FFFD} \u{FFFD}",
+        ),
+        ("&\u{e9};&#\u{e9};", "&\u{e9};&#\u{e9};"),
+    ] {
+        assert_eq!(unescape(written), meant, "{written}");
+    }
+}
+
+#[test]
+fn a_hostile_page_takes_a_bounded_time() {
+    for unit in [
+        "&#0",
+        "&#",
+        "&",
+        "url(",
+        "url('",
+        "@import ",
+        "@import '",
+        "<a b=&#1;",
+    ] {
+        for (start, end) in [("<html><p style=\"", "\">"), ("<html><style>", "</style>")] {
+            let page = format!("{start}{}{end}", unit.repeat(2_000_000 / unit.len()));
+            let started = std::time::Instant::now();
+            run(page.as_bytes(), None);
+            assert!(started.elapsed().as_secs() < 5, "{start}{unit}");
+        }
+    }
+}
+
+#[test]
+fn scripts_and_remote_styles_in_a_page_are_found_however_they_are_written() {
+    for page in [
+        "<a href='&#106;avascript:x'>",
+        "<a href='&#x6A;avascript:x'>",
+        "<a href='java&#10;script:x'>",
+        "<a href='java\tscript:x'>",
+        "<a href='&#1; javascript:x'>",
+        "<a href='javascript&colon;x'>",
+    ] {
+        let report = run(format!("<html>{page}").as_bytes(), None);
+        assert_eq!(kinds(&report), [FindingKind::Scripts], "{page}");
+    }
+    for page in [
+        "<p style='background:url(https://cdn.example/a.png)'>",
+        "<p style='background: URL( \"https://cdn.example/a.png\" )'>",
+        "<p style='background:url(//cdn.example/a.png)'>",
+        "<p style='background:url(&#104;ttps://cdn.example/a.png)'>",
+        "<style>p{background:url(x.png), url(https://cdn.example/a.png)}</style>",
+        "<style>@import 'https://cdn.example/a.css';</style>",
+        "<STYLE>p{background:url(https://cdn.example/a.png",
+    ] {
+        let report = run(format!("<html>{page}").as_bytes(), None);
+        assert_eq!(kinds(&report), [FindingKind::RemoteContent], "{page}");
+        assert_eq!(
+            details(&report, FindingKind::RemoteContent),
+            ["cdn.example"],
+            "{page}"
+        );
+    }
+    for page in [
+        "<p style='background:url(local.png)'>",
+        "<p style='background:url(#shape)'>",
+        "<style>p{background:url(\"data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'/>\")}</style>",
+        "<p title='a & b'>javascript: is a scheme</p>",
+    ] {
+        let report = run(format!("<html>{page}").as_bytes(), None);
+        assert_eq!(kinds(&report), [], "{page}");
+    }
 }
 
 #[test]
@@ -274,6 +448,9 @@ fn cutting_or_changing_a_file_never_panics() {
         "security/office/remote-template.docx",
         "security/svg/script-and-external-refs.svg",
         "security/html/remote-resources.html",
+        "security/html/disguised-script-and-css.html",
+        "security/office/macro-renamed-part.docx",
+        "security/office/remote-template-entity.docx",
     ] {
         let data = corpus(path);
         for end in 0..data.len() {
