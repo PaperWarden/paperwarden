@@ -42,7 +42,9 @@ Builds the PaperWarden Rust bridge crate with Cargokit and links it statically.
     'EXCLUDED_ARCHS[sdk=iphonesimulator*]' => 'i386',
     # The store links iOS's own SQLite (ADR-0006, amended 2026-11-30). Rust's
     # link request does not travel with a static library, so it is made here.
-    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libpaperwarden_bridge.a -lsqlite3',
+    # The same goes for the C++ library, which qpdf needs when its sources are
+    # there (scripts/fetch_qpdf.py).
+    'OTHER_LDFLAGS' => '-force_load ${BUILT_PRODUCTS_DIR}/libpaperwarden_bridge.a -lsqlite3 -lc++',
   }
-  s.libraries = 'sqlite3'
+  s.libraries = 'sqlite3', 'c++'
 end
