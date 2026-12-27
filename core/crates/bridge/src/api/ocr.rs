@@ -237,7 +237,8 @@ fn outcome_result(outcome: EngineOutcome) -> Result<(), EngineError> {
             | ServiceStatus::TransformedRepaired
             | ServiceStatus::NotVerified
             | ServiceStatus::TransformFailed
-            | ServiceStatus::Scanned,
+            | ServiceStatus::Scanned
+            | ServiceStatus::Searched,
         )
         | None => EngineError::Failed("the OCR engine gave an unknown answer"),
     })

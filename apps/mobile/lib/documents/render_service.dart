@@ -10,6 +10,7 @@
 
 import 'package:flutter/services.dart';
 
+import '../src/rust/api/find.dart';
 import '../src/rust/api/ocr.dart';
 import '../src/rust/api/scan.dart';
 import '../src/rust/api/render.dart';
@@ -142,6 +143,35 @@ Future<ServiceAnswer> callTransformService(TransformRequest request) async {
     return ServiceAnswer.unavailable;
   }
 }
+
+/// Sends a search of [request]'s PDF to the platform service and returns its
+/// answer. The encoded query is passed on in memory only. Never throws, like
+/// [callRenderService].
+Future<ServiceAnswer> callFindService(FindServiceRequest request) async {
+  try {
+    final answer = await renderChannel.invokeMapMethod<String, Object?>(
+      'find',
+      {
+        'input': request.input,
+        'output': request.output,
+        'transform': request.query,
+        'maxInputBytes': request.maxInputBytes.toInt(),
+        'maxOutputBytes': request.maxOutputBytes.toInt(),
+        'timeLimitMs': request.timeLimitMs.toInt(),
+        'memoryBudgetBytes': request.memoryBudgetBytes.toInt(),
+      },
+    );
+    return ServiceAnswer.fromMap(answer);
+  } on MissingPluginException {
+    return ServiceAnswer.unavailable;
+  } on PlatformException {
+    return ServiceAnswer.unavailable;
+  }
+}
+
+/// The engine callback for `findInPdf`.
+Future<EngineOutcome> findInService(FindServiceRequest request) async =>
+    (await callFindService(request)).outcome;
 
 /// Sends a recognition of [request]'s image to the platform service (#116)
 /// and returns its answer. The platform supplies the model. Never throws,

@@ -8,6 +8,7 @@
 
 import 'api/convert.dart';
 import 'api/document.dart';
+import 'api/find.dart';
 import 'api/ocr.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
@@ -80,6 +81,11 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   FutureOr<EngineOutcome> Function(EngineRequest)
       dco_decode_DartFn_Inputs_engine_request_Output_engine_outcome_AnyhowException(
+          dynamic raw);
+
+  @protected
+  FutureOr<EngineOutcome> Function(FindServiceRequest)
+      dco_decode_DartFn_Inputs_find_service_request_Output_engine_outcome_AnyhowException(
           dynamic raw);
 
   @protected
@@ -178,6 +184,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EngineRequest dco_decode_engine_request(dynamic raw);
 
   @protected
+  FindKind dco_decode_find_kind(dynamic raw);
+
+  @protected
+  FindServiceRequest dco_decode_find_service_request(dynamic raw);
+
+  @protected
   HistoryPrefs dco_decode_history_prefs(dynamic raw);
 
   @protected
@@ -194,6 +206,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
+
+  @protected
+  List<PdfFind> dco_decode_list_pdf_find(dynamic raw);
 
   @protected
   List<PdfHiddenData> dco_decode_list_pdf_hidden_data(dynamic raw);
@@ -242,6 +257,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PdfCompressLevel dco_decode_pdf_compress_level(dynamic raw);
+
+  @protected
+  PdfFind dco_decode_pdf_find(dynamic raw);
+
+  @protected
+  PdfFindings dco_decode_pdf_findings(dynamic raw);
 
   @protected
   PdfHiddenData dco_decode_pdf_hidden_data(dynamic raw);
@@ -431,6 +452,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EngineRequest sse_decode_engine_request(SseDeserializer deserializer);
 
   @protected
+  FindKind sse_decode_find_kind(SseDeserializer deserializer);
+
+  @protected
+  FindServiceRequest sse_decode_find_service_request(
+      SseDeserializer deserializer);
+
+  @protected
   HistoryPrefs sse_decode_history_prefs(SseDeserializer deserializer);
 
   @protected
@@ -449,6 +477,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   List<DocumentNotice> sse_decode_list_document_notice(
       SseDeserializer deserializer);
+
+  @protected
+  List<PdfFind> sse_decode_list_pdf_find(SseDeserializer deserializer);
 
   @protected
   List<PdfHiddenData> sse_decode_list_pdf_hidden_data(
@@ -503,6 +534,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   PdfCompressLevel sse_decode_pdf_compress_level(SseDeserializer deserializer);
+
+  @protected
+  PdfFind sse_decode_pdf_find(SseDeserializer deserializer);
+
+  @protected
+  PdfFindings sse_decode_pdf_findings(SseDeserializer deserializer);
 
   @protected
   PdfHiddenData sse_decode_pdf_hidden_data(SseDeserializer deserializer);
@@ -621,6 +658,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void
+      sse_encode_DartFn_Inputs_find_service_request_Output_engine_outcome_AnyhowException(
+          FutureOr<EngineOutcome> Function(FindServiceRequest) self,
+          SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_DartFn_Inputs_merge_request_Output_engine_outcome_AnyhowException(
           FutureOr<EngineOutcome> Function(MergeRequest) self,
           SseSerializer serializer);
@@ -727,6 +770,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_engine_request(EngineRequest self, SseSerializer serializer);
 
   @protected
+  void sse_encode_find_kind(FindKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_find_service_request(
+      FindServiceRequest self, SseSerializer serializer);
+
+  @protected
   void sse_encode_history_prefs(HistoryPrefs self, SseSerializer serializer);
 
   @protected
@@ -745,6 +795,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_document_notice(
       List<DocumentNotice> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_pdf_find(List<PdfFind> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_pdf_hidden_data(
@@ -804,6 +857,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_pdf_compress_level(
       PdfCompressLevel self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_find(PdfFind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_pdf_findings(PdfFindings self, SseSerializer serializer);
 
   @protected
   void sse_encode_pdf_hidden_data(PdfHiddenData self, SseSerializer serializer);

@@ -47,6 +47,16 @@ class RedactionMarks {
     return true;
   }
 
+  /// Adds a box for each of [boxes] on its page, leaving out any already
+  /// there. Whether all of them fitted ([add]).
+  bool addAll(Iterable<(int, Rect)> boxes) {
+    final here = _boxes.toSet();
+    for (final (page, box) in boxes) {
+      if (here.add((page, box)) && !add(page, box)) return false;
+    }
+    return true;
+  }
+
   /// Removes the last-drawn box on [page] that holds [point]. Whether one
   /// did.
   bool removeAt(int page, Offset point) {

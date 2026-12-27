@@ -102,8 +102,15 @@ class RenderClient(private val context: Context) {
         call(request.timeLimitMs) { binder -> transactRender(binder, request) }
 
     fun transform(request: TransformRequest): Map<String, Any> =
+        withSpec(request, RenderProtocol.TRANSFORM)
+
+    /** Searches a PDF's text; the request's transform is the encoded query. */
+    fun find(request: TransformRequest): Map<String, Any> =
+        withSpec(request, RenderProtocol.FIND)
+
+    private fun withSpec(request: TransformRequest, code: Int): Map<String, Any> =
         try {
-            call(request.timeLimitMs) { binder -> transactTransform(binder, request) }
+            call(request.timeLimitMs) { binder -> transactWithSpec(binder, request, code) }
         } finally {
             request.transform.fill(0)
         }
@@ -189,7 +196,11 @@ class RenderClient(private val context: Context) {
         }
     }
 
-    private fun transactTransform(binder: IBinder, request: TransformRequest): Map<String, Any> {
+    private fun transactWithSpec(
+        binder: IBinder,
+        request: TransformRequest,
+        code: Int,
+    ): Map<String, Any> {
         val input = ParcelFileDescriptor.open(File(request.input), ParcelFileDescriptor.MODE_READ_ONLY)
         val output = ParcelFileDescriptor.open(
             File(request.output),
@@ -206,7 +217,7 @@ class RenderClient(private val context: Context) {
             data.writeLong(request.maxOutputBytes)
             data.writeLong(request.timeLimitMs)
             data.writeLong(request.memoryBudgetBytes)
-            binder.transact(RenderProtocol.TRANSFORM, data, reply, 0)
+            binder.transact(code, data, reply, 0)
             return answer(reply)
         } finally {
             data.recycle()

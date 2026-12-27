@@ -16,6 +16,7 @@
 //! - [`limits`]: per-job size and time bounds.
 //! - [`validation`]: content-based input checks, never file names.
 //! - [`engine`]: the seam processors and output verifiers plug into.
+//! - [`sensitive`]: finds text people usually redact. Pure logic, no I/O.
 //! - [`runner`]: drives one job from validation to export and cleanup. Export
 //!   itself lives in a private module that only ever creates new files.
 //!
@@ -31,6 +32,7 @@ pub mod job;
 pub mod limits;
 pub mod notice;
 pub mod runner;
+pub mod sensitive;
 pub mod validation;
 pub mod workspace;
 
