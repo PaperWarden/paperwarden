@@ -58,6 +58,9 @@ class FakeBackend implements ViewerBackend {
   late ui.Image image;
   final rendered = <FakePage>[];
   final requested = <int>[];
+
+  /// The width each request asked for.
+  final widths = <int>[];
   final cancels = <int, ViewerCancel>{};
 
   @override
@@ -74,6 +77,7 @@ class FakeBackend implements ViewerBackend {
   }) {
     expect(maxWidth * maxHeight, lessThanOrEqualTo(maxRenderPixels));
     requested.add(page);
+    widths.add(maxWidth);
     cancels[page] = cancel;
     final custom = onRender?.call(page, cancel);
     if (custom != null) return custom;
@@ -247,6 +251,275 @@ void main() {
       expect(find.text(says), findsOneWidget);
     });
   }
+
+  group('zoom', () {
+    // A phone: the page is 328 wide and 437 high at first.
+    Future<FakeBackend> onPhone(WidgetTester tester,
+        {FakeBackend? backend, FindBackend? finder}) async {
+      tester.view.physicalSize = const Size(1080, 2340);
+      tester.view.devicePixelRatio = 3;
+      addTearDown(tester.view.reset);
+      final shown =
+          await show(tester, backend ?? FakeBackend(), finder: finder);
+      await tester.pumpAndSettle();
+      return shown;
+    }
+
+    Rect page(WidgetTester tester) =>
+        tester.getRect(find.byType(RawImage).first);
+
+    /// Where on the first page [at] is, in fractions of the page.
+    Offset under(WidgetTester tester, Offset at) {
+      final rect = page(tester);
+      return Offset(
+        (at.dx - rect.left) / rect.width,
+        (at.dy - rect.top) / rect.height,
+      );
+    }
+
+    void expectNear(Offset actual, Offset expected) {
+      expect(actual.dx, closeTo(expected.dx, 0.01));
+      expect(actual.dy, closeTo(expected.dy, 0.01));
+    }
+
+    Future<void> doubleTap(WidgetTester tester, Offset at) async {
+      await tester.tapAt(at);
+      await tester.pump(const Duration(milliseconds: 60));
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('a pinch enlarges what is between the fingers', (tester) async {
+      await onPhone(tester);
+      final before = page(tester);
+      const middle = Offset(200, 300);
+      final spot = under(tester, middle);
+
+      final one = await tester.startGesture(middle - const Offset(40, 0));
+      final two = await tester.startGesture(middle + const Offset(40, 0));
+      for (var i = 0; i < 10; i++) {
+        await one.moveBy(const Offset(-4, 0));
+        await two.moveBy(const Offset(4, 0));
+        await tester.pump(const Duration(milliseconds: 16));
+        expectNear(under(tester, middle), spot);
+      }
+      expect(page(tester).width, closeTo(before.width * 2, 8));
+
+      // Both fingers together move the pages, up and sideways at once.
+      for (var i = 0; i < 5; i++) {
+        await one.moveBy(const Offset(-10, -10));
+        await two.moveBy(const Offset(-10, -10));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expectNear(under(tester, middle - const Offset(50, 50)), spot);
+      await one.up();
+      await two.up();
+      await tester.pumpAndSettle();
+      expectNear(under(tester, middle - const Offset(50, 50)), spot);
+    });
+
+    testWidgets('a pinch goes no smaller than the screen or past the limit',
+        (tester) async {
+      await onPhone(tester);
+      final before = page(tester);
+      Future<void> pinch(double from, double to) async {
+        const middle = Offset(180, 300);
+        final one = await tester.startGesture(middle - Offset(from, 0));
+        final two = await tester.startGesture(middle + Offset(from, 0));
+        for (var i = 0; i < 10; i++) {
+          await one.moveBy(Offset((from - to) / 10, 0));
+          await two.moveBy(Offset((to - from) / 10, 0));
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await one.up();
+        await two.up();
+        await tester.pumpAndSettle();
+      }
+
+      await pinch(100, 20);
+      expect(page(tester), before);
+      await pinch(10, 150);
+      expect(page(tester).width, closeTo(before.width * maxZoom, 0.1));
+      await pinch(150, 10);
+      expect(page(tester).width, closeTo(before.width, 0.1));
+      expect(page(tester).left, before.left);
+    });
+
+    testWidgets('a double tap enlarges that place, and another goes back',
+        (tester) async {
+      await onPhone(tester);
+      final before = page(tester);
+      const at = Offset(250, 350);
+      final spot = under(tester, at);
+      await doubleTap(tester, at);
+      expect(page(tester).width, closeTo(before.width * doubleTapZoom, 0.1));
+      expectNear(under(tester, at), spot);
+      await doubleTap(tester, at);
+      expect(page(tester).width, closeTo(before.width, 0.1));
+    });
+
+    testWidgets('the buttons do it without gestures', (tester) async {
+      await onPhone(tester);
+      final before = page(tester).width;
+      IconButton button(IconData icon) =>
+          tester.widget(find.widgetWithIcon(IconButton, icon));
+      expect(button(Icons.zoom_out).onPressed, isNull);
+
+      await tester.tap(find.byTooltip('Zoom in'));
+      await tester.pumpAndSettle();
+      expect(page(tester).width, closeTo(before * zoomStep, 0.1));
+      await tester.tap(find.byTooltip('Zoom out'));
+      await tester.pumpAndSettle();
+      expect(page(tester).width, closeTo(before, 0.1));
+      expect(button(Icons.zoom_out).onPressed, isNull);
+
+      // Quick presses add up.
+      for (var i = 0; i < 6; i++) {
+        await tester.tap(find.byTooltip('Zoom in'));
+        await tester.pump(const Duration(milliseconds: 30));
+      }
+      await tester.pumpAndSettle();
+      expect(page(tester).width, closeTo(before * maxZoom, 0.1));
+      expect(button(Icons.zoom_in).onPressed, isNull);
+    });
+
+    testWidgets('enlarged pages move sideways, and only then', (tester) async {
+      await onPhone(tester);
+      final left = page(tester).left;
+      await tester.dragFrom(const Offset(180, 300), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(page(tester).left, left);
+
+      await doubleTap(tester, const Offset(180, 300));
+      final enlarged = page(tester).left;
+      await tester.dragFrom(const Offset(180, 300), const Offset(-80, 0));
+      await tester.pumpAndSettle();
+      expect(page(tester).left, lessThan(enlarged - 40));
+      final top = page(tester).top;
+      await tester.dragFrom(const Offset(180, 400), const Offset(0, -80));
+      await tester.pumpAndSettle();
+      expect(page(tester).top, lessThan(top - 40));
+    });
+
+    testWidgets('only pages on screen get a sharper picture, for as long',
+        (tester) async {
+      final backend = await onPhone(tester, backend: FakeBackend(pageCount: 9));
+      final usual = backend.widths.first;
+      expect(backend.widths.toSet(), {usual});
+      final asked = backend.widths.length;
+
+      await doubleTap(tester, const Offset(180, 300));
+      final sharp = [
+        for (final (i, width) in backend.widths.indexed)
+          if (width > usual) (backend.requested[i], backend.rendered[i]),
+      ];
+      expect(backend.widths.length, greaterThan(asked));
+      expect(sharp, isNotEmpty);
+      expect(sharp.map((one) => one.$1), everyElement(lessThan(2)));
+      expect(sharp.map((one) => one.$2.disposed), everyElement(isFalse));
+
+      await doubleTap(tester, const Offset(180, 300));
+      expect(sharp.map((one) => one.$2.disposed), everyElement(isTrue));
+      expect(backend.rendered.first.disposed, isFalse);
+    });
+
+    testWidgets('the sharper picture keeps within its size', (tester) async {
+      final backend = await onPhone(tester);
+      final store = PageStore(
+        backend: backend,
+        path: '',
+        box: (4000, 4096),
+        pageCount: 1,
+        first: FakePage(image.clone(), pageCount: 1),
+      );
+      addTearDown(store.dispose);
+      expect(sharpBoxFor(store, maxZoom), isNull,
+          reason: 'already as sharp as allowed');
+      final phone = PageStore(
+        backend: backend,
+        path: '',
+        box: (984, 4096),
+        pageCount: 1,
+        first: FakePage(image.clone(), pageCount: 1),
+      );
+      addTearDown(phone.dispose);
+      expect(sharpBoxFor(phone, 1), isNull);
+      expect(sharpBoxFor(phone, 2)!.$1, 1968);
+      final (width, height) = sharpBoxFor(phone, maxZoom)!;
+      expect(width * height, lessThanOrEqualTo(maxSharpPixels));
+    });
+
+    testWidgets('a sharper picture that fails leaves the usual one',
+        (tester) async {
+      var usual = 0;
+      late final FakeBackend backend;
+      backend = FakeBackend(onRender: (page, _) {
+        final width = backend.widths.last;
+        if (usual == 0) usual = width;
+        return width > usual
+            ? Future.error(_error(BridgeErrorKind.timedOut))
+            : null;
+      });
+      await onPhone(tester, backend: backend);
+      await doubleTap(tester, const Offset(180, 300));
+      final asked = backend.requested.length;
+      await tester.pumpAndSettle();
+      expect(find.byType(RawImage), findsWidgets);
+      expect(find.text(pageFailed), findsNothing);
+      expect(backend.requested.length, asked, reason: 'not tried for ever');
+    });
+
+    testWidgets('the counter names the page on screen, and the arrows work',
+        (tester) async {
+      await onPhone(tester);
+      await doubleTap(tester, const Offset(180, 200));
+      // Page 1 is now higher than the screen. Its lower part is still page 1.
+      await tester.dragFrom(const Offset(180, 500), const Offset(0, -300));
+      await tester.pumpAndSettle();
+      expect(find.text(pageLabel(1, 3)), findsOneWidget);
+      for (final shown in [2, 3]) {
+        await tester.tap(find.byTooltip('Next page'));
+        await tester.pumpAndSettle();
+        expect(find.text(pageLabel(shown, 3)), findsOneWidget);
+      }
+      for (final shown in [2, 1]) {
+        await tester.tap(find.byTooltip('Previous page'));
+        await tester.pumpAndSettle();
+        expect(find.text(pageLabel(shown, 3)), findsOneWidget);
+      }
+    });
+
+    testWidgets('find brings the match into view when enlarged',
+        (tester) async {
+      await onPhone(tester, finder: FakeFinder((_) async => _findings([1, 3])));
+      await doubleTap(tester, const Offset(340, 300));
+      await findWords(tester, 'rent');
+      await tester.pumpAndSettle();
+      // The match is at 10 to 30 % of the page's width, 10 to 15 % down.
+      final rect = page(tester);
+      final middle = rect.left + 0.2 * rect.width;
+      expect(middle, inInclusiveRange(0, 360));
+      expect(rect.top + 0.12 * rect.height, inInclusiveRange(0, 780));
+    });
+
+    testWidgets('notices keep to the screen and the pinched place still holds',
+        (tester) async {
+      await onPhone(
+        tester,
+        backend: FakeBackend(
+          check: const DocumentCheck(notices: [DocumentNotice.repaired]),
+        ),
+      );
+      final width = tester.getSize(find.byType(DocumentNotices)).width;
+      const at = Offset(180, 500);
+      final spot = under(tester, at);
+      await doubleTap(tester, at);
+      expectNear(under(tester, at), spot);
+      await tester.dragFrom(at, const Offset(0, 900));
+      await tester.pumpAndSettle();
+      expect(tester.getSize(find.byType(DocumentNotices)).width, width);
+    });
+  });
 
   testWidgets('refused: the refusal shows and nothing renders', (tester) async {
     final backend = await show(
