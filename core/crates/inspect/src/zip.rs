@@ -211,18 +211,16 @@ pub(crate) fn part(
     let read = if entry.encrypted || limit == 0 {
         None
     } else {
-        content(data, entry).and_then(|stored| expand(stored, entry.method, limit))
+        content(data, entry).and_then(|stored| {
+            let (read, work) = expand(stored, entry.method, limit);
+            job.budget = job.budget.saturating_sub(work);
+            read
+        })
     };
-    match read {
-        Some((bytes, whole)) => {
-            job.budget = job.budget.saturating_sub(bytes.len());
-            Some((bytes, whole))
-        }
-        None => {
-            job.add(FindingKind::NotFullyChecked);
-            None
-        }
+    if read.is_none() {
+        job.add(FindingKind::NotFullyChecked);
     }
+    read
 }
 
 fn content<'a>(data: &'a [u8], entry: &Entry) -> Option<&'a [u8]> {
@@ -237,17 +235,30 @@ fn content<'a>(data: &'a [u8], entry: &Entry) -> Option<&'a [u8]> {
     data.get(start..start.checked_add(usize::try_from(entry.stored).ok()?)?)
 }
 
-fn expand(stored: &[u8], method: u16, limit: usize) -> Option<(Vec<u8>, bool)> {
+/// Up to `limit` bytes of what `stored` holds and whether that is all of it,
+/// and the bytes it took. Those count even if it failed or held nothing:
+/// many entries can point at the same broken data.
+fn expand(stored: &[u8], method: u16, limit: usize) -> (Option<(Vec<u8>, bool)>, usize) {
     match method {
-        0 => Some((
-            stored.get(..stored.len().min(limit))?.to_vec(),
-            stored.len() <= limit,
-        )),
-        8 => match decompress_to_vec_with_limit(stored, limit) {
-            Ok(bytes) => Some((bytes, true)),
-            Err(error) if error.status == TINFLStatus::HasMoreOutput => Some((error.output, false)),
-            Err(_) => None,
-        },
-        _ => None,
+        0 => {
+            let bytes = stored.get(..limit).unwrap_or(stored).to_vec();
+            let work = bytes.len();
+            (Some((bytes, stored.len() <= limit)), work)
+        }
+        8 => {
+            let (read, written) = match decompress_to_vec_with_limit(stored, limit) {
+                Ok(bytes) => {
+                    let written = bytes.len();
+                    (Some((bytes, true)), written)
+                }
+                Err(error) => {
+                    let written = error.output.len();
+                    let more = error.status == TINFLStatus::HasMoreOutput;
+                    (more.then_some((error.output, false)), written)
+                }
+            };
+            (read, written.max(stored.len()))
+        }
+        _ => (None, 0),
     }
 }

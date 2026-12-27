@@ -468,3 +468,63 @@ fn cancelling_stops_it() {
     token.cancel();
     assert_eq!(inspect(b"hello", None, &token), Err(Cancelled));
 }
+
+/// A Word file whose `parts` relationship parts all point at `stored`, one
+/// deflate stream.
+fn shared_parts(stored: &[u8], parts: usize) -> Vec<u8> {
+    fn header(out: &mut Vec<u8>, stored: usize, name: &str) {
+        out.extend_from_slice(&[0; 8]); // Time, date and checksum.
+        out.extend_from_slice(&u32::try_from(stored).unwrap().to_le_bytes());
+        out.extend_from_slice(&u32::try_from(stored).unwrap().to_le_bytes());
+        out.extend_from_slice(&u16::try_from(name.len()).unwrap().to_le_bytes());
+        out.extend_from_slice(&[0; 2]);
+    }
+    let mut data = b"PK\x03\x04\x14\0\0\0\x08\0".to_vec();
+    header(&mut data, stored.len(), "a");
+    data.push(b'a');
+    data.extend_from_slice(stored);
+    let start = data.len();
+    let names = ["[Content_Types].xml".to_owned(), "word/a".to_owned()]
+        .into_iter()
+        .chain((0..parts).map(|part| format!("word/{part}.rels")));
+    let mut count = 0_u16;
+    for name in names {
+        data.extend_from_slice(b"PK\x01\x02\x14\0\x14\0\0\0\x08\0");
+        header(&mut data, stored.len(), &name);
+        data.extend_from_slice(&[0; 14]); // No comment, attributes, offset 0.
+        data.extend_from_slice(name.as_bytes());
+        count += 1;
+    }
+    let length = data.len() - start;
+    data.extend_from_slice(b"PK\x05\x06\0\0\0\0");
+    data.extend_from_slice(&count.to_le_bytes());
+    data.extend_from_slice(&count.to_le_bytes());
+    data.extend_from_slice(&u32::try_from(length).unwrap().to_le_bytes());
+    data.extend_from_slice(&u32::try_from(start).unwrap().to_le_bytes());
+    data.extend_from_slice(&[0; 2]);
+    data
+}
+
+#[test]
+fn parts_that_fail_or_hold_nothing_still_spend_the_budget() {
+    // Expands to 1 MiB and then breaks off.
+    let mut broken = miniz_oxide::deflate::compress_to_vec(&vec![b' '; 1 << 20], 6);
+    broken.truncate(broken.len() - 4);
+    // Blocks of nothing: much to read, no output.
+    let mut empty = [0, 0, 0, 0xFF, 0xFF].repeat(200_000);
+    empty.extend_from_slice(&[1, 0, 0, 0xFF, 0xFF]);
+
+    for stored in [broken, empty] {
+        let data = shared_parts(&stored, 3);
+        let token = CancellationToken::new();
+        let mut job = Job {
+            findings: Vec::new(),
+            budget: INFLATE_BUDGET,
+            token: &token,
+        };
+        let kind = office::inspect_zip(&data, &mut job).unwrap();
+        assert_eq!(kind, FileKind::Word);
+        // The three parts and the content types.
+        assert!(INFLATE_BUDGET - job.budget >= 4_000_000, "{}", job.budget);
+    }
+}
