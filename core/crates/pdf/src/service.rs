@@ -340,6 +340,43 @@ mod tests {
         assert_eq!(page.ppm, b"P6\n2 1\n255\n\xff\x00\x00\x00\x00\xff");
     }
 
+    /// Counts the writes that reach it, each a system call on a real file.
+    #[derive(Default)]
+    struct Counting {
+        bytes: Vec<u8>,
+        writes: usize,
+    }
+
+    impl Write for Counting {
+        fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+            self.writes += 1;
+            self.bytes.write(buf)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_page_is_written_in_large_pieces_not_pixel_by_pixel() {
+        // Not a whole number of pieces, so the last one is short.
+        let (width, height) = (500_u32, 401_u32);
+        let pixels = (0..width * height).map(u32::to_le_bytes);
+        let rgba: Vec<u8> = pixels.clone().flatten().collect();
+        let image = PageImage {
+            width,
+            height,
+            rgba,
+        };
+        let mut output = Counting::default();
+        write_ppm(&image, &mut output).unwrap();
+        let mut expected = b"P6\n500 401\n255\n".to_vec();
+        expected.extend(pixels.flat_map(|[red, green, blue, _]| [red, green, blue]));
+        assert!(output.bytes == expected, "the pixels changed");
+        assert!(output.writes < 100, "{} writes", output.writes);
+    }
+
     #[test]
     fn a_malformed_answer_is_refused() {
         let mut good = Vec::new();
