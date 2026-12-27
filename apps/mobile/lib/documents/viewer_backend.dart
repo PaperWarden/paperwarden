@@ -25,19 +25,26 @@ class ViewerCancel {
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
-    for (final listener in _listeners) {
+    final listeners = [..._listeners];
+    _listeners.clear();
+    for (final listener in listeners) {
       listener();
     }
-    _listeners.clear();
   }
 
   /// Runs [listener] on [cancel], or now if already cancelled.
-  void onCancel(void Function() listener) {
+  ///
+  /// Returns what takes [listener] off again. One [ViewerCancel] can cover
+  /// several calls in turn, so each must do that before it disposes what the
+  /// listener uses: a leftover would throw, and the call that is running
+  /// would not be stopped.
+  void Function() onCancel(void Function() listener) {
     if (_cancelled) {
       listener();
     } else {
       _listeners.add(listener);
     }
+    return () => _listeners.remove(listener);
   }
 }
 
@@ -154,10 +161,11 @@ class CoreViewerBackend implements ViewerBackend {
     Future<T> Function(CancelHandle handle) call,
   ) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await call(handle);
     } finally {
+      release();
       handle.dispose();
     }
   }

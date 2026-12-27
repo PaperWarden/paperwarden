@@ -4,6 +4,8 @@ All notable changes will be documented here after the first release baseline.
 
 ## Unreleased
 
+- Fixed Stop, and closing a screen, not stopping a job that has several steps,
+  such as Convert from page 2 on or the viewer drawing its first page.
 - The PDF viewer works on iOS (#91, ADR-0007).
   - iOS has no isolated process, so PDFium renders in the app, behind the
     same pre-check and render bounds as on Android

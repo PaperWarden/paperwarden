@@ -37,7 +37,7 @@ class CoreOcrBackend implements OcrBackend {
   @override
   Future<RecognizedText> recognize(String path, ViewerCancel cancel) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await recognizeImage(
         path: path,
@@ -46,6 +46,7 @@ class CoreOcrBackend implements OcrBackend {
         engine: ocrInService,
       );
     } finally {
+      release();
       handle.dispose();
     }
   }
