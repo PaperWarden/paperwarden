@@ -63,3 +63,10 @@ Use qpdf for PDF structure tools, on these terms:
   #82, and in the Android service, #84). On iOS,
   cancellation cannot interrupt qpdf; on Android, ending the service process
   does (#80).
+
+## Amendment (2026-12-27): the qpdf tools stay off on iOS
+
+This ADR accepted the pre-check and qpdf's own limits as the containment on
+iOS. ADR-0010 replaces that: the tools that change files are not offered on
+iOS for now, neither in the app process nor in the helper process that
+iOS 26 added.

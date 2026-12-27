@@ -35,10 +35,11 @@ untrusted too: it decides the bytes and the size it delivers.
    size, count and depth limits, previewed, and written in one transaction;
    job history, the index and the privacy switches never travel in it.
 
-On iOS there is no process boundary for engines (ADR-0007). There, the
-pre-check is the containment, and an engine that cannot be pre-checked, such
-as LibreOffice for Office formats (PW-014) or Tesseract (PW-015), is not
-shipped.
+On iOS there is no process boundary for engines: the helper process that
+iOS 26 added has too little memory (ADR-0010). There, the pre-check is the
+containment for the viewer (ADR-0007), and the tools that change files with
+qpdf stay off. An engine that cannot be pre-checked, such as LibreOffice for
+Office formats (PW-014) or Tesseract (PW-015), is not shipped.
 
 ## Required controls
 
