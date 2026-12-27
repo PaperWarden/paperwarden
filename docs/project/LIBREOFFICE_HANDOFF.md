@@ -73,7 +73,7 @@ note the phone or emulator.
 
 ## 4. Ask
 
-Write `docs/adr/0010-…md` with the numbers and open a pull request. A
+Write the next ADR in `docs/adr/` with the results and open a pull request. A
 maintainer other than its author has to accept it (`GOVERNANCE.md`,
 `docs/adr/README.md`). It must answer:
 

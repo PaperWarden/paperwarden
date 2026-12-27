@@ -1,6 +1,6 @@
 # ADR-0009: Remember documents by reference
 
-**Status:** Proposed  
+**Status:** Accepted  
 **Date:** 2026-12-23  
 **Deciders:** PaperWarden maintainers
 

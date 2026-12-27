@@ -61,5 +61,5 @@ pull request must say so.
 | [0006](0006-use-sqlite-for-local-data.md) | SQLite with contentless FTS5; system SQLite on iOS | Accepted, amended |
 | [0007](0007-use-pdfium-for-pdf-rendering.md) | PDFium for rendering, isolated on Android | Accepted, amended |
 | [0008](0008-use-qpdf-for-pdf-structure.md) | qpdf for PDF structure tools | Accepted, amended |
-| [0009](0009-remember-documents-by-reference.md) | Remember documents by reference, never copies | Proposed |
+| [0009](0009-remember-documents-by-reference.md) | Remember documents by reference, never copies | Accepted |
 | [0010](0010-keep-qpdf-tools-off-on-ios.md) | The qpdf tools stay off on iOS for now | Accepted |
