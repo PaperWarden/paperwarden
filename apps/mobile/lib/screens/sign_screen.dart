@@ -10,6 +10,7 @@ import '../documents/pdf_tools_backend.dart';
 import '../documents/privacy_backend.dart';
 import '../documents/signature_ink.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
@@ -355,6 +356,7 @@ class _SignScreenState extends ConsumerState<SignScreen> {
     try {
       if (await _backend.save(result, signedFileName(_file?.name))) {
         message = savedMessage;
+        noteSaved(ref, 'Sign', signedFileName(_file?.name));
       }
     } on PlatformException {
       message = saveFailedMessage;

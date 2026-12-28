@@ -48,14 +48,15 @@ pub const MAX_BACKUP_SETTINGS: usize = 256;
 /// The most workflows a backup may hold.
 pub const MAX_BACKUP_WORKFLOWS: usize = 100;
 
-/// Settings that are never exported or imported: the search-index switch and
-/// the job-history controls are privacy choices made on each device, and
+/// Settings that are never exported or imported: the search-index
+/// switch, the job-history controls and remembering documents are privacy choices made on each device, and
 /// hiding history file names also removes names already saved, which a
 /// plain setting write would not.
 const PRIVATE_KEYS: &[&str] = &[
     crate::INDEX_ENABLED_KEY,
     crate::HISTORY_ENABLED,
     crate::HISTORY_FILE_NAMES,
+    crate::library::LIBRARY_ENABLED,
 ];
 
 /// A backup's contents, checked.

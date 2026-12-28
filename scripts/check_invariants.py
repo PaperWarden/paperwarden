@@ -78,7 +78,9 @@ ANDROID_NAMESPACE = "{http://schemas.android.com/apk/res/android}"
 
 # Every permission a release build may request. Adding one is a reviewed
 # change to this mapping, with the reason as the value.
-ALLOWED_ANDROID_PERMISSIONS: dict[str, str] = {}
+ALLOWED_ANDROID_PERMISSIONS: dict[str, str] = {
+    "android.permission.USE_BIOMETRIC": "App Lock asks the system's fingerprint or face prompt",
+}
 
 # Permissions that would break invariant 5 or open a network or tracking path.
 FORBIDDEN_ANDROID_PERMISSIONS = {

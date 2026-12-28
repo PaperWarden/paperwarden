@@ -13,8 +13,10 @@ class MainActivity : FlutterActivity() {
     // One job at a time: each gets its own service process (#59, #80).
     private val renders = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private val picker = PdfPicker(this)
-    private val backup = BackupFiles(this)
+    private val kept = KeptFiles(this)
+    private val picker = PdfPicker(this, kept)
+    private val backup = BackupFiles(this, kept)
+    private val lock = AppLock(this)
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -39,6 +41,10 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(picker::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/backup")
             .setMethodCallHandler(backup::handle)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/lock")
+            .setMethodCallHandler(lock::handle)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/library")
+            .setMethodCallHandler(kept::handle)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
@@ -52,6 +58,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         picker.close()
         backup.close()
+        lock.close()
         renders.shutdown()
         super.onDestroy()
     }

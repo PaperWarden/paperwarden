@@ -169,5 +169,9 @@
   {"ecosystem":"cargo","name":"itoa","version":"1.0.19","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/itoa","scope":"runtime-transitive"},
   {"ecosystem":"cargo","name":"zmij","version":"1.0.23","license":"MIT","source":"https://crates.io/crates/zmij","scope":"runtime-transitive"},
   {"ecosystem":"cargo","name":"serde","version":"1.0.230","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/serde","scope":"locked only: serde_json builds on serde_core"},
-  {"ecosystem":"cargo","name":"serde_derive","version":"1.0.230","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/serde_derive","scope":"locked only: no derive macros are used"}
+  {"ecosystem":"cargo","name":"serde_derive","version":"1.0.230","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/serde_derive","scope":"locked only: no derive macros are used"},
+  {"ecosystem":"cargo","name":"cmov","version":"0.5.4","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/cmov","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"ctutils","version":"0.4.9","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/ctutils","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"hmac","version":"0.13.0","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/hmac","scope":"runtime-transitive"},
+  {"ecosystem":"cargo","name":"pbkdf2","version":"0.13.0","license":"MIT","declared":"MIT OR Apache-2.0","source":"https://crates.io/crates/pbkdf2","scope":"runtime; App Lock's PIN hash (paperwarden-store)"}
 ]

@@ -6,6 +6,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/scan_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -268,9 +269,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   Future<void> _save(ResultPdf document) async {
     setState(() => _saving = true);
     String? message;
+    // Named once: the save dialog can stay open past the minute.
+    final name = scanFileName(DateTime.now());
     try {
-      if (await _backend.save(document, scanFileName(DateTime.now()))) {
+      if (await _backend.save(document, name)) {
         message = savedMessage;
+        noteSaved(ref, 'Scan', name, source: LibrarySource.scanned);
       }
     } on PlatformException {
       message = saveFailedMessage;

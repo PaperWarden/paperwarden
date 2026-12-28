@@ -153,6 +153,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "cmov"
+version = "0.5.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0c9ea0ac24bc397ab3c98583a3c9ba74fa56b09a4449bbe172b9b1ddb016027a"
+
+[[package]]
 name = "console_error_panic_hook"
 version = "0.1.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -216,6 +222,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "ctutils"
+version = "0.4.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46e5308b8efe0682b61acf9a49226e64aadfad52dfe9d6e21566550b0bc3ae13"
+dependencies = [
+ "cmov",
+]
+
+[[package]]
 name = "dart-sys"
 version = "4.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -253,6 +268,7 @@ checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer 0.12.1",
  "crypto-common 0.2.2",
+ "ctutils",
 ]
 
 [[package]]
@@ -477,6 +493,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
+name = "hmac"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6303bc9732ae41b04cb554b844a762b4115a61bfaa81e3e83050991eeb56863f"
+dependencies = [
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "hybrid-array"
 version = "0.4.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -659,6 +684,14 @@ name = "paperwarden-core"
 version = "0.0.1"
 
 [[package]]
+name = "paperwarden-inspect"
+version = "0.0.1"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "paperwarden-core",
+]
+
+[[package]]
 name = "paperwarden-ocr"
 version = "0.0.1"
 dependencies = [
@@ -730,8 +763,10 @@ dependencies = [
 name = "paperwarden-store"
 version = "0.0.1"
 dependencies = [
+ "pbkdf2",
  "rusqlite",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -741,6 +776,7 @@ dependencies = [
  "flutter_rust_bridge",
  "futures-executor",
  "paperwarden-core",
+ "paperwarden-inspect",
  "paperwarden-ocr",
  "paperwarden-pdf",
  "paperwarden-pdf-scan",
@@ -748,6 +784,16 @@ dependencies = [
  "paperwarden-scan",
  "paperwarden-service",
  "paperwarden-store",
+]
+
+[[package]]
+name = "pbkdf2"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "112d82ceb8c5bf524d9af484d4e4970c9fd5a0cc15ba14ad93dccd28873b0629"
+dependencies = [
+ "digest 0.11.3",
+ "hmac",
 ]
 
 [[package]]

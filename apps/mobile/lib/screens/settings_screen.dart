@@ -2,54 +2,59 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app_info.dart';
-import '../settings/backup_flow.dart';
+import '../documents/convert_backend.dart';
 import '../history/history.dart';
+import '../library/library.dart';
+import '../lock/app_lock.dart';
+import '../lock/pin_setup_screen.dart';
+import '../settings/app_storage.dart';
+import '../settings/backup_flow.dart';
+import '../settings/picture_format.dart';
 import '../theme/palette.dart';
 import '../theme/theme_mode_provider.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped_list.dart';
 import '../widgets/page_scaffold.dart';
 import '../widgets/section_heading.dart';
+import 'history_screen.dart';
+import 'merge_screen.dart' show formatSize;
 import 'privacy_policy_screen.dart';
 
 /// Settings tab.
 ///
 /// The theme (kept in the settings database), the job history controls
-/// (#63), the settings backup (#64), the version and the privacy policy work
-/// today. App Lock, export format and storage settings are "Coming soon"
-/// until those features exist.
+/// (#63), App Lock, the settings backup (#64), Convert's picture format, the
+/// storage used, the version and the privacy policy.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final themeMode = ref.watch(themeModeProvider);
+    final pictureFormat = ref.watch(pictureFormatProvider);
     return PageScaffold(
       title: 'Settings',
       showBrandBar: false,
       children: [
         const _LocalOnlyCard(),
         const SectionHeading('Security'),
-        const GroupedList(children: [
-          ListRow(
-            title: 'App Lock',
-            subtitle: 'Require a PIN to open the app',
-            comingSoon: true,
-          ),
-          ListRow(
-            title: 'Biometric Unlock',
-            subtitle: 'Use fingerprint or face unlock',
-            comingSoon: true,
-          ),
-        ]),
+        const _LockSettings(),
         const SectionHeading('History'),
         const _HistorySettings(),
+        const SizedBox(height: Space.md),
+        const _LibrarySettings(),
         const SectionHeading('Appearance'),
         GroupedList(children: [
           ListRow(
             title: 'Theme',
             value: themeMode.label,
-            onTap: () => _chooseTheme(context, ref, themeMode),
+            onTap: () => _choose(
+              context,
+              ThemeMode.values,
+              themeMode,
+              (mode) => mode.label,
+              ref.read(themeModeProvider.notifier).select,
+            ),
           ),
         ]),
         const SectionHeading('Backup'),
@@ -66,18 +71,22 @@ class SettingsScreen extends ConsumerWidget {
           ),
         ]),
         const SectionHeading('Export'),
-        const GroupedList(children: [
-          ListRow(title: 'Default export format', comingSoon: true),
-        ]),
-        const SectionHeading('Storage'),
-        const GroupedList(children: [
-          ListRow(title: 'Storage used', comingSoon: true),
+        GroupedList(children: [
           ListRow(
-            title: 'Clear cache',
-            subtitle: 'Remove temporary files',
-            comingSoon: true,
+            title: 'Default picture format',
+            subtitle: 'What Convert starts with',
+            value: pictureFormat.label,
+            onTap: () => _choose(
+              context,
+              PictureFormat.values,
+              pictureFormat,
+              (format) => format.label,
+              ref.read(pictureFormatProvider.notifier).select,
+            ),
           ),
         ]),
+        const SectionHeading('Storage'),
+        const _StorageSettings(),
         const SectionHeading('About'),
         GroupedList(children: [
           ListRow(
@@ -108,33 +117,165 @@ class SettingsScreen extends ConsumerWidget {
     );
   }
 
-  static Future<void> _chooseTheme(
+  /// Offers [values] in a sheet.
+  static Future<void> _choose<T>(
     BuildContext context,
-    WidgetRef ref,
-    ThemeMode current,
+    List<T> values,
+    T current,
+    String Function(T) label,
+    void Function(T) select,
   ) {
     return showModalBottomSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
-        child: RadioGroup<ThemeMode>(
+        child: RadioGroup<T>(
           groupValue: current,
-          onChanged: (mode) {
-            if (mode != null) {
-              ref.read(themeModeProvider.notifier).select(mode);
-            }
+          onChanged: (value) {
+            if (value != null) select(value);
             Navigator.of(sheetContext).pop();
           },
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              for (final mode in ThemeMode.values)
-                RadioListTile<ThemeMode>(value: mode, title: Text(mode.label)),
+              for (final value in values)
+                RadioListTile<T>(value: value, title: Text(label(value))),
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// Whether PDFs the user opens or makes are remembered (ADR-0009).
+class _LibrarySettings extends ConsumerWidget {
+  const _LibrarySettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final library = ref.watch(libraryProvider).value;
+    final available = ref.watch(libraryBackendProvider) != null;
+    if (library == null || !available) return const SizedBox.shrink();
+    Future<void> toggle() async {
+      if (library.enabled && library.documents.isNotEmpty) {
+        final off = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('Forget your files?'),
+            content: const Text(
+              'This empties the list in Files, folders included. The files '
+              'themselves are not deleted.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(false),
+                child: const Text('Cancel'),
+              ),
+              TextButton(
+                onPressed: () => Navigator.of(dialog).pop(true),
+                child: const Text('Forget'),
+              ),
+            ],
+          ),
+        );
+        if (off != true) return;
+      }
+      await ref.read(libraryProvider.notifier).setEnabled(!library.enabled);
+    }
+
+    return GroupedList(children: [
+      ListRow(
+        title: 'Remember files',
+        subtitle: 'List PDFs you open or make in Files. PaperWarden keeps '
+            'their names and may read them again, but keeps no copies.',
+        trailing: Switch(value: library.enabled, onChanged: (_) => toggle()),
+        onTap: toggle,
+      ),
+    ]);
+  }
+}
+
+/// App Lock: the PIN, and fingerprint or face unlock where the device has it.
+class _LockSettings extends ConsumerWidget {
+  const _LockSettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final lock = ref.watch(appLockProvider);
+    if (!lock.available) {
+      return const GroupedList(children: [
+        ListRow(
+          title: 'App Lock',
+          subtitle: 'App Lock is unavailable right now.',
+        ),
+      ]);
+    }
+    void open(PinTask task) => Navigator.of(context).push(
+          MaterialPageRoute<bool>(builder: (_) => PinSetupScreen(task: task)),
+        );
+    void toggle() => open(lock.enabled ? PinTask.remove : PinTask.set);
+    final biometric = ref.watch(biometricAvailableProvider).value ?? false;
+    final notifier = ref.read(appLockProvider.notifier);
+    return GroupedList(children: [
+      ListRow(
+        title: 'App Lock',
+        // iOS has no counterpart to Android's screenshot block yet (#132).
+        subtitle: Theme.of(context).platform == TargetPlatform.iOS
+            ? 'Ask for a PIN to open the app. It does not encrypt your files.'
+            : 'Ask for a PIN to open the app, and keep it out of '
+                'screenshots. It does not encrypt your files.',
+        trailing: Switch(value: lock.enabled, onChanged: (_) => toggle()),
+        onTap: toggle,
+      ),
+      if (lock.enabled) ...[
+        ListRow(title: 'Change PIN', onTap: () => open(PinTask.change)),
+        if (biometric || lock.biometric)
+          ListRow(
+            title: 'Biometric Unlock',
+            subtitle: 'Anyone whose fingerprint or face this phone knows can '
+                'open the app',
+            trailing: Switch(
+              value: lock.biometric,
+              onChanged: notifier.setBiometric,
+            ),
+            onTap: () => notifier.setBiometric(!lock.biometric),
+          ),
+      ],
+    ]);
+  }
+}
+
+/// What the app keeps on the device, and removing its temporary files.
+class _StorageSettings extends ConsumerWidget {
+  const _StorageSettings();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final use = ref.watch(storageUseProvider).value;
+    return GroupedList(children: [
+      ListRow(
+        title: 'Storage used',
+        subtitle: 'Settings, history and temporary files. Documents you '
+            'saved are not counted.',
+        value: use == null ? '' : formatSize(use.total),
+      ),
+      ListRow(
+        title: 'Clear cache',
+        subtitle: 'Remove temporary files',
+        value: use == null ? '' : formatSize(use.temporary),
+        onTap: () => _clear(context, ref),
+      ),
+    ]);
+  }
+
+  static Future<void> _clear(BuildContext context, WidgetRef ref) async {
+    await ref.read(appStorageProvider).clearTemporary();
+    if (!context.mounted) return;
+    ref.invalidate(storageUseProvider);
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(const SnackBar(content: Text('Temporary files removed')));
   }
 }
 
@@ -170,6 +311,14 @@ class _HistorySettings extends ConsumerWidget {
             onTap: value.enabled
                 ? () => notifier.setFileNames(!value.fileNames)
                 : null,
+          ),
+          ListRow(
+            title: 'View history',
+            onTap: value.count == 0
+                ? null
+                : () => Navigator.of(context).push(MaterialPageRoute<void>(
+                      builder: (_) => const HistoryScreen(),
+                    )),
           ),
           ListRow(
             title: 'Clear history',

@@ -38,6 +38,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from tar_files import extract_file
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 MAX_DOWNLOAD_BYTES = 64 * 1024 * 1024
 
@@ -193,8 +195,7 @@ def fetch(source: Source, dest: pathlib.Path, archives: pathlib.Path | None = No
         target.mkdir(parents=True, exist_ok=True)
         for member in members:
             relative = "/".join(pathlib.PurePosixPath(member.name).parts[1:])
-            member = member.replace(name=relative)
-            archive.extract(member, target, filter="data")
+            extract_file(archive, member, target, relative)
     (dest / source.name / "PAPERWARDEN_SOURCE").write_text(
         f"{source.name} {source.version}\n{source.url}\nsha256 {source.sha256}\n",
         encoding="utf-8",

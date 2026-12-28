@@ -42,6 +42,26 @@ pub(crate) const MIGRATIONS: &[&str] = &[
          contentless_delete = 1,
          tokenize = 'unicode61 remove_diacritics 2'
      );",
+    // 3: App Lock. Apart from the settings, so no backup or setting can
+    // hold or change it. One row at most.
+    "CREATE TABLE app_lock (
+         id        INTEGER PRIMARY KEY CHECK (id = 1),
+         salt      BLOB NOT NULL,
+         hash      BLOB NOT NULL,
+         rounds    INTEGER NOT NULL,
+         biometric INTEGER NOT NULL DEFAULT 0,
+         failures  INTEGER NOT NULL DEFAULT 0,
+         failed_at INTEGER NOT NULL DEFAULT 0
+     ) STRICT;",
+    // 4: remembered documents (ADR-0009): references, never copies.
+    "CREATE TABLE documents (
+         id      INTEGER PRIMARY KEY AUTOINCREMENT,
+         address TEXT NOT NULL UNIQUE CHECK (length(address) BETWEEN 1 AND 4096),
+         name    TEXT NOT NULL,
+         source  TEXT NOT NULL CHECK (source IN ('opened', 'made', 'scanned')),
+         folder  TEXT,
+         used_at INTEGER NOT NULL
+     ) STRICT;",
 ];
 
 /// The schema version stored in the database.
@@ -111,7 +131,10 @@ mod tests {
         assert!(!table_exists(&connection, "index_documents"));
 
         migrate(&mut connection, MIGRATIONS).expect("migrate to latest");
-        assert_eq!(version(&connection).expect("version"), 2);
+        assert_eq!(
+            version(&connection).expect("version") as usize,
+            MIGRATIONS.len()
+        );
         assert!(table_exists(&connection, "index_documents"));
         let theme: String = connection
             .query_row(

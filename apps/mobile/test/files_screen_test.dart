@@ -1,18 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/screens/files_screen.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 
-Widget _host() => MaterialApp(
-      theme: AppTheme.light(),
-      home: const Scaffold(body: FilesScreen()),
+Widget _host() => ProviderScope(
+      child: MaterialApp(
+        theme: AppTheme.light(),
+        home: const Scaffold(body: FilesScreen()),
+      ),
     );
 
 ChoiceChip _chip(WidgetTester tester, String label) =>
     tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, label));
 
 void main() {
-  const filters = ['All', 'PDF', 'Docs', 'Sheets', 'Scans'];
+  const filters = ['All', 'Opened', 'Made here', 'Scans'];
 
   testWidgets('shows search, filters and both sections', (tester) async {
     await tester.pumpWidget(_host());

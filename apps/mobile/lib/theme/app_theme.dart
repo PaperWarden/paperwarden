@@ -74,6 +74,25 @@ abstract final class AppTheme {
       scaffoldBackgroundColor: p.background,
       textTheme: textTheme,
       extensions: [p],
+      // Labels on the page itself: the accent is readable there in both
+      // themes, the fill colour only behind white.
+      outlinedButtonTheme: OutlinedButtonThemeData(
+        style: OutlinedButton.styleFrom(foregroundColor: p.accent),
+      ),
+      textButtonTheme: TextButtonThemeData(
+        style: TextButton.styleFrom(foregroundColor: p.accent),
+      ),
+      inputDecorationTheme: InputDecorationTheme(
+        floatingLabelStyle: WidgetStateTextStyle.resolveWith(
+          (states) => TextStyle(
+            color: states.contains(WidgetState.error)
+                ? scheme.error
+                : states.contains(WidgetState.focused)
+                    ? p.accent
+                    : p.textSecondary,
+          ),
+        ),
+      ),
       dividerTheme: DividerThemeData(color: p.outline, thickness: 1, space: 1),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: p.surface,

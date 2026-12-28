@@ -132,6 +132,17 @@ void main() {
     timeout: const Timeout(Duration(minutes: 15)),
   );
 
+  test('a stop reaches the running call after an earlier one ended', () async {
+    final pdf = '${root.path}/one-page.pdf';
+    File(pdf).writeAsStringSync(_pages(1));
+    final cancel = ViewerCancel();
+    await CoreViewerBackend(root: root).check(pdf, cancel);
+    var stopped = false;
+    cancel.onCancel(() => stopped = true);
+    cancel.cancel();
+    expect(stopped, isTrue);
+  });
+
   testWidgets('closing while a page draws stops it and leaves nothing',
       (tester) async {
     final pdf = '${root.path}/many-pages.pdf';
@@ -154,6 +165,36 @@ void main() {
       reason: 'left: ${leftBehind()}',
     );
   });
+
+  testWidgets('an enlarged page is drawn again, sharper', (tester) async {
+    await open(tester, '$corpusRoot/valid/pdf/one-page.pdf');
+    final page = find.byType(RawImage);
+    expect(await pumpUntil(tester, () => page.evaluate().isNotEmpty), isTrue);
+    int pixels() => tester.widget<RawImage>(page).image!.width;
+    final usual = pixels();
+    final width = tester.getSize(page).width;
+
+    final middle = tester.getCenter(find.byType(CustomScrollView));
+    final one = await tester.startGesture(middle - const Offset(30, 0));
+    final two = await tester.startGesture(middle + const Offset(30, 0));
+    for (var i = 0; i < 15; i++) {
+      await one.moveBy(const Offset(-3, 0));
+      await two.moveBy(const Offset(3, 0));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await one.up();
+    await two.up();
+    await tester.pump();
+    expect(tester.getSize(page).width, greaterThan(width * 2));
+    final watch = Stopwatch()..start();
+    expect(await pumpUntil(tester, () => pixels() > usual * 1.2), isTrue);
+    debugPrint('zoom: $usual to ${pixels()} pixels wide '
+        'in ${watch.elapsedMilliseconds} ms');
+
+    // Closing it leaves nothing behind.
+    await tester.pumpWidget(const SizedBox());
+    expect(await pumpUntil(tester, () => leftBehind().isEmpty), isTrue);
+  }, skip: corpusRoot.isEmpty);
 }
 
 /// A plain PDF with [count] pages, each with a line of text.

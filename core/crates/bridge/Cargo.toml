@@ -22,6 +22,7 @@ crate-type = ["cdylib", "staticlib", "lib"]
 flutter_rust_bridge = { version = "=2.13.0", default-features = false, features = ["anyhow", "dart-opaque", "rust-async", "thread-pool"] }
 paperwarden-core = { path = "../.." }
 paperwarden-pdf-scan = { path = "../pdf-scan" }
+paperwarden-inspect = { path = "../inspect" }
 # PDFium itself is loaded only in the Android render service (#59).
 paperwarden-pdf = { path = "../pdf" }
 # qpdf runs only in the Android service process (#80); the app process only

@@ -35,10 +35,11 @@ untrusted too: it decides the bytes and the size it delivers.
    size, count and depth limits, previewed, and written in one transaction;
    job history, the index and the privacy switches never travel in it.
 
-On iOS there is no process boundary for engines (ADR-0007). There, the
-pre-check is the containment, and an engine that cannot be pre-checked, such
-as LibreOffice for Office formats (PW-014) or Tesseract (PW-015), is not
-shipped.
+On iOS there is no process boundary for engines: the helper process that
+iOS 26 added has too little memory (ADR-0010). There, the pre-check is the
+containment for the viewer (ADR-0007), and the tools that change files with
+qpdf stay off. An engine that cannot be pre-checked, such as LibreOffice for
+Office formats (PW-014) or Tesseract (PW-015), is not shipped.
 
 ## Required controls
 
@@ -68,6 +69,13 @@ stolen device that is off or locked. It does not protect an unlocked device in
 someone else's hands, or a rooted or jailbroken one; keeping the index
 contentless and history clearable limits what such an attacker can read
 (`docs/feasibility/PW-017-sqlite-fts.md`).
+
+App Lock is a courtesy barrier on such a device: it keeps someone holding it
+out of the app and the app out of screenshots, with a bounded number of PIN
+tries. It encrypts nothing, and does not stop anyone who can read the app's
+storage. The list of remembered files (ADR-0009) is off until the user turns
+it on. It shows document names to whoever holds an unlocked device; App Lock
+covers it, and turning it off forgets them.
 
 ## Known unknowns
 

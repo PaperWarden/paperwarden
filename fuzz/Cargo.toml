@@ -11,6 +11,7 @@ cargo-fuzz = true
 libfuzzer-sys = "0.4"
 paperwarden-core = { path = "../core" }
 paperwarden-store = { path = "../core/crates/store" }
+paperwarden-inspect = { path = "../core/crates/inspect" }
 paperwarden-pdf-scan = { path = "../core/crates/pdf-scan" }
 paperwarden-qpdf = { path = "../core/crates/qpdf" }
 
@@ -73,6 +74,13 @@ bench = false
 [[bin]]
 name = "transform_spec"
 path = "fuzz_targets/transform_spec.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "file_inspect"
+path = "fuzz_targets/file_inspect.rs"
 test = false
 doc = false
 bench = false

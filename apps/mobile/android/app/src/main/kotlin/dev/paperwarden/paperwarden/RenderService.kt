@@ -245,8 +245,8 @@ internal object RenderProtocol {
     /** `paperwarden_core::runner::MAX_INPUTS`. */
     const val MAX_INPUTS = 32
 
-    /** `paperwarden_qpdf::MAX_SPEC_BYTES`. */
-    const val MAX_SPEC_BYTES = 4096
+    /** `paperwarden_qpdf::MAX_SPEC_BYTES`: must fit a pipe's 64 KiB buffer. */
+    const val MAX_SPEC_BYTES = 32_768
 
     /** `ServiceStatus::InvalidRequest` (core/crates/service/src/lib.rs). */
     const val INVALID_REQUEST = 1

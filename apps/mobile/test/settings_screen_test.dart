@@ -2,15 +2,24 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/app.dart';
 import 'package:paperwarden/app_info.dart';
 import 'package:paperwarden/screens/privacy_policy_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
+import 'package:paperwarden/settings/app_storage.dart';
+import 'package:paperwarden/settings/picture_format.dart';
+import 'package:paperwarden/settings/settings_backend.dart';
 import 'package:paperwarden/widgets/grouped_list.dart';
 
-Future<void> _openSettings(WidgetTester tester) async {
-  await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+Future<void> _openSettings(
+  WidgetTester tester, [
+  List<Override> overrides = const [],
+]) async {
+  await tester.pumpWidget(
+    ProviderScope(overrides: overrides, child: const PaperWardenApp()),
+  );
   await tester.tap(find.descendant(
     of: find.byType(NavigationBar),
     matching: find.text('Settings'),
@@ -108,19 +117,65 @@ void main() {
     );
   });
 
-  testWidgets('unbuilt settings are coming soon', (tester) async {
+  testWidgets('nothing in Settings is coming soon', (tester) async {
     await _openSettings(tester);
-    const unbuilt = [
+    for (final title in [
       'App Lock',
-      'Biometric Unlock',
-      'Default export format',
+      'Default picture format',
       'Storage used',
       'Clear cache',
-    ];
-
-    for (final title in unbuilt) {
+      'Version',
+    ]) {
       final row = await _reveal(tester, title);
-      expect(tester.widget<ListRow>(row).comingSoon, isTrue, reason: title);
+      expect(tester.widget<ListRow>(row).comingSoon, isFalse, reason: title);
     }
+    expect(find.text('Coming soon'), findsNothing);
   });
+
+  testWidgets('the default picture format is kept', (tester) async {
+    final settings = MemorySettings();
+    await _openSettings(tester, [settingsProvider.overrideWithValue(settings)]);
+    await _tapRow(tester, 'Default picture format');
+    await tester.tap(find.text('JPEG'));
+    await tester.pumpAndSettle();
+    expect(settings.values[pictureFormatKey], 'jpeg');
+    expect(_inSettings(find.text('JPEG')), findsOneWidget);
+  });
+
+  testWidgets('storage is shown, and clearing removes temporary files',
+      (tester) async {
+    final storage = _FakeStorage();
+    await _openSettings(
+        tester, [appStorageProvider.overrideWithValue(storage)]);
+    await _reveal(tester, 'Clear cache');
+    expect(_inSettings(find.text('3 KB')), findsOneWidget);
+    expect(_inSettings(find.text('2 KB')), findsOneWidget);
+
+    await _tapRow(tester, 'Clear cache');
+    expect(find.text('Temporary files removed'), findsOneWidget);
+    expect(storage.temporary, 0);
+    expect(_inSettings(find.text('1 KB')), findsOneWidget);
+  });
+
+  test('stored sizes count every file once and follow no links', () async {
+    final dir = await Directory.systemTemp.createTemp('storage-test');
+    addTearDown(() => dir.delete(recursive: true));
+    await File('${dir.path}/a').writeAsBytes(List.filled(100, 0));
+    await Directory('${dir.path}/sub').create();
+    await File('${dir.path}/sub/b').writeAsBytes(List.filled(50, 0));
+    expect(await sizeOf(dir.path), 150);
+    expect(await sizeOf('${dir.path}/none'), 0);
+    expect(await sizeOf(null), 0);
+  });
+}
+
+class _FakeStorage implements AppStorage {
+  int temporary = 2048;
+
+  @override
+  Future<StorageUse> used() async =>
+      StorageUse(data: 1024, temporary: temporary);
+
+  @override
+  Future<void> clearTemporary() async => temporary = 0;
 }

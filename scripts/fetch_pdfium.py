@@ -26,6 +26,8 @@ import tarfile
 import urllib.parse
 import urllib.request
 
+from tar_files import extract_file
+
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 RELEASE = "chromium/8125"  # PDFium 158.0.8125.0, published 2026-10-26
 SOURCE = "https://github.com/bblanchon/pdfium-binaries/releases/download"
@@ -38,6 +40,7 @@ ASSETS = {
     "android-x86": "9d4f7edf5b46e1ab155d9da3e56520f2554900997c74e21951f524ea7928c622",
     "ios-device-arm64": "a9ab2295c65005d6fe81b11a172645160a5194ae55d1ffdf8444dd27124aad23",
     "ios-simulator-arm64": "b2b5f0c918f661b9fe8de7dba3d3fee7d7df61db3247cfb0f3f910077af54f1b",
+    "ios-simulator-x64": "9ecdaf60af15bd51ace0c00ca829cec764307d3963a9c0764f9e803464ee217a",
     "linux-x64": "e1c3ce6e270cb5e0c20816b379ad9f2c1309972697c505f508de92bf5e7d6659",
     "win-x64": "9a964261760cff52570aabf038ab346d3a5034dd8b30d0d5fe8861235d356b8b",
 }
@@ -112,7 +115,8 @@ def fetch(platform: str, dest: pathlib.Path) -> None:
         if missing:
             raise SystemExit(f"refusing a PDFium build without {missing} (PRODUCT_INVARIANTS.md 6)")
         dest.mkdir(parents=True, exist_ok=True)
-        archive.extractall(dest, members=members, filter="data")
+        for member in members:
+            extract_file(archive, member, dest, member.name)
     print(f"PDFium {RELEASE} for {platform} verified and extracted to {dest}")
 
 

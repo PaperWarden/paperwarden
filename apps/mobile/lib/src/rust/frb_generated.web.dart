@@ -9,6 +9,8 @@
 import 'api/convert.dart';
 import 'api/document.dart';
 import 'api/find.dart';
+import 'api/form.dart';
+import 'api/inspect.dart';
 import 'api/ocr.dart';
 import 'api/picked.dart';
 import 'api/probe.dart';
@@ -148,6 +150,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRefusal dco_decode_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
+  EngineRequest dco_decode_box_autoadd_engine_request(dynamic raw);
+
+  @protected
+  PdfInspection dco_decode_box_autoadd_pdf_inspection(dynamic raw);
+
+  @protected
   PdfRedaction dco_decode_box_autoadd_pdf_redaction(dynamic raw);
 
   @protected
@@ -184,10 +192,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EngineRequest dco_decode_engine_request(dynamic raw);
 
   @protected
+  FileInspection dco_decode_file_inspection(dynamic raw);
+
+  @protected
   FindKind dco_decode_find_kind(dynamic raw);
 
   @protected
   FindServiceRequest dco_decode_find_service_request(dynamic raw);
+
+  @protected
+  FormAnswer dco_decode_form_answer(dynamic raw);
+
+  @protected
+  FormField dco_decode_form_field(dynamic raw);
+
+  @protected
+  FormFieldKind dco_decode_form_field_kind(dynamic raw);
+
+  @protected
+  HistoryEntry dco_decode_history_entry(dynamic raw);
 
   @protected
   HistoryPrefs dco_decode_history_prefs(dynamic raw);
@@ -196,7 +219,25 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int dco_decode_i_32(dynamic raw);
 
   @protected
+  PlatformInt64 dco_decode_i_64(dynamic raw);
+
+  @protected
+  InspectedFinding dco_decode_inspected_finding(dynamic raw);
+
+  @protected
+  InspectedFindingKind dco_decode_inspected_finding_kind(dynamic raw);
+
+  @protected
+  InspectedKind dco_decode_inspected_kind(dynamic raw);
+
+  @protected
   PlatformInt64 dco_decode_isize(dynamic raw);
+
+  @protected
+  LibraryDocument dco_decode_library_document(dynamic raw);
+
+  @protected
+  LibrarySource dco_decode_library_source(dynamic raw);
 
   @protected
   List<String> dco_decode_list_String(dynamic raw);
@@ -206,6 +247,21 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DocumentNotice> dco_decode_list_document_notice(dynamic raw);
+
+  @protected
+  List<FormAnswer> dco_decode_list_form_answer(dynamic raw);
+
+  @protected
+  List<FormField> dco_decode_list_form_field(dynamic raw);
+
+  @protected
+  List<HistoryEntry> dco_decode_list_history_entry(dynamic raw);
+
+  @protected
+  List<InspectedFinding> dco_decode_list_inspected_finding(dynamic raw);
+
+  @protected
+  List<LibraryDocument> dco_decode_list_library_document(dynamic raw);
 
   @protected
   List<PdfFind> dco_decode_list_pdf_find(dynamic raw);
@@ -229,6 +285,12 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<SavedWorkflow> dco_decode_list_saved_workflow(dynamic raw);
+
+  @protected
+  LockPrefs dco_decode_lock_prefs(dynamic raw);
+
+  @protected
   MergeRequest dco_decode_merge_request(dynamic raw);
 
   @protected
@@ -241,6 +303,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   BackupRefusal? dco_decode_opt_box_autoadd_backup_refusal(dynamic raw);
 
   @protected
+  PdfInspection? dco_decode_opt_box_autoadd_pdf_inspection(dynamic raw);
+
+  @protected
   PdfRedaction? dco_decode_opt_box_autoadd_pdf_redaction(dynamic raw);
 
   @protected
@@ -251,6 +316,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? dco_decode_opt_box_autoadd_u_32(dynamic raw);
+
+  @protected
+  List<FormAnswer>? dco_decode_opt_list_form_answer(dynamic raw);
 
   @protected
   PdfClean dco_decode_pdf_clean(dynamic raw);
@@ -292,6 +360,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PictureFormat dco_decode_picture_format(dynamic raw);
 
   @protected
+  PinResult dco_decode_pin_result(dynamic raw);
+
+  @protected
   RecognizedText dco_decode_recognized_text(dynamic raw);
 
   @protected
@@ -299,6 +370,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RenderedPdf dco_decode_rendered_pdf(dynamic raw);
+
+  @protected
+  SavedWorkflow dco_decode_saved_workflow(dynamic raw);
 
   @protected
   ScanMode dco_decode_scan_mode(dynamic raw);
@@ -412,6 +486,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  EngineRequest sse_decode_box_autoadd_engine_request(
+      SseDeserializer deserializer);
+
+  @protected
+  PdfInspection sse_decode_box_autoadd_pdf_inspection(
+      SseDeserializer deserializer);
+
+  @protected
   PdfRedaction sse_decode_box_autoadd_pdf_redaction(
       SseDeserializer deserializer);
 
@@ -452,11 +534,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   EngineRequest sse_decode_engine_request(SseDeserializer deserializer);
 
   @protected
+  FileInspection sse_decode_file_inspection(SseDeserializer deserializer);
+
+  @protected
   FindKind sse_decode_find_kind(SseDeserializer deserializer);
 
   @protected
   FindServiceRequest sse_decode_find_service_request(
       SseDeserializer deserializer);
+
+  @protected
+  FormAnswer sse_decode_form_answer(SseDeserializer deserializer);
+
+  @protected
+  FormField sse_decode_form_field(SseDeserializer deserializer);
+
+  @protected
+  FormFieldKind sse_decode_form_field_kind(SseDeserializer deserializer);
+
+  @protected
+  HistoryEntry sse_decode_history_entry(SseDeserializer deserializer);
 
   @protected
   HistoryPrefs sse_decode_history_prefs(SseDeserializer deserializer);
@@ -465,7 +562,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   int sse_decode_i_32(SseDeserializer deserializer);
 
   @protected
+  PlatformInt64 sse_decode_i_64(SseDeserializer deserializer);
+
+  @protected
+  InspectedFinding sse_decode_inspected_finding(SseDeserializer deserializer);
+
+  @protected
+  InspectedFindingKind sse_decode_inspected_finding_kind(
+      SseDeserializer deserializer);
+
+  @protected
+  InspectedKind sse_decode_inspected_kind(SseDeserializer deserializer);
+
+  @protected
   PlatformInt64 sse_decode_isize(SseDeserializer deserializer);
+
+  @protected
+  LibraryDocument sse_decode_library_document(SseDeserializer deserializer);
+
+  @protected
+  LibrarySource sse_decode_library_source(SseDeserializer deserializer);
 
   @protected
   List<String> sse_decode_list_String(SseDeserializer deserializer);
@@ -476,6 +592,24 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   List<DocumentNotice> sse_decode_list_document_notice(
+      SseDeserializer deserializer);
+
+  @protected
+  List<FormAnswer> sse_decode_list_form_answer(SseDeserializer deserializer);
+
+  @protected
+  List<FormField> sse_decode_list_form_field(SseDeserializer deserializer);
+
+  @protected
+  List<HistoryEntry> sse_decode_list_history_entry(
+      SseDeserializer deserializer);
+
+  @protected
+  List<InspectedFinding> sse_decode_list_inspected_finding(
+      SseDeserializer deserializer);
+
+  @protected
+  List<LibraryDocument> sse_decode_list_library_document(
       SseDeserializer deserializer);
 
   @protected
@@ -501,6 +635,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<SavedWorkflow> sse_decode_list_saved_workflow(
+      SseDeserializer deserializer);
+
+  @protected
+  LockPrefs sse_decode_lock_prefs(SseDeserializer deserializer);
+
+  @protected
   MergeRequest sse_decode_merge_request(SseDeserializer deserializer);
 
   @protected
@@ -512,6 +653,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   BackupRefusal? sse_decode_opt_box_autoadd_backup_refusal(
+      SseDeserializer deserializer);
+
+  @protected
+  PdfInspection? sse_decode_opt_box_autoadd_pdf_inspection(
       SseDeserializer deserializer);
 
   @protected
@@ -528,6 +673,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   int? sse_decode_opt_box_autoadd_u_32(SseDeserializer deserializer);
+
+  @protected
+  List<FormAnswer>? sse_decode_opt_list_form_answer(
+      SseDeserializer deserializer);
 
   @protected
   PdfClean sse_decode_pdf_clean(SseDeserializer deserializer);
@@ -569,6 +718,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   PictureFormat sse_decode_picture_format(SseDeserializer deserializer);
 
   @protected
+  PinResult sse_decode_pin_result(SseDeserializer deserializer);
+
+  @protected
   RecognizedText sse_decode_recognized_text(SseDeserializer deserializer);
 
   @protected
@@ -576,6 +728,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   RenderedPdf sse_decode_rendered_pdf(SseDeserializer deserializer);
+
+  @protected
+  SavedWorkflow sse_decode_saved_workflow(SseDeserializer deserializer);
 
   @protected
   ScanMode sse_decode_scan_mode(SseDeserializer deserializer);
@@ -728,6 +883,14 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       BackupRefusal self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_engine_request(
+      EngineRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_pdf_inspection(
+      PdfInspection self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_pdf_redaction(
       PdfRedaction self, SseSerializer serializer);
 
@@ -770,11 +933,27 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_engine_request(EngineRequest self, SseSerializer serializer);
 
   @protected
+  void sse_encode_file_inspection(
+      FileInspection self, SseSerializer serializer);
+
+  @protected
   void sse_encode_find_kind(FindKind self, SseSerializer serializer);
 
   @protected
   void sse_encode_find_service_request(
       FindServiceRequest self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_form_answer(FormAnswer self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_form_field(FormField self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_form_field_kind(FormFieldKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_history_entry(HistoryEntry self, SseSerializer serializer);
 
   @protected
   void sse_encode_history_prefs(HistoryPrefs self, SseSerializer serializer);
@@ -783,7 +962,28 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_i_32(int self, SseSerializer serializer);
 
   @protected
+  void sse_encode_i_64(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_inspected_finding(
+      InspectedFinding self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_inspected_finding_kind(
+      InspectedFindingKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_inspected_kind(InspectedKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_isize(PlatformInt64 self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_document(
+      LibraryDocument self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_library_source(LibrarySource self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_String(List<String> self, SseSerializer serializer);
@@ -795,6 +995,26 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_list_document_notice(
       List<DocumentNotice> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_form_answer(
+      List<FormAnswer> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_form_field(
+      List<FormField> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_history_entry(
+      List<HistoryEntry> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_inspected_finding(
+      List<InspectedFinding> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_library_document(
+      List<LibraryDocument> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_pdf_find(List<PdfFind> self, SseSerializer serializer);
@@ -823,6 +1043,13 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
       Uint8List self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_saved_workflow(
+      List<SavedWorkflow> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_lock_prefs(LockPrefs self, SseSerializer serializer);
+
+  @protected
   void sse_encode_merge_request(MergeRequest self, SseSerializer serializer);
 
   @protected
@@ -835,6 +1062,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_backup_refusal(
       BackupRefusal? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_pdf_inspection(
+      PdfInspection? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_pdf_redaction(
@@ -850,6 +1081,10 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_opt_box_autoadd_u_32(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_form_answer(
+      List<FormAnswer>? self, SseSerializer serializer);
 
   @protected
   void sse_encode_pdf_clean(PdfClean self, SseSerializer serializer);
@@ -893,6 +1128,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
   void sse_encode_picture_format(PictureFormat self, SseSerializer serializer);
 
   @protected
+  void sse_encode_pin_result(PinResult self, SseSerializer serializer);
+
+  @protected
   void sse_encode_recognized_text(
       RecognizedText self, SseSerializer serializer);
 
@@ -901,6 +1139,9 @@ abstract class RustLibApiImplPlatform extends BaseApiImpl<RustLibWire> {
 
   @protected
   void sse_encode_rendered_pdf(RenderedPdf self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_saved_workflow(SavedWorkflow self, SseSerializer serializer);
 
   @protected
   void sse_encode_scan_mode(ScanMode self, SseSerializer serializer);

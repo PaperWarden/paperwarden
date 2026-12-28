@@ -25,19 +25,26 @@ class ViewerCancel {
   void cancel() {
     if (_cancelled) return;
     _cancelled = true;
-    for (final listener in _listeners) {
+    final listeners = [..._listeners];
+    _listeners.clear();
+    for (final listener in listeners) {
       listener();
     }
-    _listeners.clear();
   }
 
   /// Runs [listener] on [cancel], or now if already cancelled.
-  void onCancel(void Function() listener) {
+  ///
+  /// Returns what takes [listener] off again. One [ViewerCancel] can cover
+  /// several calls in turn, so each must do that before it disposes what the
+  /// listener uses: a leftover would throw, and the call that is running
+  /// would not be stopped.
+  void Function() onCancel(void Function() listener) {
     if (_cancelled) {
       listener();
     } else {
       _listeners.add(listener);
     }
+    return () => _listeners.remove(listener);
   }
 }
 
@@ -80,7 +87,8 @@ abstract interface class ViewerBackend {
   });
 }
 
-/// The real backend: the Rust core, with PDFium in the isolated service.
+/// The real backend: the Rust core, with PDFium in the isolated service on
+/// Android and in the app, behind the pre-check, on iOS ([renderEngine]).
 ///
 /// Jobs run in `<temp>/jobs`; a rendered page is written to `<temp>/pages`,
 /// read into memory and deleted at once. Both are app-private and excluded
@@ -133,7 +141,7 @@ class CoreViewerBackend implements ViewerBackend {
           maxWidth: maxWidth,
           maxHeight: maxHeight,
           cancel: handle,
-          engine: renderInService,
+          engine: renderEngine(),
         ),
       );
       final image = await decodePpm(await destination.readAsBytes());
@@ -153,10 +161,11 @@ class CoreViewerBackend implements ViewerBackend {
     Future<T> Function(CancelHandle handle) call,
   ) async {
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       return await call(handle);
     } finally {
+      release();
       handle.dispose();
     }
   }

@@ -21,7 +21,7 @@ verifiable outputs, portability, and reproducible releases.
 | Image processing | Safe Rust, no dependencies | Page detection, perspective, deskew, lighting | Prototype (PW-016) |
 | Local data | SQLite + contentless FTS5 | Settings, job history, workflows, optional local index | ADR-0006 (system SQLite on iOS) |
 | Android | Kotlin | SAF picking and saving, isolated render service transport | Thin adapters |
-| iOS | Swift | Files picking and saving, storage location | Thin adapters |
+| iOS | Swift | Files picking and saving, storage location, PDFium's path | Thin adapters |
 
 "Prototype" and "Research" engines stay out of the app until an ADR accepts
 them on evidence of mobile packaging, licensing, performance and binary-size
@@ -63,8 +63,8 @@ output.
   reopens its result to check the page count before writing it. The app
   process only encodes the transform; it never calls qpdf.
 - Kotlin there is transport only: binding, Binder, file descriptors, JNI.
-- iOS has no equivalent for apps (PW-011); there, the pre-check is the
-  containment.
+- iOS has no equivalent that is large enough (ADR-0010). There, the pre-check
+  is the containment for the viewer, and the qpdf tools stay off.
 
 ## Who owns what (reviewed 2026-12-09, #9)
 
@@ -83,7 +83,10 @@ output.
   app-private directories, and on Android transport a job to the isolated
   service. They never interpret content.
 - **Engines** (PDFium, qpdf) are reached only through the job runner, behind
-  the pre-check, and on Android only in the isolated service process.
+  the pre-check, and on Android only in the isolated service process. On iOS,
+  which has no such process, PDFium renders in the app process behind the
+  same pre-check and the render bounds (#91, ADR-0007); the Swift adapter
+  only reports where the embedded framework is.
 - **Import:** a file enters as a private copy in a fresh workspace (#89), then
   passes the pre-check before any engine sees it.
 - **Export:** the core writes verified output to a new path, never over an

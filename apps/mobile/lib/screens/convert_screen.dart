@@ -6,12 +6,14 @@ import '../documents/convert_backend.dart';
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
 import '../widgets/tool_status.dart';
 import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
+import '../settings/picture_format.dart';
 import 'ocr_screen.dart' show imagePickerProvider;
 import 'viewer_screen.dart' show documentPickerProvider;
 
@@ -180,7 +182,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
   var _picking = false;
   var _saving = false;
 
-  var _format = PictureFormat.png;
+  late PictureFormat _format;
   var _pageSize = PageSize.medium;
   var _pictureSize = PictureSize.original;
 
@@ -190,6 +192,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
   void initState() {
     super.initState();
     _backend = ref.read(convertBackendProvider);
+    _format = ref.read(pictureFormatProvider);
   }
 
   @override
@@ -390,6 +393,14 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
       );
       if (saved != null) {
         message = saved == 1 ? 'Saved 1 picture' : 'Saved $saved pictures';
+        noteSaved(
+          ref,
+          'Convert',
+          saved == 1
+              ? pagePictureName(_stem, 1, pictures.length, _format)
+              : '$saved pictures',
+          pdf: false,
+        );
       }
     } on SaveAllFailed catch (error) {
       message = 'Saving stopped after ${error.saved} of ${pictures.length} '
@@ -406,7 +417,10 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
     setState(() => _saving = true);
     String? message;
     try {
-      if (await _backend.save(file, name, mimeType)) message = savedMessage;
+      if (await _backend.save(file, name, mimeType)) {
+        message = savedMessage;
+        noteSaved(ref, 'Convert', name, pdf: false);
+      }
     } on PlatformException {
       message = saveFailedMessage;
     }

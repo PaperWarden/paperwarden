@@ -6,6 +6,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/merge_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
@@ -151,7 +152,10 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     setState(() => _saving = true);
     String? message;
     try {
-      if (await _backend.save(result, mergedFileName)) message = savedMessage;
+      if (await _backend.save(result, mergedFileName)) {
+        message = savedMessage;
+        noteSaved(ref, 'Merge PDFs', mergedFileName);
+      }
     } on PlatformException {
       message = saveFailedMessage;
     }

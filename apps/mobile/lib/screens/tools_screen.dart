@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 
+import 'batch_screen.dart';
 import 'convert_screen.dart';
+import 'form_screen.dart';
 import 'images_to_pdf_screen.dart';
 import 'merge_screen.dart';
 import 'ocr_screen.dart';
@@ -9,6 +11,7 @@ import 'pdf_tool_screen.dart';
 import 'privacy_screen.dart';
 import 'redact_screen.dart';
 import 'scan_screen.dart';
+import 'security_screen.dart';
 import 'sign_screen.dart';
 
 import '../theme/palette.dart';
@@ -71,6 +74,12 @@ class ToolsScreen extends StatelessWidget {
       (BuildContext context) => const RedactScreen(),
     ),
     (
+      Icons.edit_note,
+      'Fill in form',
+      'Type in the fields of a PDF form',
+      (BuildContext context) => const FormScreen(),
+    ),
+    (
       Icons.draw_outlined,
       'Sign',
       'Draw your signature on a PDF',
@@ -81,6 +90,18 @@ class ToolsScreen extends StatelessWidget {
       'Privacy',
       'See and remove hidden data',
       (BuildContext context) => const PrivacyScreen(),
+    ),
+    (
+      Icons.security,
+      'Security check',
+      'See if a file is what it claims',
+      (BuildContext context) => const SecurityScreen(),
+    ),
+    (
+      Icons.dynamic_feed,
+      'Batch',
+      'Do the same to several PDFs',
+      (BuildContext context) => const BatchScreen(),
     ),
     for (final tool in PdfTool.values)
       (

@@ -1,0 +1,15 @@
+[package]
+name = "paperwarden-inspect"
+version = "0.0.1"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "PaperWarden's security inspector: what a file really is and what in it could act on its own"
+
+[lints]
+workspace = true
+
+[dependencies]
+paperwarden-core = { path = "../.." }
+miniz_oxide = { version = "0.9.1", default-features = false, features = ["with-alloc"] }

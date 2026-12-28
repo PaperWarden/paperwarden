@@ -59,7 +59,7 @@ class CorePdfToolsBackend implements PdfToolsBackend {
   ) async {
     final destination = await _files.next(transform.kind.name);
     final handle = CancelHandle();
-    cancel.onCancel(handle.cancel);
+    final release = cancel.onCancel(handle.cancel);
     try {
       final result = await transformPdf(
         path: path,
@@ -78,6 +78,7 @@ class CorePdfToolsBackend implements PdfToolsBackend {
       if (destination.existsSync()) destination.deleteSync();
       rethrow;
     } finally {
+      release();
       handle.dispose();
     }
   }

@@ -2,7 +2,8 @@
 
 PDFium must run only in RenderService, declared with android:isolatedProcess
 in its own process, not exported, and the release app must request no
-permissions beyond its own signature permissions. The merged manifest is what ships, so this reads it
+permissions beyond its own signature permissions and those check_invariants.py
+allows with a reason. The merged manifest is what ships, so this reads it
 rather than the source manifest (libraries can add entries when merging).
 
 Optionally, --apk checks that every ABI carries both PaperWarden's PDFium
@@ -20,6 +21,9 @@ import pathlib
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
+from check_invariants import ALLOWED_ANDROID_PERMISSIONS  # noqa: E402
 
 ANDROID = "{http://schemas.android.com/apk/res/android}"
 SERVICE = "dev.paperwarden.paperwarden.RenderService"
@@ -46,7 +50,7 @@ def check_manifest(text: str) -> list[str]:
     package = root.get("package", "dev.paperwarden.paperwarden")
     # The app's own signature permissions grant nothing outside the app
     # (AndroidX core declares DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION this
-    # way); any other requested permission fails.
+    # way); beyond those, only a permission on the reviewed list may ship.
     own = {
         _name(element, package)
         for element in root.iter("permission")
@@ -57,7 +61,7 @@ def check_manifest(text: str) -> list[str]:
     for tag in PERMISSION_TAGS:
         for element in root.iter(tag):
             name = _name(element, package)
-            if name not in own:
+            if name not in own and name not in ALLOWED_ANDROID_PERMISSIONS:
                 errors.append(f"release app requests {name}")
 
     services = [
@@ -120,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     checked = f" PDFium and the bridge present for {', '.join(args.abi)}." if args.apk else ""
     print(f"RenderService is isolated, unexported and alone in {PROCESS}; "
-          f"no permissions requested beyond the app's own.{checked}")
+          f"no permissions requested beyond the app's own and the reviewed list.{checked}")
     return 0
 
 

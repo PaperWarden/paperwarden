@@ -10,6 +10,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/pdf_tools_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
@@ -351,6 +352,7 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen> {
     try {
       if (await _backend.save(result, organizedFileName(_file?.name))) {
         message = savedMessage;
+        noteSaved(ref, 'Organize pages', organizedFileName(_file?.name));
       }
     } on PlatformException {
       message = saveFailedMessage;

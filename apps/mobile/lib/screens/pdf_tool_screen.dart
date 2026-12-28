@@ -6,6 +6,7 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/pdf_tools_backend.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
@@ -423,7 +424,10 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
     String? message;
     try {
       final name = resultFileName(_file?.name, _tool);
-      if (await _backend.save(result, name)) message = savedMessage;
+      if (await _backend.save(result, name)) {
+        message = savedMessage;
+        noteSaved(ref, _tool.title, name);
+      }
     } on PlatformException {
       message = saveFailedMessage;
     }

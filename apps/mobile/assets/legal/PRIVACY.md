@@ -15,7 +15,13 @@ PaperWarden-operated service.
 - Job history stays on the device. In Settings it can be turned off, kept
   without file names (which also removes names already saved), or cleared at
   any time; clearing removes it from the database files.
-- App data (settings, job history, the index) is excluded from cloud backup and
+- The list in Files holds references to PDFs you opened or made: the name, where
+  the file is, its folder in the list and when it was last used, never a copy.
+  It is off until you turn it on in Settings; turning it off again forgets
+  every entry.
+- App Lock keeps a salted hash of the PIN, never the PIN. A fingerprint or face
+  is checked by the system; PaperWarden learns only whether it matched.
+- App data (settings, job history, the list of files, the index) is excluded from cloud backup and
   device-to-device transfer.
 - Sanitization exports a new copy and provides a before/after report.
 

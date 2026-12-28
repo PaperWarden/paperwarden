@@ -8,6 +8,7 @@ import '../documents/find_backend.dart' show boxesOf;
 import '../documents/pdf_tools_backend.dart';
 import '../documents/redaction_marks.dart';
 import '../documents/viewer_backend.dart';
+import '../library/library.dart';
 import '../src/rust/api/find.dart';
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
@@ -367,6 +368,7 @@ class _RedactScreenState extends ConsumerState<RedactScreen> {
     try {
       if (await _backend.save(result, redactedFileName(_file?.name))) {
         message = savedMessage;
+        noteSaved(ref, 'Redact', redactedFileName(_file?.name));
       }
     } on PlatformException {
       message = saveFailedMessage;

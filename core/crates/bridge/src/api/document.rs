@@ -188,7 +188,19 @@ pub fn check_pdf(path: String, cancel: &CancelHandle) -> Result<DocumentCheck, B
 ///
 /// As [`check_pdf`].
 pub fn inspect_pdf(path: String, cancel: &CancelHandle) -> Result<PdfInspection, BridgeError> {
-    Ok(match precheck_file(&path, cancel)? {
+    Ok(inspection(precheck_file(&path, cancel)?))
+}
+
+/// [`inspect_pdf`] for a file already read.
+pub(crate) fn inspect_pdf_bytes(
+    bytes: &[u8],
+    cancel: &CancelHandle,
+) -> Result<PdfInspection, BridgeError> {
+    Ok(inspection(precheck(bytes, cancel)?))
+}
+
+fn inspection(result: Result<Report, RefusalReason>) -> PdfInspection {
+    match result {
         Ok(report) => PdfInspection {
             refusal: None,
             active: report
@@ -216,7 +228,7 @@ pub fn inspect_pdf(path: String, cancel: &CancelHandle) -> Result<PdfInspection,
             earlier_versions: 0,
             damaged: false,
         },
-    })
+    }
 }
 
 /// Reads the PDF at `path` within the job's input limit and runs the
@@ -225,6 +237,14 @@ fn precheck_file(
     path: &str,
     cancel: &CancelHandle,
 ) -> Result<Result<Report, RefusalReason>, BridgeError> {
+    let Some(bytes) = read_within_limit(path)? else {
+        return Ok(Err(RefusalReason::TooLarge));
+    };
+    precheck(&bytes, cancel)
+}
+
+/// The file at `path`, or `None` if it is over the job's input limit.
+pub(crate) fn read_within_limit(path: &str) -> Result<Option<Vec<u8>>, BridgeError> {
     let file = File::open(path).map_err(|error| unreadable(&error))?;
     let metadata = file.metadata().map_err(|error| unreadable(&error))?;
     if !metadata.is_file() {
@@ -235,19 +255,23 @@ fn precheck_file(
     }
     let limit = JobLimits::default().max_input_bytes();
     if metadata.len() > limit {
-        return Ok(Err(RefusalReason::TooLarge));
+        return Ok(None);
     }
     let mut bytes = Vec::new();
     file.take(limit.saturating_add(1))
         .read_to_end(&mut bytes)
         .map_err(|error| unreadable(&error))?;
-    if bytes.len() as u64 > limit {
-        return Ok(Err(RefusalReason::TooLarge));
-    }
+    Ok((bytes.len() as u64 <= limit).then_some(bytes))
+}
+
+fn precheck(
+    bytes: &[u8],
+    cancel: &CancelHandle,
+) -> Result<Result<Report, RefusalReason>, BridgeError> {
     let token = cancel.token();
     token.check()?;
 
-    let result = scan(&bytes, &ScanLimits::default(), &mut || {
+    let result = scan(bytes, &ScanLimits::default(), &mut || {
         token.check().map_err(|_| Interrupted)
     });
     let reason = match result {

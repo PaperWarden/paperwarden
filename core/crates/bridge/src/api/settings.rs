@@ -10,11 +10,16 @@
 
 use std::path::Path;
 use std::sync::Mutex;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use flutter_rust_bridge::frb;
-use paperwarden_store::{parse_backup, Backup, BackupError, Change, Store, StoreError};
+use paperwarden_store::{
+    parse_backup, Backup, BackupError, Change, DocumentSource, HistoryOutcome, JobRecord, PinCheck,
+    Store, StoreError,
+};
 
 use super::probe::{BridgeError, BridgeErrorKind};
+use super::render::job_id;
 
 /// The open settings database.
 #[frb(opaque)]
@@ -63,6 +68,82 @@ pub struct HistoryPrefs {
     pub enabled: bool,
     /// Whether entries keep the file name shown to the user.
     pub file_names: bool,
+}
+
+/// What App Lock is set to.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LockPrefs {
+    /// Whether a PIN is set.
+    pub enabled: bool,
+    /// Whether fingerprint or face unlock may be used instead.
+    pub biometric: bool,
+}
+
+/// The answer to a PIN.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct PinResult {
+    /// Whether the PIN was right.
+    pub correct: bool,
+    /// Seconds until the next PIN may be tried.
+    pub wait_seconds: u32,
+}
+
+/// One entry of the job history: a result the user saved.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct HistoryEntry {
+    /// The tool, as the app names it.
+    pub operation: String,
+    /// The file's name, unless names are not kept.
+    pub name: Option<String>,
+    /// When, in seconds since the Unix epoch.
+    pub at: i64,
+}
+
+/// How a document came to be remembered (ADR-0009).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LibrarySource {
+    /// The user opened it.
+    Opened,
+    /// A tool made it.
+    Made,
+    /// The scanner made it.
+    Scanned,
+}
+
+/// A batch's steps, saved to run again.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct SavedWorkflow {
+    /// The name the user gave it.
+    pub name: String,
+    /// The steps, as JSON the app wrote. It can come from a backup file, so
+    /// the app checks it before use.
+    pub steps: String,
+}
+
+/// A remembered document: a reference, never a copy (ADR-0009).
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LibraryDocument {
+    /// Its number.
+    pub id: i64,
+    /// Where the platform finds it.
+    pub address: String,
+    /// Its name, for display.
+    pub name: String,
+    /// How it came here.
+    pub source: LibrarySource,
+    /// The folder the user put it in.
+    pub folder: Option<String>,
+    /// When it was last used, in seconds since the Unix epoch.
+    pub used_at: i64,
+}
+
+/// Now, in seconds since the Unix epoch.
+fn now() -> i64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .ok()
+        .and_then(|since| i64::try_from(since.as_secs()).ok())
+        .unwrap_or_default()
 }
 
 /// What kind of change an import would make.
@@ -115,6 +196,17 @@ pub struct BackupPreview {
     pub changes: Vec<BackupChange>,
 }
 
+fn pin_result(check: PinCheck) -> PinResult {
+    let (correct, wait_seconds) = match check {
+        PinCheck::Correct => (true, 0),
+        PinCheck::Wrong(wait) | PinCheck::TooSoon(wait) => (false, wait),
+    };
+    PinResult {
+        correct,
+        wait_seconds,
+    }
+}
+
 impl SettingsStore {
     fn lock(&self) -> Result<std::sync::MutexGuard<'_, Inner>, BridgeError> {
         self.inner.lock().map_err(|_| BridgeError {
@@ -156,6 +248,89 @@ impl SettingsStore {
     #[frb(sync)]
     pub fn remove_value(&self, key: String) -> Result<(), BridgeError> {
         self.lock()?.store.remove_setting(&key).map_err(store_error)
+    }
+
+    /// What App Lock is set to.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    #[frb(sync)]
+    pub fn lock_prefs(&self) -> Result<LockPrefs, BridgeError> {
+        let lock = self.lock()?.store.lock_settings().map_err(store_error)?;
+        Ok(LockPrefs {
+            enabled: lock.enabled,
+            biometric: lock.biometric,
+        })
+    }
+
+    /// Checks `pin`. Wrong PINs are counted, and after a few of them each
+    /// try must wait. Slow on purpose, so not `sync`.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn check_pin(&self, pin: String) -> Result<PinResult, BridgeError> {
+        Ok(pin_result(
+            self.lock()?
+                .store
+                .check_pin(&pin, now())
+                .map_err(store_error)?,
+        ))
+    }
+
+    /// Seconds until a PIN may be tried.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    #[frb(sync)]
+    pub fn pin_wait(&self) -> Result<u32, BridgeError> {
+        self.lock()?.store.pin_wait(now()).map_err(store_error)
+    }
+
+    /// Sets the PIN to `new`, if `current` is the PIN set now. Without one,
+    /// `current` does not matter.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] unless `new` is 4 to 12 digits, or
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_pin(&self, current: String, new: String) -> Result<PinResult, BridgeError> {
+        let mut inner = self.lock()?;
+        let result = inner.store.check_pin(&current, now());
+        let result = pin_result(result.map_err(store_error)?);
+        if result.correct {
+            inner.store.set_pin(&new).map_err(store_error)?;
+        }
+        Ok(result)
+    }
+
+    /// Turns App Lock off, if `current` is the PIN.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn remove_pin(&self, current: String) -> Result<PinResult, BridgeError> {
+        let mut inner = self.lock()?;
+        let result = inner.store.check_pin(&current, now());
+        let result = pin_result(result.map_err(store_error)?);
+        if result.correct {
+            inner.store.remove_lock().map_err(store_error)?;
+        }
+        Ok(result)
+    }
+
+    /// Allows or refuses fingerprint and face unlock.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_lock_biometric(&self, allowed: bool) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .set_lock_biometric(allowed)
+            .map_err(store_error)
     }
 
     /// How job history behaves now (#63).
@@ -216,6 +391,180 @@ impl SettingsStore {
             .recent_jobs(u32::MAX)
             .map_err(store_error)?;
         Ok(u32::try_from(jobs.len()).unwrap_or(u32::MAX))
+    }
+
+    /// Records that the user saved a result `operation` made, as `name`. The
+    /// history settings apply: with history off nothing is written.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for an oversized field, or
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn record_saved(&self, operation: String, name: String) -> Result<(), BridgeError> {
+        let at = now();
+        let record = JobRecord {
+            job_id: job_id("saved")?.as_str().to_owned(),
+            operation,
+            outcome: HistoryOutcome::Exported,
+            started_at: at,
+            finished_at: at,
+            display_name: Some(name.chars().take(60).collect()),
+        };
+        self.lock()?.store.record_job(&record).map_err(store_error)
+    }
+
+    /// The job history, newest first.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn history(&self) -> Result<Vec<HistoryEntry>, BridgeError> {
+        let jobs = self
+            .lock()?
+            .store
+            .recent_jobs(u32::MAX)
+            .map_err(store_error)?;
+        Ok(jobs
+            .into_iter()
+            .map(|job| HistoryEntry {
+                operation: job.operation,
+                name: job.display_name,
+                at: job.finished_at,
+            })
+            .collect())
+    }
+
+    /// Whether documents are remembered (ADR-0009).
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn library_enabled(&self) -> Result<bool, BridgeError> {
+        self.lock()?.store.library_enabled().map_err(store_error)
+    }
+
+    /// Turns remembering on or off; off forgets every document. Returns the
+    /// addresses whose permission the platform should give back.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn set_library_enabled(&self, enabled: bool) -> Result<Vec<String>, BridgeError> {
+        self.lock()?
+            .store
+            .set_library_enabled(enabled)
+            .map_err(store_error)
+    }
+
+    /// The remembered documents, last used first.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn library(&self) -> Result<Vec<LibraryDocument>, BridgeError> {
+        let documents = self.lock()?.store.documents().map_err(store_error)?;
+        Ok(documents
+            .into_iter()
+            .map(|document| LibraryDocument {
+                id: document.id,
+                address: document.address,
+                name: document.name,
+                source: match document.source {
+                    DocumentSource::Opened => LibrarySource::Opened,
+                    DocumentSource::Made => LibrarySource::Made,
+                    DocumentSource::Scanned => LibrarySource::Scanned,
+                },
+                folder: document.folder,
+                used_at: document.used_at,
+            })
+            .collect())
+    }
+
+    /// Remembers a document, or that it was used again. Returns the
+    /// addresses whose permission the platform should give back.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for an empty or oversized address,
+    /// or [`BridgeErrorKind::Storage`] on a database error.
+    pub fn remember_document(
+        &self,
+        address: String,
+        name: String,
+        source: LibrarySource,
+    ) -> Result<Vec<String>, BridgeError> {
+        let source = match source {
+            LibrarySource::Opened => DocumentSource::Opened,
+            LibrarySource::Made => DocumentSource::Made,
+            LibrarySource::Scanned => DocumentSource::Scanned,
+        };
+        self.lock()?
+            .store
+            .remember_document(&address, &name, source, now())
+            .map_err(store_error)
+    }
+
+    /// Puts a document in `folder`, or takes it out with `None`.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for an empty name or full folders,
+    /// or [`BridgeErrorKind::Storage`] on a database error.
+    pub fn move_document(&self, id: i64, folder: Option<String>) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .move_document(id, folder.as_deref())
+            .map_err(store_error)
+    }
+
+    /// Forgets a document. Returns its address, if it was remembered.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn forget_document(&self, id: i64) -> Result<Option<String>, BridgeError> {
+        self.lock()?.store.forget_document(id).map_err(store_error)
+    }
+
+    /// The saved batches, by name.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn workflows(&self) -> Result<Vec<SavedWorkflow>, BridgeError> {
+        let inner = self.lock()?;
+        let mut workflows = Vec::new();
+        for name in inner.store.workflow_names().map_err(store_error)? {
+            if let Some(steps) = inner.store.workflow(&name).map_err(store_error)? {
+                workflows.push(SavedWorkflow { name, steps });
+            }
+        }
+        Ok(workflows)
+    }
+
+    /// Saves a batch's steps, replacing the ones saved under the same name.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::InvalidInput`] for a bad name or steps that are
+    /// not bounded JSON, or [`BridgeErrorKind::Storage`] on a database error.
+    pub fn save_workflow(&self, name: String, steps: String) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .save_workflow(&name, &steps, now())
+            .map_err(store_error)
+    }
+
+    /// Deletes a saved batch.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn delete_workflow(&self, name: String) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .delete_workflow(&name)
+            .map_err(store_error)
     }
 
     /// The backup file of settings and saved workflows: never job history,
@@ -351,6 +700,24 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
+    }
+
+    #[test]
+    fn saved_batches_are_listed_replaced_and_deleted() {
+        let dir = Dir::new();
+        let store = open_settings(dir.db()).unwrap();
+        store.save_workflow("Send".into(), "{}".into()).unwrap();
+        store.save_workflow("Send".into(), "[1]".into()).unwrap();
+        let saved = store.workflows().unwrap();
+        assert_eq!(saved.len(), 1);
+        assert_eq!(
+            (saved[0].name.as_str(), saved[0].steps.as_str()),
+            ("Send", "[1]")
+        );
+        let error = store.save_workflow("Bad".into(), "not json".into());
+        assert_eq!(error.unwrap_err().kind, BridgeErrorKind::InvalidInput);
+        store.delete_workflow("Send".into()).unwrap();
+        assert!(store.workflows().unwrap().is_empty());
     }
 
     #[test]

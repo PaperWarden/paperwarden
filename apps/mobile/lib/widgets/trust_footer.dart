@@ -18,13 +18,14 @@ class TrustFooter extends StatelessWidget {
         children: [
           Icon(Icons.lock_outline, size: 16, color: palette.textSecondary),
           const SizedBox(width: Space.xs + 2),
-          Text(
+          Flexible(
+              child: Text(
             message,
             style: Theme.of(context)
                 .textTheme
                 .bodySmall
                 ?.copyWith(color: palette.textSecondary),
-          ),
+          )),
         ],
       ),
     );
