@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../library/document_list.dart';
 import '../library/library.dart';
+import '../platform_support.dart';
 import '../shell/app_shell.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/hero_card.dart';
@@ -40,6 +41,7 @@ class HomeScreen extends ConsumerWidget {
                 child: QuickAction(
                   icon: Icons.document_scanner_outlined,
                   label: 'Scan',
+                  notHere: hasEngineService ? null : notOnIphone,
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const ScanScreen(),
@@ -58,6 +60,7 @@ class HomeScreen extends ConsumerWidget {
                 child: QuickAction(
                   icon: Icons.sync,
                   label: 'Convert',
+                  notHere: hasEngineService ? null : notOnIphone,
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
                       builder: (_) => const ConvertScreen(),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -165,6 +166,19 @@ void main() {
     // Page 1 first, then the next pages ahead of the reader.
     expect(backend.requested, [0, 1, 2]);
   });
+
+  testWidgets('Find is offered only where its service exists', (tester) async {
+    await show(tester, FakeBackend());
+    await tester.pumpAndSettle();
+    expect(
+      find.byTooltip('Find in this PDF'),
+      defaultTargetPlatform == TargetPlatform.iOS
+          ? findsNothing
+          : findsOneWidget,
+    );
+  },
+      variant: const TargetPlatformVariant(
+          {TargetPlatform.android, TargetPlatform.iOS}));
 
   Future<void> findWords(WidgetTester tester, String words) async {
     await tester.tap(find.byTooltip('Find in this PDF'));

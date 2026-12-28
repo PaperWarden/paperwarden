@@ -459,6 +459,20 @@ def office_fixtures() -> list[Fixture]:
         ],
     )
 
+    # The same for an ActiveX control and an embedded object.
+    renamed_objects = docx(
+        extra_types='<Override PartName="/word/one.xml" ContentType="application/vnd.ms-office.activeX+xml"/>'
+        '<Override PartName="/word/two.bin" '
+        'ContentType="application/vnd.openxmlformats-officedocument.oleObject"/>',
+        extra_parts=[
+            ("word/_rels/document.xml.rels", relationships(
+                f'<Relationship Id="rId1" Type="{OFFICE_REL}/control" Target="one.xml"/>'
+                f'<Relationship Id="rId2" Type="{OFFICE_REL}/oleObject" Target="two.bin"/>')),
+            ("word/one.xml", b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<placeholder/>'),
+            ("word/two.bin", b"PAPERWARDEN INERT PLACEHOLDER - NOT AN OLE OBJECT, CONTAINS NO CODE\n"),
+        ],
+    )
+
     entity_template = docx(
         extra_types='<Override PartName="/word/settings.xml" '
         'ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/>',
@@ -523,6 +537,10 @@ def office_fixtures() -> list[Fixture]:
         Fixture("security/office/macro-renamed-part.docx", renamed_macro,
                 "Macro part named data.bin, known only by its content type and relationship (inert placeholder bytes)",
                 "Never execute; flag the macro part whatever its name (PRODUCT_INVARIANTS.md 6)"),
+        Fixture("security/office/objects-renamed-parts.docx", renamed_objects,
+                "ActiveX control and embedded object named one.xml and two.bin, known only by their content types "
+                "and relationships (inert placeholders)",
+                "Never run or open them; flag both whatever their names (PRODUCT_INVARIANTS.md 6)"),
         Fixture("security/office/remote-template-entity.docx", entity_template,
                 f"Attached template loaded from {REMOTE}, with TargetMode written as a character reference",
                 "Never fetch the template; flag the external relationship (PRODUCT_INVARIANTS.md 7)"),
@@ -914,6 +932,9 @@ DECLARED: dict[str, dict] = {
     "security/office/macro-renamed-part.docx": {"outcome": "neutralize", "facts": {
         "zip_valid": True,
         "zip_text_contains": {"[Content_Types].xml": "vbaProject", "word/data.bin": "NOT A VBA PROJECT"}}},
+    "security/office/objects-renamed-parts.docx": {"outcome": "neutralize", "facts": {
+        "zip_valid": True,
+        "zip_text_contains": {"[Content_Types].xml": "activeX+xml", "word/two.bin": "NOT AN OLE OBJECT"}}},
     "security/office/remote-template-entity.docx": {"outcome": "neutralize", "facts": {
         "zip_valid": True,
         "zip_text_contains": {"word/_rels/settings.xml.rels": 'TargetMode="&#69;xternal"'}}},
