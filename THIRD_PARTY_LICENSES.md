@@ -1,7 +1,7 @@
 # Third-Party Licenses
 
 Reviewed 2026-12-09 (#7). PDFium, qpdf, Tesseract (from #116) and SQLite are
-in the app. No release has shipped yet.
+in the app.
 
 Before adopting a dependency, record its exact package/build, version, source,
 license/SPDX identifier, copyright notice, distribution obligations, platform,

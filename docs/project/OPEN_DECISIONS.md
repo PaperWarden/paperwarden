@@ -41,9 +41,9 @@ architecture.
    ruleset, at the maintainer's direction. Decide whether to remove the
    bypass now, and whether any of those changes need a second review after
    the fact.
-3. **First release scope.** The roadmap has 15 phases to 1.0. Choose a first
-   release, for example a private PDF viewer and toolbox, and file only its
-   issues.
+3. **First release scope.** Proposed: 0.1.0, Android only, as a pre-release on
+   GitHub with every tool the app has today (`releases/0.1.0.md`). Decided when
+   the other maintainer approves the pull request that adds it.
 4. **OCR containment.** Run Tesseract in the isolated service on Android
    (PW-015). Decide what iOS does without one: ship without OCR, or accept
    in-process OCR on pre-rendered pixels with its residual risk recorded.
@@ -53,8 +53,9 @@ architecture.
 6. **Office conversions.** LibreOffice was not adopted (PW-013). A
    contributor will build and measure it; the plan and what the decision
    needs are in `LIBREOFFICE_HANDOFF.md`.
-7. **Release signing and pipeline.** These are not designed yet
-   (`THREAT_MODEL.md`).
+7. **Release signing and pipeline.** Android is designed in
+   `RELEASE_CHECKLIST.md`: built and checked by a script, signed offline by one
+   maintainer. Google Play and iOS are open.
 8. **iOS checks on a Mac.**
    - PDFium in the app (#91).
    - The system SQLite on iOS 17.

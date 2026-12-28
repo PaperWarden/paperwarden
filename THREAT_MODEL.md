@@ -94,7 +94,9 @@ Still open:
 - **Engine update cadence.** Every native engine needs a release within days
   of a security fix. The LibreOffice record (52 advisories in 2026, PW-013)
   is why it was not adopted.
-- **Release signing** is not designed yet.
+- **Release signing** rests on one maintainer's key, kept offline and never seen
+  by a build or CI (`docs/project/RELEASE_CHECKLIST.md`). Builds are not
+  reproducible yet, so users trust that maintainer's computer.
 
 The PDF pre-check (`docs/security/pdf-precheck.md`) does not yet bound inline
 images, sampled functions, Type 3 fonts or JBIG2 and CCITT codestreams beyond

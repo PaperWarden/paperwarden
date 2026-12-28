@@ -13,9 +13,9 @@ scanner, OCR, and privacy toolbox for Android and iOS.
 
 ## Status
 
-PaperWarden is in **Phase 0: Constitution and Technical Feasibility**. The first
-release is viewer-and-converter-first; full Office editing is explicitly deferred
-until after 1.0.
+PaperWarden is an **early test version**, for Android first
+([what 0.1.0 does](docs/project/releases/0.1.0.md)). The iOS app is in
+development. Full Office editing is explicitly deferred until after 1.0.
 
 ## Architecture
 
