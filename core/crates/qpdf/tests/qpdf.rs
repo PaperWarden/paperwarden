@@ -1918,3 +1918,34 @@ fn what_an_unmarked_page_shows_is_kept() {
     }
     assert_eq!(page_count_of(&output), 3);
 }
+
+/// A PDF cut off before its cross-reference table has no trailer. qpdf makes
+/// one up, and its writer puts `/Size` in the result only if that has it:
+/// Compress then wrote a file nothing could open, and Repair one that was
+/// still damaged.
+#[test]
+#[ignore = "needs qpdf built in; run python scripts/fetch_qpdf.py"]
+fn a_pdf_without_its_end_is_repaired_whole_and_can_be_compressed() {
+    require_qpdf();
+    let whole = fs::read(corpus("valid/pdf/two-pages-flate.pdf")).unwrap();
+    let end = whole.windows(5).rposition(|w| w == b"\nxref").unwrap();
+    let cut = &whole[..end];
+    let compress = Transform::Compress {
+        level: CompressLevel::Balanced,
+    };
+
+    let repaired = transform_bytes(cut, &Transform::Rewrite, u64::MAX).unwrap();
+    assert_eq!(repaired.pages, 2);
+    assert_eq!(repaired.outcome, paperwarden_qpdf::Outcome::Repaired);
+    // Nothing is left to repair.
+    let again = transform_bytes(&repaired.bytes, &Transform::Rewrite, u64::MAX).unwrap();
+    assert_eq!(again.outcome, paperwarden_qpdf::Outcome::Clean);
+
+    for input in [cut, &repaired.bytes[..]] {
+        let small = transform_bytes(input, &compress, u64::MAX).unwrap();
+        assert_eq!(small.pages, 2);
+        precheck(&small.bytes);
+        let reread = transform_bytes(&small.bytes, &Transform::Rewrite, u64::MAX).unwrap();
+        assert_eq!(reread.outcome, paperwarden_qpdf::Outcome::Clean);
+    }
+}

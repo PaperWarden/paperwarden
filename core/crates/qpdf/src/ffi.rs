@@ -379,7 +379,23 @@ impl Document {
                 password.map_or(std::ptr::null(), CStr::as_ptr),
             )
         };
-        self.result(read)
+        self.result(read)?;
+        self.complete_trailer();
+        Ok(())
+    }
+
+    /// Gives a trailer qpdf made up, for a file that lost its own, the `/Size`
+    /// every PDF needs. qpdf's writer fills in the right number, but only
+    /// where the entry is already there: without it the result is damaged,
+    /// and with object streams it cannot be opened at all.
+    fn complete_trailer(&self) {
+        // SAFETY: the handle is live and holds a document.
+        let trailer = unsafe { qpdf_get_trailer(self.0) };
+        if !self.has_key(trailer, c"/Size") {
+            // SAFETY: the handle is live.
+            self.set(trailer, c"/Size", unsafe { qpdf_oh_new_integer(self.0, 0) });
+        }
+        self.release(trailer);
     }
 
     /// Collects the error of the last call, if any, so it is never reported
