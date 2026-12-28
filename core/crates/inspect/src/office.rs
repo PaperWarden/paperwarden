@@ -30,9 +30,12 @@ pub(crate) fn inspect_zip(data: &[u8], job: &mut Job<'_>) -> Result<FileKind, Ca
         archive(&entries, job);
         return Ok(FileKind::Zip);
     };
+    // Listed once: a file can hold thousands of parts that all claim to be the
+    // list of types.
+    let used: BTreeSet<&str> = entries.iter().filter_map(extension).collect();
     for entry in &entries {
         job.check()?;
-        package_part(data, kind, entry, &entries, job);
+        package_part(data, kind, entry, &used, job);
     }
     Ok(kind)
 }
@@ -47,7 +50,13 @@ fn archive(entries: &[Entry], job: &mut Job<'_>) {
     }
 }
 
-fn package_part(data: &[u8], kind: FileKind, entry: &Entry, entries: &[Entry], job: &mut Job<'_>) {
+fn package_part(
+    data: &[u8],
+    kind: FileKind,
+    entry: &Entry,
+    used: &BTreeSet<&str>,
+    job: &mut Job<'_>,
+) {
     let key = entry.key.as_str();
     if key.ends_with('/') {
         return;
@@ -82,11 +91,6 @@ fn package_part(data: &[u8], kind: FileKind, entry: &Entry, entries: &[Entry], j
         return;
     };
     let text = decode(&bytes);
-    let used: BTreeSet<&str> = if types {
-        entries.iter().filter_map(extension).collect()
-    } else {
-        BTreeSet::new()
-    };
     let mut started = false;
     for item in Items::new(&text) {
         let tag = match item {

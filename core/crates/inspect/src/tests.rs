@@ -356,6 +356,19 @@ fn many_types_for_many_parts_take_a_bounded_time() {
 }
 
 #[test]
+fn many_lists_of_types_take_a_bounded_time() {
+    let mut parts = vec![("word/document.xml", "<w:document/>")];
+    parts.extend(std::iter::repeat_n(
+        ("[Content_Types].xml", "<Types/>"),
+        20_000,
+    ));
+    let data = package(&parts);
+    let started = std::time::Instant::now();
+    assert_eq!(run(&data, None).kind, FileKind::Word);
+    assert!(started.elapsed().as_secs() < 5, "{:?}", started.elapsed());
+}
+
+#[test]
 fn an_embedded_object_in_opendocument_is_found_whatever_its_name() {
     let report = |content: &str| {
         run(
