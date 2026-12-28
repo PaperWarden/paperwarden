@@ -1,6 +1,8 @@
 //! Office documents: OOXML and OpenDocument packages, which are ZIPs, and
 //! the older OLE2 and RTF formats.
 
+use std::collections::BTreeSet;
+
 use super::markup::{declares_entities, decode, remote_host, Item, Items};
 use super::zip::{self, Entry};
 use super::{find, name, Cancelled, FileKind, FindingKind, Job};
@@ -30,7 +32,7 @@ pub(crate) fn inspect_zip(data: &[u8], job: &mut Job<'_>) -> Result<FileKind, Ca
     };
     for entry in &entries {
         job.check()?;
-        package_part(data, kind, entry, job);
+        package_part(data, kind, entry, &entries, job);
     }
     Ok(kind)
 }
@@ -45,7 +47,7 @@ fn archive(entries: &[Entry], job: &mut Job<'_>) {
     }
 }
 
-fn package_part(data: &[u8], kind: FileKind, entry: &Entry, job: &mut Job<'_>) {
+fn package_part(data: &[u8], kind: FileKind, entry: &Entry, entries: &[Entry], job: &mut Job<'_>) {
     let key = entry.key.as_str();
     if key.ends_with('/') {
         return;
@@ -80,6 +82,11 @@ fn package_part(data: &[u8], kind: FileKind, entry: &Entry, job: &mut Job<'_>) {
         return;
     };
     let text = decode(&bytes);
+    let used: BTreeSet<&str> = if types {
+        entries.iter().filter_map(extension).collect()
+    } else {
+        BTreeSet::new()
+    };
     let mut started = false;
     for item in Items::new(&text) {
         let tag = match item {
@@ -97,11 +104,16 @@ fn package_part(data: &[u8], kind: FileKind, entry: &Entry, job: &mut Job<'_>) {
             return;
         }
         if types {
-            // A macro part can have any name; its type says what it is.
-            if tag.attribute("ContentType").is_some_and(|t| is_macro(&t)) {
-                match tag.attribute("PartName") {
-                    Some(part) => job.detail(FindingKind::Macros, part.trim_start_matches('/')),
-                    None => job.add(FindingKind::Macros),
+            // A part can have any name; its type says what it is.
+            if let Some(found) = tag.attribute("ContentType").and_then(|t| content(&t)) {
+                if let Some(part) = tag.attribute("PartName") {
+                    job.detail(found, part.trim_start_matches('/'));
+                } else if found == FindingKind::Macros
+                    || tag
+                        .attribute("Extension")
+                        .is_none_or(|e| used.contains(e.trim().to_ascii_lowercase().as_str()))
+                {
+                    job.add(found);
                 }
             }
         } else if relationships {
@@ -114,6 +126,8 @@ fn package_part(data: &[u8], kind: FileKind, entry: &Entry, job: &mut Job<'_>) {
         } else if let Some(host) = tag.attribute("xlink:href").as_deref().and_then(remote_host) {
             let is_link = matches!(tag.name, "text:a" | "draw:a" | "form:button");
             job.detail(link_kind(is_link), &host);
+        } else if matches!(tag.name, "draw:object" | "draw:object-ole") {
+            job.add(FindingKind::EmbeddedObjects);
         }
     }
     if !started || (linked && !whole) {
@@ -136,14 +150,44 @@ fn is_macro(kind: &str) -> bool {
     kind.contains("vbaproject") || kind.contains("macrosheet")
 }
 
-/// An OOXML relationship: whether it leads to macros, and to something
-/// outside the package. A hyperlink waits for a tap; anything else outside is
-/// fetched when the document opens.
+/// What a part of the content type `kind` is, if it is worth reporting.
+fn content(kind: &str) -> Option<FindingKind> {
+    if is_macro(kind) {
+        return Some(FindingKind::Macros);
+    }
+    let kind = kind.to_ascii_lowercase();
+    if kind.contains("ms-office.activex") {
+        Some(FindingKind::ActiveX)
+    } else if kind.contains("officedocument.oleobject") {
+        Some(FindingKind::EmbeddedObjects)
+    } else {
+        None
+    }
+}
+
+/// The extension of a part's name, in lower case as the key is.
+fn extension(entry: &Entry) -> Option<&str> {
+    let name = entry.key.rsplit('/').next().unwrap_or_default();
+    name.rsplit_once('.').map(|(_, extension)| extension)
+}
+
+/// An OOXML relationship: whether it leads to macros, an `ActiveX` control
+/// or an object in the package, and to something outside the package. A
+/// hyperlink waits for a tap; anything else outside is fetched when the
+/// document opens.
 fn relationship(mode: Option<&str>, kind: Option<&str>, target: Option<&str>, job: &mut Job<'_>) {
     if kind.is_some_and(is_macro) {
         job.add(FindingKind::Macros);
     }
-    if !mode.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("external")) {
+    let external = mode.is_some_and(|mode| mode.trim().eq_ignore_ascii_case("external"));
+    let last = kind.and_then(|kind| kind.trim().rsplit('/').next());
+    let is = |name: &str| last.is_some_and(|last| last.eq_ignore_ascii_case(name));
+    if is("control") || is("activeXControlBinary") {
+        job.add(FindingKind::ActiveX);
+    } else if !external && (is("oleObject") || is("package")) {
+        job.add(FindingKind::EmbeddedObjects);
+    }
+    if !external {
         return;
     }
     let is_link = kind.is_some_and(|kind| kind.trim().ends_with("/hyperlink"));

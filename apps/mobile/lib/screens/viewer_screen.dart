@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../platform_support.dart';
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/viewer_backend.dart';
@@ -601,7 +602,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
                   overflow: TextOverflow.ellipsis,
                 ),
                 actions: [
-                  if (phase is _Open)
+                  if (phase is _Open && hasEngineService)
                     IconButton(
                       tooltip: 'Find in this PDF',
                       icon: const Icon(Icons.search),
