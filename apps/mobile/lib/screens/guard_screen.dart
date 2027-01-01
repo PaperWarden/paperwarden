@@ -257,64 +257,68 @@ class _GuardScreenState extends ConsumerState<GuardScreen> {
   }
 
   @override
-  Widget build(BuildContext context) => switch (_phase) {
-        _Choosing() => _choosing(context),
-        _Working(:final status, :final step, :final steps, :final cancel) =>
-          ToolWorking(
-            tool: 'Put on guard',
-            status: status,
-            path: widget.path,
-            done: step,
-            count: steps,
-            onCancel: cancel.cancel,
-          ),
-        _Done(:final result, :final done, :final left) => ToolDone(
-            tool: 'Put on guard',
-            title: 'On guard',
-            result: result,
-            name: guardedFileName(widget.name),
-            save: _backend.save,
-            noteAs: 'Put on guard',
-            source: LibrarySource.guarded,
-            guarded: true,
-            locked: done.locked,
-            done: done,
-            facts: [
-              ('Blacked out', placesLabel(done.blackedOut)),
-              (
-                'Hidden details',
-                left == null
-                    ? 'Not checked'
-                    : left.isNotEmpty
-                        ? 'Partly removed'
-                        : done.cleaned
-                            ? 'Removed'
-                            : 'Kept',
-              ),
-              ('Password', done.locked ? 'On' : 'Off'),
-              ('Your original', 'Not changed'),
-            ],
-            more: [
-              if (left == null)
-                const Remark(uncheckedTitle, uncheckedMessage)
-              else if (left.isNotEmpty)
-                Remark(
-                  'Still in the copy:',
-                  '${[for (final part in left) part.title].join(', ')}. '
-                      'Check it before you share it.',
+  Widget build(BuildContext context) => AsksBeforeLosing(
+        edited: () => _phase is! _Done && !_marks.isEmpty,
+        message: 'The boxes you drew will be lost.',
+        child: switch (_phase) {
+          _Choosing() => _choosing(context),
+          _Working(:final status, :final step, :final steps, :final cancel) =>
+            ToolWorking(
+              tool: 'Put on guard',
+              status: status,
+              path: widget.path,
+              done: step,
+              count: steps,
+              onCancel: cancel.cancel,
+            ),
+          _Done(:final result, :final done, :final left) => ToolDone(
+              tool: 'Put on guard',
+              title: 'On guard',
+              result: result,
+              name: guardedFileName(widget.name),
+              save: _backend.save,
+              noteAs: 'Put on guard',
+              source: LibrarySource.guarded,
+              guarded: true,
+              locked: done.locked,
+              done: done,
+              facts: [
+                ('Blacked out', placesLabel(done.blackedOut)),
+                (
+                  'Hidden details',
+                  left == null
+                      ? 'Not checked'
+                      : left.isNotEmpty
+                          ? 'Partly removed'
+                          : done.cleaned
+                              ? 'Removed'
+                              : 'Kept',
                 ),
-            ],
-            onBack: () => _go(const _Choosing()),
-            backLabel: 'Change the protection',
-          ),
-        _Failed(:final kind) => ToolStart(
-            title: "Couldn't put this paper on guard",
-            message: redactFailureReason(kind),
-            drawing: ToolDrawing.password,
-            failed: true,
-            action: JacketAction('Back', () => _go(const _Choosing())),
-          ),
-      };
+                ('Password', done.locked ? 'On' : 'Off'),
+                ('Your original', 'Not changed'),
+              ],
+              more: [
+                if (left == null)
+                  const Remark(uncheckedTitle, uncheckedMessage)
+                else if (left.isNotEmpty)
+                  Remark(
+                    'Still in the copy:',
+                    '${[for (final part in left) part.title].join(', ')}. '
+                        'Check it before you share it.',
+                  ),
+              ],
+              onBack: () => _go(const _Choosing()),
+              backLabel: 'Change the protection',
+            ),
+          _Failed(:final kind) => ToolStart(
+              title: "Couldn't put this paper on guard",
+              message: redactFailureReason(kind),
+              drawing: ToolDrawing.password,
+              failed: true,
+              action: JacketAction('Back', () => _go(const _Choosing())),
+            ),
+        },
+      );
 
   Widget _choosing(BuildContext context) {
     final places = _marks.count;

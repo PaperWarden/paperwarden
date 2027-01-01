@@ -354,6 +354,54 @@ class _AsksToLeaveState extends State<AsksToLeave> {
       );
 }
 
+/// Asks before what the user did on [child] is lost by leaving it: boxes drawn,
+/// pages moved, answers typed.
+class AsksBeforeLosing extends StatelessWidget {
+  const AsksBeforeLosing({
+    super.key,
+    required this.edited,
+    required this.message,
+    required this.child,
+    this.changes,
+  });
+
+  /// Whether there is anything to lose. Not once there is a result: leaving
+  /// that is asked about where it is shown.
+  final bool Function() edited;
+
+  /// What is lost.
+  final String message;
+  final Widget child;
+
+  /// Tells when [edited] may have changed, if [child]'s owner isn't rebuilt
+  /// then.
+  final Listenable? changes;
+
+  Future<void> _ask(BuildContext context) async {
+    final stay = await askOnPaper(
+      context,
+      title: 'Leave without saving?',
+      message: message,
+      yes: 'Stay',
+      no: 'Leave',
+    );
+    if (stay == false && context.mounted) Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: changes ?? const AlwaysStoppedAnimation<void>(null),
+        builder: (context, child) => PopScope(
+          canPop: !edited(),
+          onPopInvokedWithResult: (popped, _) {
+            if (!popped && edited()) _ask(context);
+          },
+          child: child!,
+        ),
+        child: child,
+      );
+}
+
 /// What a tool made, until it is saved: the page, what was done, View and
 /// Save. Every tool that makes one PDF ends here.
 ///

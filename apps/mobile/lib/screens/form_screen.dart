@@ -243,25 +243,10 @@ class _FormScreenState extends ConsumerState<FormScreen> with PicksFile {
     setState(() => _phase = phase);
   }
 
-  /// Asks before typed answers are lost.
-  Future<void> _close() async {
-    final leave = await askOnPaper(
-      context,
-      title: 'Leave without saving?',
-      message: 'What you filled in will be lost.',
-      yes: 'Stay',
-      no: 'Leave',
-    );
-    if (leave == false && mounted) Navigator.of(context).pop();
-  }
-
   @override
-  Widget build(BuildContext context) => PopScope(
-        // Once there is a copy, leaving it is asked about there.
-        canPop: _phase is _Done || _changed.isEmpty,
-        onPopInvokedWithResult: (popped, _) {
-          if (!popped && _phase is! _Done) _close();
-        },
+  Widget build(BuildContext context) => AsksBeforeLosing(
+        edited: () => _phase is! _Done && _changed.isNotEmpty,
+        message: 'What you filled in will be lost.',
         child: switch (_phase) {
           _Choosing() => ToolStart(
               title: 'Fill in form',

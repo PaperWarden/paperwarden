@@ -325,48 +325,52 @@ class _SignScreenState extends ConsumerState<SignScreen> with PicksFile {
   }
 
   @override
-  Widget build(BuildContext context) => switch (_phase) {
-        _Choosing() => ToolStart(
-            title: 'Sign',
-            message: 'Draw your signature with a finger and place it on a '
-                'page. It is not stored anywhere.',
-            drawing: ToolDrawing.sign,
-            action: JacketAction('Choose PDF', picking ? null : _pick),
-          ),
-        _Loading(:final cancel) => ToolWorking(
-            tool: 'Sign',
-            status: 'Opening…',
-            onCancel: () {
-              cancel.cancel();
-              setState(() => _phase = const _Choosing());
-            },
-          ),
-        _Drawing() => _drawing(context),
-        _Placing() => _placing(context),
-        _Working(:final cancel) => ToolWorking(
-            tool: 'Sign',
-            status: 'Signing…',
-            path: _file?.path,
-            onCancel: cancel.cancel,
-          ),
-        _Done(:final result) => ToolDone(
-            tool: 'Sign',
-            title: 'Your PDF is signed',
-            result: result,
-            name: signedFileName(_file?.name),
-            save: _backend.save,
-            noteAs: 'Sign',
-            onBack: () => _go(const _Placing()),
-            backLabel: 'Move the signature',
-          ),
-        _Failed(:final title, :final message, :final back) => ToolStart(
-            title: title,
-            message: message,
-            drawing: ToolDrawing.sign,
-            failed: true,
-            action: JacketAction('Back', () => _go(back)),
-          ),
-      };
+  Widget build(BuildContext context) => AsksBeforeLosing(
+        edited: () => _phase is! _Done && _strokes.isNotEmpty,
+        message: 'The signature you drew will be lost.',
+        child: switch (_phase) {
+          _Choosing() => ToolStart(
+              title: 'Sign',
+              message: 'Draw your signature with a finger and place it on a '
+                  'page. It is not stored anywhere.',
+              drawing: ToolDrawing.sign,
+              action: JacketAction('Choose PDF', picking ? null : _pick),
+            ),
+          _Loading(:final cancel) => ToolWorking(
+              tool: 'Sign',
+              status: 'Opening…',
+              onCancel: () {
+                cancel.cancel();
+                setState(() => _phase = const _Choosing());
+              },
+            ),
+          _Drawing() => _drawing(context),
+          _Placing() => _placing(context),
+          _Working(:final cancel) => ToolWorking(
+              tool: 'Sign',
+              status: 'Signing…',
+              path: _file?.path,
+              onCancel: cancel.cancel,
+            ),
+          _Done(:final result) => ToolDone(
+              tool: 'Sign',
+              title: 'Your PDF is signed',
+              result: result,
+              name: signedFileName(_file?.name),
+              save: _backend.save,
+              noteAs: 'Sign',
+              onBack: () => _go(const _Placing()),
+              backLabel: 'Move the signature',
+            ),
+          _Failed(:final title, :final message, :final back) => ToolStart(
+              title: title,
+              message: message,
+              drawing: ToolDrawing.sign,
+              failed: true,
+              action: JacketAction('Back', () => _go(back)),
+            ),
+        },
+      );
 
   Widget _drawing(BuildContext context) {
     final full = _strokes.length >= maxSignatureStrokes;

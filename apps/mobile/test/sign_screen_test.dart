@@ -358,4 +358,15 @@ void main() {
     await press(tester, 'Back');
     expect(find.text('Place your signature'), findsOneWidget);
   });
+
+  testWidgets('leaving asks once something is drawn', (tester) async {
+    await show(tester);
+    await draw(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Leave without saving?'), findsOneWidget);
+    await press(tester, 'Stay');
+    await tester.pumpAndSettle();
+    expect(canPress(tester, 'Place it'), isTrue);
+  });
 }

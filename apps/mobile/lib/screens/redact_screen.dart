@@ -155,51 +155,56 @@ class _RedactScreenState extends ConsumerState<RedactScreen> with PicksFile {
   }
 
   @override
-  Widget build(BuildContext context) => switch (_phase) {
-        _Choosing() => ToolStart(
-            title: 'Black out',
-            message: howRedactionWorksMessage,
-            drawing: ToolDrawing.blackOut,
-            action: JacketAction('Choose PDF', picking ? null : _pick),
-          ),
-        _Marking() => MarkWordsScreen(
-            key: ObjectKey(_marks),
-            path: _file!.path,
-            marks: _marks,
-            action: (places) => JacketAction(
-              places == 0 ? 'Black out' : 'Black out $places',
-              places == 0 ? null : _run,
+  Widget build(BuildContext context) => AsksBeforeLosing(
+        edited: () => _phase is! _Done && !_marks.isEmpty,
+        changes: _marks,
+        message: 'The boxes you drew will be lost.',
+        child: switch (_phase) {
+          _Choosing() => ToolStart(
+              title: 'Black out',
+              message: howRedactionWorksMessage,
+              drawing: ToolDrawing.blackOut,
+              action: JacketAction('Choose PDF', picking ? null : _pick),
             ),
-          ),
-        _Working(:final cancel) => ToolWorking(
-            tool: 'Black out words',
-            status: 'Blacking out…',
-            note: 'Each marked page is drawn again as a picture.',
-            path: _file?.path,
-            onCancel: cancel.cancel,
-          ),
-        _Done(:final result, :final boxes, :final pages) => ToolDone(
-            tool: 'Black out words',
-            title: 'Blacked out',
-            result: result,
-            name: redactedFileName(_file?.name),
-            save: _backend.save,
-            noteAs: 'Redact',
-            facts: [
-              ('Blacked out', placesLabel(boxes)),
-              ('Now pictures', pages == 1 ? '1 page' : '$pages pages'),
-              // They can repeat what was removed.
-              ('Title and author', 'Removed'),
-            ],
-            more: const [Hint(elsewhereMessage)],
-            onBack: () => _go(const _Marking()),
-          ),
-        _Failed(:final kind) => ToolStart(
-            title: "Couldn't black out this PDF",
-            message: redactFailureReason(kind),
-            drawing: ToolDrawing.blackOut,
-            failed: true,
-            action: JacketAction('Back', () => _go(const _Marking())),
-          ),
-      };
+          _Marking() => MarkWordsScreen(
+              key: ObjectKey(_marks),
+              path: _file!.path,
+              marks: _marks,
+              action: (places) => JacketAction(
+                places == 0 ? 'Black out' : 'Black out $places',
+                places == 0 ? null : _run,
+              ),
+            ),
+          _Working(:final cancel) => ToolWorking(
+              tool: 'Black out words',
+              status: 'Blacking out…',
+              note: 'Each marked page is drawn again as a picture.',
+              path: _file?.path,
+              onCancel: cancel.cancel,
+            ),
+          _Done(:final result, :final boxes, :final pages) => ToolDone(
+              tool: 'Black out words',
+              title: 'Blacked out',
+              result: result,
+              name: redactedFileName(_file?.name),
+              save: _backend.save,
+              noteAs: 'Redact',
+              facts: [
+                ('Blacked out', placesLabel(boxes)),
+                ('Now pictures', pages == 1 ? '1 page' : '$pages pages'),
+                // They can repeat what was removed.
+                ('Title and author', 'Removed'),
+              ],
+              more: const [Hint(elsewhereMessage)],
+              onBack: () => _go(const _Marking()),
+            ),
+          _Failed(:final kind) => ToolStart(
+              title: "Couldn't black out this PDF",
+              message: redactFailureReason(kind),
+              drawing: ToolDrawing.blackOut,
+              failed: true,
+              action: JacketAction('Back', () => _go(const _Marking())),
+            ),
+        },
+      );
 }

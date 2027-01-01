@@ -289,48 +289,53 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen>
   }
 
   @override
-  Widget build(BuildContext context) => switch (_phase) {
-        _Choosing() => ToolStart(
-            title: 'Organize',
-            message: 'Put the pages of a PDF in another order, repeat some or '
-                'take some out.',
-            drawing: ToolDrawing.organize,
-            action: JacketAction('Choose PDF', picking ? null : _pick),
-          ),
-        _Loading(:final cancel) => ToolWorking(
-            tool: 'Organize',
-            status: 'Opening…',
-            onCancel: () {
-              cancel.cancel();
-              setState(() => _phase = const _Choosing());
-            },
-          ),
-        _Arranging() => _arranging(context),
-        _Working(:final cancel) => ToolWorking(
-            tool: 'Organize',
-            status: 'Making the new PDF…',
-            path: _file?.path,
-            onCancel: cancel.cancel,
-          ),
-        _Done(:final result, :final pages) => ToolDone(
-            tool: 'Organize',
-            title: 'Your new PDF is ready',
-            result: result,
-            name: organizedFileName(_file?.name),
-            save: _backend.save,
-            noteAs: 'Organize pages',
-            detail: pagesCount(pages),
-            onBack: () => _go(const _Arranging()),
-            backLabel: 'Back to the pages',
-          ),
-        _Failed(:final title, :final message, :final back) => ToolStart(
-            title: title,
-            message: message,
-            drawing: ToolDrawing.organize,
-            failed: true,
-            action: JacketAction('Back', () => _go(back)),
-          ),
-      };
+  Widget build(BuildContext context) => AsksBeforeLosing(
+        edited: () => _phase is! _Done && _before.isNotEmpty,
+        message: 'The new order of the pages will be lost.',
+        child: switch (_phase) {
+          _Choosing() => ToolStart(
+              title: 'Organize',
+              message:
+                  'Put the pages of a PDF in another order, repeat some or '
+                  'take some out.',
+              drawing: ToolDrawing.organize,
+              action: JacketAction('Choose PDF', picking ? null : _pick),
+            ),
+          _Loading(:final cancel) => ToolWorking(
+              tool: 'Organize',
+              status: 'Opening…',
+              onCancel: () {
+                cancel.cancel();
+                setState(() => _phase = const _Choosing());
+              },
+            ),
+          _Arranging() => _arranging(context),
+          _Working(:final cancel) => ToolWorking(
+              tool: 'Organize',
+              status: 'Making the new PDF…',
+              path: _file?.path,
+              onCancel: cancel.cancel,
+            ),
+          _Done(:final result, :final pages) => ToolDone(
+              tool: 'Organize',
+              title: 'Your new PDF is ready',
+              result: result,
+              name: organizedFileName(_file?.name),
+              save: _backend.save,
+              noteAs: 'Organize pages',
+              detail: pagesCount(pages),
+              onBack: () => _go(const _Arranging()),
+              backLabel: 'Back to the pages',
+            ),
+          _Failed(:final title, :final message, :final back) => ToolStart(
+              title: title,
+              message: message,
+              drawing: ToolDrawing.organize,
+              failed: true,
+              action: JacketAction('Back', () => _go(back)),
+            ),
+        },
+      );
 
   Widget _arranging(BuildContext context) {
     final pages = _pages!;

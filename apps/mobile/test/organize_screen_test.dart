@@ -283,4 +283,20 @@ void main() {
     expect(find.text('2 pages'), findsOneWidget);
     expect(canPress(tester, 'Make new PDF'), isTrue);
   });
+
+  testWidgets('leaving asks once the pages were changed', (tester) async {
+    await show(tester);
+    await actOnPage(tester, 3, 'Earlier');
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Leave without saving?'), findsOneWidget);
+    await press(tester, 'Stay');
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Leave'));
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+  });
 }

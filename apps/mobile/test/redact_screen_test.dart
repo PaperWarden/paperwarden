@@ -422,4 +422,21 @@ void main() {
     await press(tester, 'Back');
     expect(jacketButton('Black out 1'), findsOneWidget);
   });
+
+  testWidgets('leaving asks once there is a box to lose', (tester) async {
+    await show(tester);
+    await box(tester, const Offset(0.1, 0.1), const Offset(0.4, 0.3));
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Leave without saving?'), findsOneWidget);
+    await press(tester, 'Stay');
+    await tester.pumpAndSettle();
+    expect(jacketButton('Black out 1'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pump();
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('Open'), findsOneWidget);
+  });
 }

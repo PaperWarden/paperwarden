@@ -2,6 +2,8 @@ import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui';
 
+import 'package:flutter/foundation.dart';
+
 import '../src/rust/api/transform.dart';
 
 /// `paperwarden_qpdf::MAX_REDACTIONS`.
@@ -15,7 +17,7 @@ const _full = 65535;
 /// The boxes to redact, in the order they were drawn. Each is on a page
 /// (from 1), in fractions of the page as shown: (0, 0) is its top-left
 /// corner and (1, 1) its bottom-right.
-class RedactionMarks {
+class RedactionMarks extends ChangeNotifier {
   final _boxes = <(int, Rect)>[];
 
   /// How many boxes there are.
@@ -44,6 +46,7 @@ class RedactionMarks {
     }
     final unit = Offset.zero & const Size(1, 1);
     _boxes.add((page, box.intersect(unit)));
+    notifyListeners();
     return true;
   }
 
@@ -64,6 +67,7 @@ class RedactionMarks {
   void resizeLast(Rect box) {
     final page = _boxes.removeLast().$1;
     _boxes.add((page, box.intersect(Offset.zero & const Size(1, 1))));
+    notifyListeners();
   }
 
   /// Removes the last-drawn box on [page] that holds [point], or is no
@@ -79,6 +83,7 @@ class RedactionMarks {
       );
       if (on == page && target.contains(point)) {
         _boxes.removeAt(i);
+        notifyListeners();
         return true;
       }
     }
@@ -87,7 +92,9 @@ class RedactionMarks {
 
   /// Removes the last box drawn.
   void undo() {
-    if (_boxes.isNotEmpty) _boxes.removeLast();
+    if (_boxes.isEmpty) return;
+    _boxes.removeLast();
+    notifyListeners();
   }
 
   /// The boxes for the bridge. Each is rounded outward, so it never covers
