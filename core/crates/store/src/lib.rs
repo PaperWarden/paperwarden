@@ -233,10 +233,12 @@ impl Store {
                 connection
                     .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
         }
-        Ok(Self {
+        let store = Self {
             connection,
             file_backed,
-        })
+        };
+        store.keep_library_choice()?;
+        Ok(store)
     }
 
     /// The schema version of the open database.

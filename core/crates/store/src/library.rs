@@ -127,6 +127,19 @@ impl Store {
         Ok(self.setting(LIBRARY_ENABLED)?.as_deref() == Some("on"))
     }
 
+    /// Versions that remembered files by default stored no choice. Where they
+    /// left documents, remembering was on, and stays on: a list that is shown
+    /// while the setting says off would be a lie.
+    pub(crate) fn keep_library_choice(&self) -> Result<()> {
+        self.connection.execute(
+            "INSERT INTO settings (key, value)
+             SELECT ?1, 'on' WHERE EXISTS (SELECT 1 FROM documents)
+             ON CONFLICT (key) DO NOTHING",
+            [LIBRARY_ENABLED],
+        )?;
+        Ok(())
+    }
+
     /// Turns remembering on or off. Turning it off forgets every document,
     /// and returns their addresses.
     ///
@@ -466,6 +479,23 @@ mod tests {
             store.set_setting("library.enabled", stored).unwrap();
             assert_eq!(store.library_enabled().unwrap(), enabled);
         }
+    }
+
+    #[test]
+    fn documents_without_a_stored_choice_mean_it_was_on() {
+        let mut store = store();
+        store.remember_document("a", "A", Opened, 1).unwrap();
+        store.remove_setting(LIBRARY_ENABLED).unwrap();
+        // As when the app starts.
+        store.keep_library_choice().unwrap();
+        assert!(store.library_enabled().unwrap());
+        assert_eq!(names(&store), ["A"]);
+
+        // Turned off by the user, it stays off.
+        store.set_library_enabled(false).unwrap();
+        store.keep_library_choice().unwrap();
+        assert!(!store.library_enabled().unwrap());
+        assert!(store.documents().unwrap().is_empty());
     }
 
     #[test]
