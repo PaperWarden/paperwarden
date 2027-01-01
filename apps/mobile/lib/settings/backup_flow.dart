@@ -189,14 +189,18 @@ Future<void> importSettings(BuildContext context, WidgetRef ref) async {
   final confirmed = await showPaperSheet<bool>(
     context,
     title: importPreviewTitle,
-    children: (_) => [
+    children: (sheet) => [
       for (final change in preview.changes)
         PaperRow(title: changeLine(change), strong: false),
       const Hint(importFooter),
+      LinkButton(
+        'Cancel',
+        onPressed: () => Navigator.of(sheet).pop(false),
+        alignment: Alignment.centerLeft,
+      ),
     ],
     jacket: (sheet) => JacketBar(
       JacketAction('Restore', () => Navigator.of(sheet).pop(true)),
-      second: JacketAction('Cancel', () => Navigator.of(sheet).pop(false)),
     ),
   );
   if (confirmed != true || !context.mounted) return;

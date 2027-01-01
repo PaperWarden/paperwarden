@@ -18,14 +18,13 @@ class JacketAction {
   final VoidCallback? onPressed;
 }
 
-/// The jacket at the bottom of a screen: its main action, with the coat
-/// button, and at most one other on the left. Use it as a [Scaffold]'s bottom
-/// bar.
+/// The jacket at the bottom of a screen: its one main action, with the coat
+/// button. Anything else the screen can do is a link on the paper or
+/// in its top bar. Use it as a [Scaffold]'s bottom bar.
 class JacketBar extends StatelessWidget {
-  const JacketBar(this.action, {super.key, this.second, this.ground});
+  const JacketBar(this.action, {super.key, this.ground});
 
   final JacketAction action;
-  final JacketAction? second;
 
   /// What is above the jacket's edge: the sheet, unless the screen is a desk.
   final Color? ground;
@@ -35,112 +34,48 @@ class JacketBar extends StatelessWidget {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
     final off = action.onPressed == null;
-    final onJacket = off ? palette.textSecondary : Colors.white;
-    final second = this.second;
-
-    final mainStyle = (second == null ? text.titleLarge : text.titleMedium)
-        ?.copyWith(fontWeight: FontWeight.w700);
-
-    final main = _Press(
-      action: action,
-      builder: (turned) => Row(
-        children: [
-          Expanded(
-            child: Text(
-              action.label,
-              style: mainStyle?.copyWith(color: onJacket),
-            ),
-          ),
-          const SizedBox(width: Space.md),
-          AnimatedRotation(
-            turns: turned ? 0.25 : 0,
-            duration: Motion.of(context, Motion.quick),
-            curve: Curves.easeOut,
-            child: CustomPaint(
-              size: const Size.square(_button),
-              painter: CoatButtonPainter(ring: off ? palette.outline : null),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    final other = second == null
-        ? null
-        : _Press(
-            action: second,
-            builder: (_) => Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                second.label,
-                style: text.titleMedium?.copyWith(
-                  color: off
-                      ? (second.onPressed == null
-                          ? palette.textSecondary
-                          : palette.text)
-                      : second.onPressed == null
-                          ? Colors.white70
-                          : Colors.white,
-                ),
-              ),
-            ),
-          );
-    final divider = BorderSide(color: off ? palette.outline : palette.lapel);
-
     return _JacketFrame(
       off: off,
       ground: ground,
-      child: other == null
-          ? main
-          : LayoutBuilder(builder: (context, box) {
-              // Side by side if both fit on one line, else one over the other.
-              final left = widthOf(context, second!.label, text.titleMedium) +
-                  _sides +
-                  1;
-              final right = widthOf(context, action.label, mainStyle) +
-                  _sides +
-                  Space.md +
-                  _button;
-              return left + right > box.maxWidth
-                  ? Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        DecoratedBox(
-                          decoration: BoxDecoration(
-                            border: Border(bottom: divider),
-                          ),
-                          child: other,
-                        ),
-                        main,
-                      ],
-                    )
-                  : IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          SizedBox(
-                            width: math.max(
-                              left,
-                              math.min(132, box.maxWidth - right),
-                            ),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                border: Border(right: divider),
-                              ),
-                              child: other,
-                            ),
-                          ),
-                          Expanded(child: main),
-                        ],
-                      ),
-                    );
-            }),
+      child: _Press(
+        action: action,
+        builder: (turned) => Row(
+          children: [
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, box) {
+                  final large =
+                      text.titleLarge?.copyWith(fontWeight: FontWeight.w700);
+                  final fits =
+                      widthOf(context, action.label, large) <= box.maxWidth;
+                  return Text(
+                    action.label,
+                    style: (fits
+                            ? large
+                            : text.titleMedium
+                                ?.copyWith(fontWeight: FontWeight.w700))
+                        ?.copyWith(
+                      color: off ? palette.textSecondary : Colors.white,
+                    ),
+                  );
+                },
+              ),
+            ),
+            const SizedBox(width: Space.md),
+            AnimatedRotation(
+              turns: turned ? 0.25 : 0,
+              duration: Motion.of(context, Motion.quick),
+              curve: Curves.easeOut,
+              child: CustomPaint(
+                size: const Size.square(28),
+                painter: CoatButtonPainter(ring: off ? palette.outline : null),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
-
-  static const _sides = 2 * Space.xl;
-  static const _button = 28.0;
 }
 
 /// The jacket itself, [child] on it, clear of the system's gesture bar.

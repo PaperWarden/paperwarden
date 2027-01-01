@@ -9,13 +9,26 @@ Finder jacketButton(String label) => find.descendant(
       matching: find.widgetWithText(InkWell, label),
     );
 
-/// Whether the jacket's [label] can be pressed.
-bool canPress(WidgetTester tester, String label) =>
-    tester.widget<InkWell>(jacketButton(label)).onTap != null;
+/// The jacket's button that reads [label], or the link that does.
+Finder actionButton(String label) {
+  final jacket = jacketButton(label);
+  if (jacket.evaluate().isNotEmpty) return jacket;
+  return find.descendant(
+    of: find.widgetWithText(LinkButton, label),
+    matching: find.byType(InkWell),
+  );
+}
 
-/// Presses the jacket's [label] and waits for what follows.
+/// Whether the action [label] can be pressed.
+bool canPress(WidgetTester tester, String label) =>
+    tester.widget<InkWell>(actionButton(label)).onTap != null;
+
+/// Presses the action [label] and waits for what follows.
 Future<void> press(WidgetTester tester, String label) async {
-  await tester.tap(jacketButton(label));
+  final button = actionButton(label);
+  await tester.ensureVisible(button);
+  await tester.pumpAndSettle();
+  await tester.tap(button);
   await tester.pumpAndSettle();
 }
 

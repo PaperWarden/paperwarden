@@ -223,7 +223,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> with PicksFile {
                   picking ? null : () => _add(camera: true),
                 ),
                 second: JacketAction(
-                  'Use image',
+                  useImageLabel,
                   picking ? null : () => _add(camera: false),
                 ),
               )
@@ -261,12 +261,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> with PicksFile {
     final full = _pages.length >= maxScanPages;
     return SheetScreen(
       title: '${pagesCount(_pages.length)} scanned',
+      actions: [
+        LinkButton(
+          'Add a page',
+          onPressed: picking || full ? null : () => _add(camera: true),
+        ),
+      ],
       jacket: JacketBar(
         JacketAction('Make PDF', _makePdf),
-        second: JacketAction(
-          'Add a page',
-          picking || full ? null : () => _add(camera: true),
-        ),
       ),
       slivers: [
         SliverPadding(

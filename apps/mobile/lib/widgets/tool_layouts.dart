@@ -25,6 +25,9 @@ const savedMessage = 'Saved';
 /// Shown when the file could not be written.
 const saveFailedMessage = "Couldn't save the file";
 
+/// The other way to begin where the camera or a PDF comes first.
+const useImageLabel = 'Use an image instead';
+
 /// A file size for people: "512 KB", "3.4 MB".
 String formatSize(int bytes) {
   const kb = 1024;
@@ -55,6 +58,8 @@ class ToolStart extends ConsumerStatefulWidget {
   final String message;
   final ToolDrawing drawing;
   final JacketAction action;
+
+  /// Another way to begin, as a link under everything else.
   final JacketAction? second;
 
   /// Whether it tells of a failure, which is read out at once.
@@ -87,7 +92,6 @@ class _ToolStartState extends ConsumerState<ToolStart> {
         title: widget.title,
         jacket: JacketBar(
           widget.action,
-          second: widget.second,
           ground: Colors.transparent,
         ),
         fill: Padding(
@@ -115,6 +119,15 @@ class _ToolStartState extends ConsumerState<ToolStart> {
             ),
           ),
           ...widget.more,
+          if (widget.second case final second?)
+            Padding(
+              padding: const EdgeInsets.only(top: Space.xs),
+              child: LinkButton(
+                second.label,
+                onPressed: second.onPressed,
+                alignment: Alignment.centerLeft,
+              ),
+            ),
         ],
       );
 }
@@ -474,6 +487,7 @@ class _ToolDoneState extends ConsumerState<ToolDone> {
         leading: Leading.close,
         height: 264,
         corner: true,
+        actions: [LinkButton('View', onPressed: _view)],
         page: StandingPage(
           widget.locked ? null : widget.result.path,
           width: 184,
@@ -492,7 +506,6 @@ class _ToolDoneState extends ConsumerState<ToolDone> {
                     )
                   : JacketAction('Done', () => Navigator.of(context).pop())
               : JacketAction('Save to device', _saving ? null : _save),
-          second: JacketAction('View', _view),
         ),
         children: [
           Padding(

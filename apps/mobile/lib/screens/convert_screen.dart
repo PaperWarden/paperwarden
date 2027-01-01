@@ -442,7 +442,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> with PicksFile {
               picking ? null : () => _choose(picture: false),
             ),
             second: JacketAction(
-              'Use image',
+              useImageLabel,
               picking ? null : () => _choose(picture: true),
             ),
           ),
@@ -587,15 +587,20 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> with PicksFile {
         : text;
     return SheetScreen(
       title: 'The text is ready',
+      actions: [
+        LinkButton(
+          'Copy',
+          onPressed: () async {
+            await Clipboard.setData(ClipboardData(text: text));
+            if (mounted) say(context, copiedMessage);
+          },
+        ),
+      ],
       jacket: JacketBar(
         JacketAction(
           'Save',
           _saving ? null : () => _saveOne(file, '$_stem.txt', 'text/plain'),
         ),
-        second: JacketAction('Copy', () async {
-          await Clipboard.setData(ClipboardData(text: text));
-          if (mounted) say(context, copiedMessage);
-        }),
       ),
       children: [
         PaperRow(

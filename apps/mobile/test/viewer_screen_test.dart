@@ -217,13 +217,16 @@ void main() {
         .position
         .pixels;
     final start = offset();
-    await press(tester, 'Next');
+    await tester.tap(find.byTooltip('Next'));
+    await tester.pumpAndSettle();
     expect(find.text('2 of 2'), findsOneWidget);
     expect(offset(), greaterThan(start));
-    await press(tester, 'Next');
+    await tester.tap(find.byTooltip('Next'));
+    await tester.pumpAndSettle();
     expect(find.text('1 of 2'), findsOneWidget);
     expect(offset(), start);
-    await press(tester, 'Previous');
+    await tester.tap(find.byTooltip('Previous'));
+    await tester.pumpAndSettle();
     expect(find.text('2 of 2'), findsOneWidget);
   });
 

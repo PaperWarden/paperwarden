@@ -37,11 +37,11 @@ void main() {
   testWidgets('a jacket button turns on press and only works when it can',
       (tester) async {
     var saved = 0;
-    await tester.pumpWidget(_host(JacketBar(
-      JacketAction('Save', () => saved++),
-      second: const JacketAction('View', null),
-    )));
-    expect(canPress(tester, 'View'), isFalse);
+    await tester.pumpWidget(_host(const JacketBar(JacketAction('Save', null))));
+    expect(canPress(tester, 'Save'), isFalse);
+    await tester.pumpWidget(
+      _host(JacketBar(JacketAction('Save', () => saved++))),
+    );
     await press(tester, 'Save');
     expect(saved, 1);
     await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
@@ -104,7 +104,6 @@ void main() {
               const FactRow('Hidden details', 'Partly removed', bad: true),
               JacketBar(
                 JacketAction('Make protected copy', () {}),
-                second: JacketAction('Find for me', () {}),
               ),
               JacketTabs(
                 tools: false,
@@ -154,7 +153,6 @@ void main() {
               ),
               bottomNavigationBar: JacketBar(
                 JacketAction('Save to device', () {}),
-                second: JacketAction('View', () {}),
               ),
             ),
           ),
@@ -163,7 +161,6 @@ void main() {
       for (final label in [
         for (final tab in PaperTab.values) tab.label,
         'Save to device',
-        'View',
       ]) {
         final words = tester.renderObject<RenderParagraph>(
           find.descendant(
@@ -185,8 +182,7 @@ void main() {
     }
   });
 
-  testWidgets('two jacket buttons take only the height they need',
-      (tester) async {
+  testWidgets('the jacket takes only the height it needs', (tester) async {
     for (final text in [1.0, 2.0]) {
       await tester.pumpWidget(
         MaterialApp(
@@ -196,7 +192,6 @@ void main() {
             child: Scaffold(
               bottomNavigationBar: JacketBar(
                 JacketAction('Save to device', () {}),
-                second: JacketAction('View', () {}),
               ),
             ),
           ),

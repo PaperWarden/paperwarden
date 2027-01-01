@@ -225,7 +225,7 @@ void main() {
 
   /// Photographs a page, from the start screen or after other pages.
   Future<void> takePhoto(WidgetTester tester) async {
-    final add = jacketButton('Add a page');
+    final add = actionButton('Add a page');
     if (add.evaluate().isNotEmpty) {
       await tester.tap(add);
       await tester.pumpAndSettle();
@@ -245,7 +245,7 @@ void main() {
     await show(tester, photos: 0);
 
     expect(canPress(tester, 'Take photo'), isTrue);
-    expect(canPress(tester, 'Use image'), isTrue);
+    expect(canPress(tester, 'Use an image instead'), isTrue);
     expect(find.textContaining('Make PDF'), findsNothing);
   });
 
@@ -292,7 +292,7 @@ void main() {
     expect(picker.asked, ['camera']);
     // Nothing was taken, so the page is there, and asks no more by itself.
     expect(canPress(tester, 'Take photo'), isTrue);
-    expect(canPress(tester, 'Use image'), isTrue);
+    expect(canPress(tester, 'Use an image instead'), isTrue);
 
     await show(tester, pages: false);
     expect(picker.asked, ['camera']);
@@ -303,7 +303,7 @@ void main() {
 
   testWidgets('a picked image becomes a page too', (tester) async {
     await show(tester);
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
 
     expect(picker.asked, ['pick']);
     expect(gridPage(1), findsOneWidget);
@@ -324,7 +324,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
     expect(find.text(pickFailureMessage(PickFailure.tooLarge)), findsOneWidget);
     expect(backend.scanned, isEmpty);
   });

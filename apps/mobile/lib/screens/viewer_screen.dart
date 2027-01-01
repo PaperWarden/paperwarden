@@ -756,15 +756,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
             : null,
         titleWidget: _finding ? _findField(palette) : null,
         actions: [
-          if (_finding && found > 0)
-            Semantics(
-              liveRegion: true,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: Space.md),
-                child: Text(_findStatus),
-              ),
-            )
-          else if (_finding)
+          if (_finding)
             IconButton(
               tooltip: 'Find',
               icon: const Icon(Icons.search),
@@ -789,14 +781,13 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
           ],
         ],
         jacket: _finding
-            ? JacketBar(
-                JacketAction('Next', many ? () => _step(1) : null),
-                second: JacketAction(
-                  'Previous',
-                  many ? () => _step(-1) : null,
-                ),
-                ground: palette.field,
-              )
+            ? found == 0
+                ? null
+                : _FoundBar(
+                    status: _findStatus,
+                    onPrevious: many ? () => _step(-1) : null,
+                    onNext: many ? () => _step(1) : null,
+                  )
             : canGuard
                 ? JacketBar(
                     JacketAction('Put on guard', _guard),
@@ -1471,4 +1462,60 @@ class _PageTile extends StatelessWidget {
           ),
         ),
       );
+}
+
+/// Which of the places found is shown, and the way to the others.
+class _FoundBar extends StatelessWidget {
+  const _FoundBar({
+    required this.status,
+    required this.onPrevious,
+    required this.onNext,
+  });
+
+  final String status;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = context.palette;
+    Widget arrow(String tooltip, IconData icon, VoidCallback? onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          icon: Icon(icon, size: 28),
+          onPressed: onPressed,
+          color: palette.onField,
+          disabledColor: palette.onField.withValues(alpha: 0.5),
+          constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+        );
+    return Material(
+      color: palette.field,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          Space.xl,
+          Space.xs,
+          Space.sm,
+          Space.xs + MediaQuery.viewPaddingOf(context).bottom,
+        ),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  status,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(color: palette.onField),
+                ),
+              ),
+            ),
+            arrow('Previous', Icons.keyboard_arrow_up, onPrevious),
+            arrow('Next', Icons.keyboard_arrow_down, onNext),
+          ],
+        ),
+      ),
+    );
+  }
 }

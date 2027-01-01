@@ -157,7 +157,7 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null));
     await show(tester);
 
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
     expect(backend.read, ['/private/picked/image-0']);
     expect(find.text('Total 12.50\nThank you'), findsOneWidget);
     expect(find.textContaining(lowConfidenceNotice), findsNothing);
@@ -173,17 +173,17 @@ void main() {
   testWidgets('text read with low confidence is flagged', (tester) async {
     backend.answer = const RecognizedText(text: 'T0ta1 l2.5O', confidence: 41);
     await show(tester);
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
     expect(find.textContaining(lowConfidenceNotice), findsOneWidget);
   });
 
   testWidgets('an image with no text says so', (tester) async {
     backend.answer = const RecognizedText(text: ' \n', confidence: 0);
     await show(tester, images: 2);
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
     expect(find.text(noTextTitle), findsOneWidget);
 
-    await tester.tap(jacketButton('Use image'));
+    await tester.tap(actionButton('Use an image instead'));
     await tester.pumpAndSettle();
     expect(backend.read, hasLength(2));
     expect(copies.first.closed, 1, reason: 'the first image is released');
@@ -192,7 +192,7 @@ void main() {
   testWidgets('a file that is not an image is refused', (tester) async {
     backend.failWith = BridgeErrorKind.refused;
     await show(tester);
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
     expect(find.text("Couldn't read this image"), findsOneWidget);
     expect(find.textContaining('PNG or JPEG'), findsOneWidget);
   });
@@ -201,13 +201,13 @@ void main() {
       (tester) async {
     backend.hold = Completer<void>();
     await show(tester);
-    await tester.tap(jacketButton('Use image'));
+    await tester.tap(actionButton('Use an image instead'));
     await tester.pump();
     expect(find.text(readingTitle), findsOneWidget);
 
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(canPress(tester, 'Use image'), isTrue);
+    expect(canPress(tester, 'Use an image instead'), isTrue);
 
     await goBack(tester);
     expect(copies.single.closed, 1);

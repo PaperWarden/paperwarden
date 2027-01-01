@@ -283,6 +283,10 @@ class DeskScreen extends StatelessWidget {
                                 ),
                           ),
                           ...actions,
+                          // A word ends where the page does; an icon has room
+                          // around it already.
+                          if (actions.lastOrNull is LinkButton)
+                            const SizedBox(width: Space.md),
                         ],
                       ),
                     ),
@@ -514,9 +518,14 @@ Future<bool?> askOnPaper(
       note: message,
       rule: false,
       large: true,
-      children: (_) => const [],
+      children: (sheet) => [
+        LinkButton(
+          no,
+          onPressed: () => Navigator.of(sheet).pop(false),
+          alignment: Alignment.centerLeft,
+        ),
+      ],
       jacket: (sheet) => JacketBar(
         JacketAction(yes, () => Navigator.of(sheet).pop(true)),
-        second: JacketAction(no, () => Navigator.of(sheet).pop(false)),
       ),
     );

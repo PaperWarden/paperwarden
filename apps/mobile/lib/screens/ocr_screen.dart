@@ -174,7 +174,8 @@ class _OcrScreenState extends ConsumerState<OcrScreen> with PicksFile {
         picking ? null : () => _pick(camera: true),
       );
 
-  JacketAction get _choose => JacketAction('Use image', picking ? null : _pick);
+  JacketAction get _choose =>
+      JacketAction(useImageLabel, picking ? null : _pick);
 
   @override
   Widget build(BuildContext context) => switch (_phase) {
@@ -217,9 +218,9 @@ class _OcrScreenState extends ConsumerState<OcrScreen> with PicksFile {
     final words = result.text.trimRight();
     return SheetScreen(
       title: 'Read text',
+      actions: [LinkButton('Copy', onPressed: () => _copy(words))],
       jacket: JacketBar(
         JacketAction('Save', _saving ? null : () => _save(words)),
-        second: JacketAction('Copy', () => _copy(words)),
       ),
       children: [
         if (image != null)

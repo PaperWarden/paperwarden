@@ -207,7 +207,7 @@ void main() {
       (tester) async {
     await show(tester, _FakeBackend());
     expect(canPress(tester, 'Choose PDF'), isTrue);
-    expect(canPress(tester, 'Use image'), isTrue);
+    expect(canPress(tester, 'Use an image instead'), isTrue);
     expect(find.text(officeMessage), findsOneWidget);
     await press(tester, 'Choose PDF');
     for (final into in ConvertInto.values) {
@@ -348,7 +348,7 @@ void main() {
       (tester) async {
     final backend = _FakeBackend();
     await show(tester, backend, name: 'Holiday.JPG');
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
     expect(find.text(pictureNote), findsOneWidget);
     await tester.tap(find.text(PictureSize.small.label));
     await tester.pump();
@@ -362,7 +362,7 @@ void main() {
   testWidgets('a picture that cannot be read says so', (tester) async {
     final backend = _FakeBackend()..failWith = BridgeErrorKind.refused;
     await show(tester, backend, name: 'x.png');
-    await press(tester, 'Use image');
+    await press(tester, 'Use an image instead');
     await press(tester, 'Convert');
     expect(find.text("Couldn't convert this picture"), findsOneWidget);
     expect(find.text(convertFailureReason(BridgeErrorKind.refused)),

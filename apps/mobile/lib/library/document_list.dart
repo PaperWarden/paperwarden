@@ -131,10 +131,6 @@ class MissingPaperScreen extends ConsumerWidget {
             }
             if (context.mounted) Navigator.of(context).pop();
           }),
-          second: JacketAction('Remove', () async {
-            await ref.read(libraryProvider.notifier).forget(document);
-            if (context.mounted) Navigator.of(context).pop();
-          }),
         ),
         children: [
           const Text(
@@ -146,6 +142,14 @@ class MissingPaperScreen extends ConsumerWidget {
           const ThickRule(),
           FactRow('Name', paperName(document.name)),
           FactRow('Last opened', dayLabel(document.usedAt, DateTime.now())),
+          LinkButton(
+            'Remove from list',
+            onPressed: () async {
+              await ref.read(libraryProvider.notifier).forget(document);
+              if (context.mounted) Navigator.of(context).pop();
+            },
+            alignment: Alignment.centerLeft,
+          ),
         ],
       );
 }

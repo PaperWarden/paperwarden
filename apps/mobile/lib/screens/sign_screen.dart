@@ -380,6 +380,10 @@ class _SignScreenState extends ConsumerState<SignScreen> with PicksFile {
           onPressed:
               _strokes.isEmpty ? null : () => setState(_strokes.removeLast),
         ),
+        LinkButton(
+          'Clear',
+          onPressed: _strokes.isEmpty ? null : () => setState(_strokes.clear),
+        ),
       ],
       jacket: JacketBar(
         JacketAction(
@@ -387,10 +391,6 @@ class _SignScreenState extends ConsumerState<SignScreen> with PicksFile {
           _drawn.isEmpty
               ? null
               : () => setState(() => _phase = const _Placing()),
-        ),
-        second: JacketAction(
-          'Clear',
-          _strokes.isEmpty ? null : () => setState(_strokes.clear),
         ),
       ),
       children: [
@@ -430,6 +430,12 @@ class _SignScreenState extends ConsumerState<SignScreen> with PicksFile {
     final quiet = text.titleSmall?.copyWith(color: palette.onField);
     return DeskScreen(
       title: 'Place your signature',
+      actions: [
+        LinkButton(
+          'Redraw',
+          onPressed: () => setState(() => _phase = const _Drawing()),
+        ),
+      ],
       jacket: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -460,10 +466,6 @@ class _SignScreenState extends ConsumerState<SignScreen> with PicksFile {
           ),
           JacketBar(
             JacketAction('Sign', _run),
-            second: JacketAction(
-              'Redraw',
-              () => setState(() => _phase = const _Drawing()),
-            ),
             ground: palette.field,
           ),
         ],

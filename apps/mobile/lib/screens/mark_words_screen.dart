@@ -217,30 +217,41 @@ class _MarkWordsScreenState extends ConsumerState<MarkWordsScreen> {
         store == null
             ? JacketAction(widget.action(places).label, null)
             : widget.action(places),
-        second: JacketAction('Find for me', store == null ? null : _find),
         ground: palette.field,
       ),
       child: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.symmetric(
-              horizontal: Space.xl,
-              vertical: Space.sm,
+            padding: const EdgeInsets.fromLTRB(
+              Space.xl,
+              0,
+              Space.xl,
+              Space.sm,
             ),
-            child: Semantics(
-              liveRegion: true,
-              child: Text(
-                store == null
-                    ? openingLabel
-                    : places == 0
-                        ? _howTo
-                        : _howToUndo,
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleSmall
-                    ?.copyWith(color: palette.onField),
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: Text(
+                      store == null
+                          ? openingLabel
+                          : places == 0
+                              ? _howTo
+                              : _howToUndo,
+                      style: Theme.of(context)
+                          .textTheme
+                          .titleSmall
+                          ?.copyWith(color: palette.onField),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: Space.lg),
+                LinkButton(
+                  'Find for me',
+                  onPressed: store == null ? null : _find,
+                ),
+              ],
             ),
           ),
           Expanded(

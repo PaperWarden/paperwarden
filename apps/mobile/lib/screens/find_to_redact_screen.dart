@@ -233,14 +233,15 @@ class _FindToRedactScreenState extends ConsumerState<FindToRedactScreen> {
         title: 'Nothing found',
         jacket: JacketBar(
           JacketAction('Back to the pages', () => Navigator.of(context).pop()),
-          second: JacketAction(
-            'Search again',
-            () => setState(() => _findings = null),
-          ),
         ),
         children: [
           Semantics(liveRegion: true, child: const Text(nothingFoundMessage)),
           ...notes,
+          LinkButton(
+            'Search again',
+            onPressed: () => setState(() => _findings = null),
+            alignment: Alignment.centerLeft,
+          ),
         ],
       );
     }
@@ -257,6 +258,14 @@ class _FindToRedactScreenState extends ConsumerState<FindToRedactScreen> {
     ]..removeWhere((group) => group.$2.isEmpty);
     return SheetScreen(
       title: '${finds.length} found',
+      actions: [
+        LinkButton(
+          all ? 'Select none' : 'Select all',
+          onPressed: () => setState(
+            () => all ? _chosen.clear() : _chosen.addAll(finds),
+          ),
+        ),
+      ],
       jacket: JacketBar(
         JacketAction(
           _chosen.isEmpty ? 'Black out' : 'Black out ${_chosen.length}',
@@ -266,12 +275,6 @@ class _FindToRedactScreenState extends ConsumerState<FindToRedactScreen> {
                     for (final find in finds)
                       if (_chosen.contains(find)) find,
                   ]),
-        ),
-        second: JacketAction(
-          all ? 'Select none' : 'Select all',
-          () => setState(
-            () => all ? _chosen.clear() : _chosen.addAll(finds),
-          ),
         ),
       ),
       slivers: [

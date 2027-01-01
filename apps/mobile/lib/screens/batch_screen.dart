@@ -496,10 +496,6 @@ class _BatchScreenState extends ConsumerState<BatchScreen> with PicksFile {
                   'Save to folder',
                   done.isEmpty || _saving ? null : () => _saveAll(done),
                 ),
-          second: JacketAction('Back', () {
-            _leave(phase);
-            setState(() => _phase = const _Choosing());
-          }),
         ),
         children: [
           const ThickRule(),
@@ -510,6 +506,14 @@ class _BatchScreenState extends ConsumerState<BatchScreen> with PicksFile {
             const Hint(
               'Save them now. They are deleted when you leave this screen.',
             ),
+          LinkButton(
+            'Back',
+            onPressed: () {
+              _leave(phase);
+              setState(() => _phase = const _Choosing());
+            },
+            alignment: Alignment.centerLeft,
+          ),
         ],
       ),
     );

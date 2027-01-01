@@ -434,9 +434,6 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> with PicksFile {
           action: _tool == PdfTool.repair
               ? JacketAction('Choose another', picking ? null : _pick)
               : JacketAction('Back', _back),
-          second: _tool == PdfTool.repair
-              ? JacketAction('All tools', () => Navigator.of(context).pop())
-              : null,
         ),
     };
   }
@@ -602,10 +599,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> with PicksFile {
       title: _tool.title,
       height: 264,
       actions: [
-        Padding(
-          padding: const EdgeInsets.only(right: Space.md),
-          child: LinkButton('Change', onPressed: picking ? null : _pick),
-        ),
+        LinkButton('Change', onPressed: picking ? null : _pick),
       ],
       page: ExcludeSemantics(
         child: SizedBox(

@@ -233,7 +233,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(picker.opened, contains('content://docs/3'));
     expect(find.text("This file can't be opened"), findsOneWidget);
-    await press(tester, 'Remove');
+    await press(tester, 'Remove from list');
     expect(library.calls, ['forget 3']);
     expect(find.text('Scan 12'), findsNothing);
   });
