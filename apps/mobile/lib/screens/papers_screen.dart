@@ -243,6 +243,9 @@ class _PapersScreenState extends ConsumerState<PapersScreen> {
   }
 }
 
+/// Under the name of a paper that is no longer where it was.
+const unreadablePaper = "Can't be read now";
+
 /// The paper used last, standing on the desk.
 class _Hero extends ConsumerWidget {
   const _Hero(this.document);
@@ -265,10 +268,18 @@ class _Hero extends ConsumerWidget {
         final pages = picture?.pages;
         // Two lines from the start: what is under them must not jump when
         // the file has been read.
-        final facts = [
-          pages == null ? '' : (pages == 1 ? '1 page' : '$pages pages'),
-          picture == null ? '' : formatSize(picture.size),
-        ];
+        final facts = switch (picture) {
+          null => const ['', ''],
+          PaperPicture(size: null) => const [unreadablePaper],
+          PaperPicture(:final size?) => [
+              switch (pages) {
+                null => '',
+                1 => '1 page',
+                _ => '$pages pages',
+              },
+              formatSize(size),
+            ],
+        };
         final page = GestureDetector(
           onTap: () => openRemembered(context, ref, document),
           excludeFromSemantics: true,

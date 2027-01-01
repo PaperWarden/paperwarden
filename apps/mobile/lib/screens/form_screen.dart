@@ -260,7 +260,7 @@ class _FormScreenState extends ConsumerState<FormScreen> with PicksFile {
         // Once there is a copy, leaving it is asked about there.
         canPop: _phase is _Done || _changed.isEmpty,
         onPopInvokedWithResult: (popped, _) {
-          if (!popped) _close();
+          if (!popped && _phase is! _Done) _close();
         },
         child: switch (_phase) {
           _Choosing() => ToolStart(

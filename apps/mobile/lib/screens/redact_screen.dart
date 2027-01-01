@@ -157,7 +157,7 @@ class _RedactScreenState extends ConsumerState<RedactScreen> with PicksFile {
   @override
   Widget build(BuildContext context) => switch (_phase) {
         _Choosing() => ToolStart(
-            title: 'Black out words',
+            title: 'Black out',
             message: howRedactionWorksMessage,
             drawing: ToolDrawing.blackOut,
             action: JacketAction('Choose PDF', picking ? null : _pick),

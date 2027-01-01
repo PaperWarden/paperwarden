@@ -244,6 +244,17 @@ void main() {
     expect(find.byType(FormScreen), findsNothing);
   });
 
+  testWidgets('leaving the filled copy asks once', (tester) async {
+    await open(tester, _Backend(_all));
+    await tester.enterText(
+        find.widgetWithText(TextField, 'Full name (required)'), 'Ana');
+    await tester.pumpAndSettle();
+    await tester.tap(fillButton());
+    await tester.pumpAndSettle();
+    await goBack(tester, answer: 'Leave');
+    expect(find.byType(FormScreen), findsNothing);
+  });
+
   testWidgets('a failure keeps the answers', (tester) async {
     final backend = _Backend(_all)..fails = BridgeErrorKind.invalidInput;
     await open(tester, backend, signed: true);

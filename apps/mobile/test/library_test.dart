@@ -161,6 +161,16 @@ void main() {
     expect(find.text('Rent contract'), findsNothing);
   });
 
+  testWidgets('a paper that is gone says so on Papers', (tester) async {
+    await _pump(
+      tester,
+      const PapersScreen(),
+      FakeLibrary(_three),
+      picker: GonePicker(),
+    );
+    expect(find.text(unreadablePaper), findsOneWidget);
+  });
+
   testWidgets('search matches every word in names and folders', (tester) async {
     await _pump(tester, const AllPapersScreen(), FakeLibrary(_three));
 

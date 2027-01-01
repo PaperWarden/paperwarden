@@ -114,10 +114,9 @@ class _SecurityScreenState extends ConsumerState<SecurityScreen>
   @override
   Widget build(BuildContext context) => switch (_phase) {
         _Choosing() => ToolStart(
-            title: 'Not sure about a file?',
-            message:
-                'See what it really is, and if it has macros, scripts or a '
-                'false name. Nothing in it is run.',
+            title: 'Security check',
+            message: 'Not sure about a file? See what it really is, and if '
+                'it has macros, scripts or a false name. Nothing in it is run.',
             drawing: ToolDrawing.securityCheck,
             action: JacketAction('Choose file', picking ? null : _pick),
           ),

@@ -17,10 +17,11 @@ import 'library.dart';
 
 /// What a look at a remembered file gave.
 class PaperPicture {
-  PaperPicture({required this.size, this.pages, this.image});
+  PaperPicture({this.size, this.pages, this.image});
 
-  /// The file's size in bytes.
-  final int size;
+  /// The file's size in bytes; null if it could not be read, as when it was
+  /// deleted.
+  final int? size;
 
   /// How many pages it has; null if it could not be drawn, as with a password.
   final int? pages;
@@ -105,7 +106,7 @@ class PaperPictures {
 
   Future<PaperPicture?> _draw(_Wanted next, ViewerCancel cancel) async {
     final copy = await _picker.openKept(next.document.address);
-    if (copy is! PickedPdf) return null;
+    if (copy is! PickedPdf) return PaperPicture();
     try {
       final page = await _viewer.render(
         copy.path,
