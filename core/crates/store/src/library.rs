@@ -55,6 +55,17 @@ impl DocumentSource {
     }
 }
 
+/// What "Put on guard" did to a copy.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Protection {
+    /// How many places were blacked out.
+    pub blacked_out: u32,
+    /// Whether its hidden details were removed.
+    pub cleaned: bool,
+    /// Whether it asks for a password.
+    pub locked: bool,
+}
+
 /// A remembered document.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Document {
@@ -70,6 +81,8 @@ pub struct Document {
     pub folder: Option<String>,
     /// When it was last used, seconds since the Unix epoch.
     pub used_at: i64,
+    /// What was done to it, if it is guarded.
+    pub protection: Protection,
 }
 
 fn document(row: &Row<'_>) -> rusqlite::Result<Document> {
@@ -81,6 +94,11 @@ fn document(row: &Row<'_>) -> rusqlite::Result<Document> {
         source: DocumentSource::parse(&source),
         folder: row.get(4)?,
         used_at: row.get(5)?,
+        protection: Protection {
+            blacked_out: row.get(6)?,
+            cleaned: row.get(7)?,
+            locked: row.get(8)?,
+        },
     })
 }
 
@@ -163,7 +181,10 @@ impl Store {
                           AND 'guarded' IN (source, excluded.source)
                      THEN excluded.source
                      ELSE source
-                 END",
+                 END,
+                 blacked_out = CASE excluded.source WHEN 'opened' THEN blacked_out ELSE 0 END,
+                 cleaned = CASE excluded.source WHEN 'opened' THEN cleaned ELSE 0 END,
+                 locked = CASE excluded.source WHEN 'opened' THEN locked ELSE 0 END",
             params![address, name, source.as_str(), now],
         )?;
         let dropped = {
@@ -182,6 +203,26 @@ impl Store {
         Ok(dropped)
     }
 
+    /// Notes what was done to the guarded copy at `address`. Does nothing if
+    /// it is not remembered, or not guarded.
+    ///
+    /// # Errors
+    ///
+    /// Returns a database error.
+    pub fn note_protection(&mut self, address: &str, protection: Protection) -> Result<()> {
+        self.connection.execute(
+            "UPDATE documents SET blacked_out = ?2, cleaned = ?3, locked = ?4
+             WHERE address = ?1 AND source = 'guarded'",
+            params![
+                address,
+                protection.blacked_out,
+                protection.cleaned,
+                protection.locked
+            ],
+        )?;
+        Ok(())
+    }
+
     /// Every remembered document, last used first.
     ///
     /// # Errors
@@ -189,7 +230,8 @@ impl Store {
     /// Returns a database error.
     pub fn documents(&self) -> Result<Vec<Document>> {
         let mut statement = self.connection.prepare(
-            "SELECT id, address, name, source, folder, used_at FROM documents
+            "SELECT id, address, name, source, folder, used_at, blacked_out, cleaned, locked
+             FROM documents
              ORDER BY used_at DESC, id DESC",
         )?;
         let rows = statement.query_map([], document)?;
@@ -326,6 +368,27 @@ mod tests {
         // An unprotected file saved over it is not on guard.
         store.remember_document("a", "A.pdf", Made, 4).unwrap();
         assert_eq!(source(&store), Made);
+    }
+
+    #[test]
+    fn what_was_done_stays_with_the_guarded_copy() {
+        let done = Protection {
+            blacked_out: 2,
+            cleaned: true,
+            locked: true,
+        };
+        let mut store = store();
+        let noted = |store: &Store| store.documents().unwrap()[0].protection;
+        store.remember_document("a", "A.pdf", Made, 1).unwrap();
+        store.note_protection("a", done).unwrap();
+        assert_eq!(noted(&store), Protection::default());
+        store.remember_document("a", "A.pdf", Guarded, 2).unwrap();
+        store.note_protection("a", done).unwrap();
+        store.remember_document("a", "A.pdf", Opened, 3).unwrap();
+        assert_eq!(noted(&store), done);
+        // Another file saved over it says nothing about the new one.
+        store.remember_document("a", "A.pdf", Guarded, 4).unwrap();
+        assert_eq!(noted(&store), Protection::default());
     }
 
     #[test]

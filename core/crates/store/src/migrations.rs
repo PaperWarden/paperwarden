@@ -62,8 +62,9 @@ pub(crate) const MIGRATIONS: &[&str] = &[
          folder  TEXT,
          used_at INTEGER NOT NULL
      ) STRICT;",
-    // 5: a document can be one that "Put on guard" made. SQLite cannot change
-    // a CHECK, so the table is made again, with its rows and its next number.
+    // 5: a document can be one that "Put on guard" made, with what that did.
+    // SQLite cannot change a CHECK, so the table is made again, with its rows
+    // and its next number.
     "CREATE TABLE documents_5 (
          id      INTEGER PRIMARY KEY AUTOINCREMENT,
          address TEXT NOT NULL UNIQUE CHECK (length(address) BETWEEN 1 AND 4096),
@@ -71,7 +72,11 @@ pub(crate) const MIGRATIONS: &[&str] = &[
          source  TEXT NOT NULL
                  CHECK (source IN ('opened', 'made', 'scanned', 'guarded')),
          folder  TEXT,
-         used_at INTEGER NOT NULL
+         used_at INTEGER NOT NULL,
+         -- What putting it on guard did; nothing for any other.
+         blacked_out INTEGER NOT NULL DEFAULT 0,
+         cleaned     INTEGER NOT NULL DEFAULT 0,
+         locked      INTEGER NOT NULL DEFAULT 0
      ) STRICT;
      INSERT INTO sqlite_sequence (name, seq)
          SELECT 'documents_5', seq FROM sqlite_sequence WHERE name = 'documents';
