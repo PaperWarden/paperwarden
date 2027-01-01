@@ -135,7 +135,7 @@ class DocumentPicker {
   Future<PickResult> openKept(String address) =>
       _withCopy('openKept', address: address);
 
-  /// Shows the system picker for several PDFs and copies at most [limit] of
+  /// Shows the system picker for several files and copies at most [limit] of
   /// them into app-private storage, each like [pick] does. Nothing is chosen
   /// if the user cancels.
   Future<PickedSeveral> pickSeveral(int limit) async {
@@ -153,6 +153,7 @@ class DocumentPicker {
         {
           'destinations': [for (final copy in copies) copy.destination],
           'maxBytes': copies.first.maxBytes,
+          'mimeTypes': types,
         },
       );
       if (answer?['result'] == 'cancelled') return const PickedSeveral();

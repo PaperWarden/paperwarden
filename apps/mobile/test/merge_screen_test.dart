@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -57,9 +58,25 @@ class _QueuePicker extends DocumentPicker {
 
   final List<PickResult> results;
 
+  /// How many are chosen each time.
+  int most = 1;
+
   @override
   Future<PickResult> pick() async =>
       results.isEmpty ? const PickCancelled() : results.removeAt(0);
+
+  /// As many as are left in the queue, up to [most].
+  @override
+  Future<PickedSeveral> pickSeveral(int limit) async {
+    final taken = <PickResult>[];
+    while (taken.length < math.min(limit, most) && results.isNotEmpty) {
+      taken.add(results.removeAt(0));
+    }
+    return PickedSeveral(
+      files: taken.whereType<PickedPdf>().toList(),
+      failures: [for (final one in taken.whereType<PickFailed>()) one.reason],
+    );
+  }
 }
 
 class _FakeBackend implements MergeBackend {
@@ -126,12 +143,17 @@ void main() {
   late List<_FakeCopy> copies;
   late _FakeBackend backend;
 
-  Future<void> show(WidgetTester tester, List<PickResult> results) async {
+  Future<void> show(
+    WidgetTester tester,
+    List<PickResult> results, {
+    int most = 1,
+  }) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         mergeBackendProvider.overrideWithValue(backend),
         viewerBackendProvider.overrideWithValue(_NoViewer()),
-        documentPickerProvider.overrideWithValue(_QueuePicker(results)),
+        documentPickerProvider
+            .overrideWithValue(_QueuePicker(results)..most = most),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -161,9 +183,9 @@ void main() {
   Future<void> addFiles(WidgetTester tester, int count) async {
     for (var i = 0; i < count; i++) {
       // The first is asked for on the start screen.
-      final first = jacketButton('Choose PDF');
+      final first = jacketButton('Choose PDFs');
       await tester.tap(
-        first.evaluate().isNotEmpty ? first : find.text('Add PDF'),
+        first.evaluate().isNotEmpty ? first : find.text('Add PDFs'),
       );
       await tester.pumpAndSettle();
     }
@@ -175,6 +197,14 @@ void main() {
       _FakeCopy('/private/picked/b/input/document.pdf'),
     ];
     backend = _FakeBackend();
+  });
+
+  testWidgets('several PDFs are added at once', (tester) async {
+    await show(tester, await twoFiles(), most: 2);
+    await addFiles(tester, 1);
+    expect(find.text('January'), findsOneWidget);
+    expect(find.text('February'), findsOneWidget);
+    expect(canPress(tester, 'Merge 2 PDFs'), isTrue);
   });
 
   testWidgets('merging needs two files, then runs in the order shown',

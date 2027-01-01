@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
@@ -58,9 +59,25 @@ class _QueuePicker extends DocumentPicker {
 
   final List<PickResult> results;
 
+  /// How many are chosen each time.
+  int most = 1;
+
   @override
   Future<PickResult> pick() async =>
       results.isEmpty ? const PickCancelled() : results.removeAt(0);
+
+  /// As many as are left in the queue, up to [most].
+  @override
+  Future<PickedSeveral> pickSeveral(int limit) async {
+    final taken = <PickResult>[];
+    while (taken.length < math.min(limit, most) && results.isNotEmpty) {
+      taken.add(results.removeAt(0));
+    }
+    return PickedSeveral(
+      files: taken.whereType<PickedPdf>().toList(),
+      failures: [for (final one in taken.whereType<PickFailed>()) one.reason],
+    );
+  }
 }
 
 class _FakeBackend implements ScanBackend {
@@ -140,7 +157,11 @@ void main() {
     copies = [];
   });
 
-  Future<void> show(WidgetTester tester, {int images = 2}) async {
+  Future<void> show(
+    WidgetTester tester, {
+    int images = 2,
+    int most = 1,
+  }) async {
     final results = <PickResult>[];
     for (var i = 0; i < images; i++) {
       final copy = _FakeCopy('/private/picked/image-$i');
@@ -151,7 +172,8 @@ void main() {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         scanBackendProvider.overrideWithValue(backend),
-        imagePickerProvider.overrideWithValue(_QueuePicker(results)),
+        imagePickerProvider
+            .overrideWithValue(_QueuePicker(results)..most = most),
         viewerBackendProvider.overrideWithValue(viewer),
       ],
       child: MaterialApp(
@@ -175,7 +197,7 @@ void main() {
   }
 
   Future<void> addImages(WidgetTester tester, int count) async {
-    await press(tester, 'Choose image');
+    await press(tester, 'Choose images');
     for (var i = 1; i < count; i++) {
       await tester.tap(find.text('Add'));
       await tester.pumpAndSettle();
@@ -286,6 +308,18 @@ void main() {
     expect(copies.single.closed, 1);
   });
 
+  testWidgets('of several images at once, only the unreadable is left out',
+      (tester) async {
+    await show(tester, images: 3, most: 3);
+    backend.failAt = 1;
+    await addImages(tester, 1);
+    expect(gridPage(2), findsOneWidget);
+    expect(gridPage(3), findsNothing);
+    expect(
+        find.text(imageFailureReason(BridgeErrorKind.refused)), findsOneWidget);
+    expect([for (final copy in copies) copy.closed], [0, 1, 0]);
+  });
+
   testWidgets('a picker failure says why', (tester) async {
     viewer = _Viewer(image);
     await tester.pumpWidget(ProviderScope(
@@ -300,7 +334,7 @@ void main() {
         home: const ImagesToPdfScreen(),
       ),
     ));
-    await tester.tap(find.text('Choose image'));
+    await tester.tap(find.text('Choose images'));
     await tester.pumpAndSettle();
     expect(find.text(pickFailureMessage(PickFailure.tooLarge)), findsOneWidget);
     expect(backend.calls, isEmpty);

@@ -3,7 +3,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../documents/batch.dart';
-import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/result_files.dart';
 import '../documents/viewer_backend.dart';
@@ -12,6 +11,7 @@ import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
+import '../widgets/file_picking.dart';
 import '../widgets/first_page.dart';
 import '../widgets/jacket.dart';
 import '../widgets/paper.dart';
@@ -19,7 +19,6 @@ import '../widgets/password_field.dart';
 import '../widgets/screens.dart';
 import '../widgets/tool_drawing.dart';
 import '../widgets/tool_layouts.dart';
-import 'viewer_screen.dart' show documentPickerProvider;
 
 /// The name offered when saving: "Report (batch).pdf".
 String batchFileName(String name) {
@@ -41,17 +40,8 @@ String batchFailureReason(BridgeErrorKind kind) => switch (kind) {
       _ => 'Something went wrong. The original was not changed.',
     };
 
-/// "Added 20 PDFs at most", and what could not be added.
-String? pickedSeveralMessage(PickedSeveral picked) {
-  if (picked.left > 0) {
-    return 'A batch takes up to $maxBatchFiles PDFs. ${picked.left} not added.';
-  }
-  return switch (picked.failures) {
-    [] => null,
-    [final one] => pickFailureMessage(one),
-    final several => "${several.length} files couldn't be added.",
-  };
-}
+/// Shown when more were chosen than fit.
+const batchLimitMessage = 'A batch takes up to $maxBatchFiles PDFs.';
 
 /// The steps as they are listed; they are done in the order of [BatchStep].
 const _listed = [
@@ -119,12 +109,11 @@ final class _Done extends _Phase {
   List<BatchDone> get done => outcomes.whereType<BatchDone>().toList();
 }
 
-class _BatchScreenState extends ConsumerState<BatchScreen> {
+class _BatchScreenState extends ConsumerState<BatchScreen> with PicksFile {
   final _files = <PickedPdf>[];
   _Phase _phase = const _Choosing();
   var _plan = const BatchPlan();
   var _saved = const <String, BatchPlan>{};
-  var _picking = false;
   var _saving = false;
   var _savedAll = false;
   final _password = TextEditingController();
@@ -204,21 +193,11 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
   }
 
   Future<void> _add() async {
-    setState(() => _picking = true);
-    final picked = await ref
-        .read(documentPickerProvider)
-        .pickSeveral(maxBatchFiles - _files.length);
-    if (!mounted) {
-      for (final file in picked.files) {
-        file.release();
-      }
-      return;
-    }
-    setState(() {
-      _picking = false;
-      _files.addAll(picked.files);
-    });
-    if (pickedSeveralMessage(picked) case final message?) say(context, message);
+    final files = await pickFiles(
+      limit: maxBatchFiles - _files.length,
+      full: batchLimitMessage,
+    );
+    if (files.isNotEmpty) setState(() => _files.addAll(files));
   }
 
   bool get _ready =>
@@ -309,7 +288,7 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
                 message: 'Do the same to up to $maxBatchFiles PDFs, and save '
                     'the copies together.',
                 drawing: ToolDrawing.merge,
-                action: JacketAction('Choose PDFs', _picking ? null : _add),
+                action: JacketAction('Choose PDFs', picking ? null : _add),
               )
             : _choosing(context),
         final _Working working => _working(working),
@@ -355,7 +334,7 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
           ),
         LinkButton(
           'Add PDFs',
-          onPressed: _picking || count >= maxBatchFiles ? null : _add,
+          onPressed: picking || count >= maxBatchFiles ? null : _add,
           alignment: Alignment.centerLeft,
         ),
         if (_saved.isNotEmpty) ...[

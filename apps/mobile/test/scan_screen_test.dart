@@ -17,6 +17,8 @@ import 'package:paperwarden/screens/viewer_screen.dart'
     show viewerBackendProvider;
 import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
+import 'package:paperwarden/settings/settings_backend.dart';
+import 'package:paperwarden/settings/tool_pages.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 
 import 'jacket_helpers.dart';
@@ -181,6 +183,7 @@ void main() {
     WidgetTester tester, {
     int photos = 1,
     List<PickResult> then = const [],
+    bool pages = true,
   }) async {
     final results = <PickResult>[];
     for (var i = 0; i < photos; i++) {
@@ -191,7 +194,11 @@ void main() {
     picker = _QueuePicker([...results, ...then]);
     viewer = _Viewer(image);
     await tester.pumpWidget(ProviderScope(
+      key: UniqueKey(),
       overrides: [
+        settingsProvider.overrideWithValue(
+          MemorySettings({if (!pages) toolPagesKey: 'off'}),
+        ),
         scanBackendProvider.overrideWithValue(backend),
         imagePickerProvider.overrideWithValue(picker),
         viewerBackendProvider.overrideWithValue(viewer),
@@ -202,7 +209,9 @@ void main() {
           builder: (context) => Scaffold(
             body: TextButton(
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const ScanScreen()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const ScanScreen(),
+                ),
               ),
               child: const Text('Open'),
             ),
@@ -220,6 +229,7 @@ void main() {
     if (add.evaluate().isNotEmpty) {
       await tester.tap(add);
       await tester.pumpAndSettle();
+      return;
     }
     await tester.tap(find.text('Take photo'));
     await tester.pumpAndSettle();
@@ -252,6 +262,43 @@ void main() {
     expect(find.byType(RawImage), findsOneWidget);
     expect(find.text('1 page scanned'), findsOneWidget);
     expect(canPress(tester, 'Make PDF'), isTrue);
+  });
+
+  testWidgets('each further page is one tap from the camera', (tester) async {
+    await show(tester, photos: 2);
+    await takePhoto(tester);
+
+    expect(picker.asked, ['camera']);
+    expect(find.text('1 page scanned'), findsOneWidget);
+    expect(copies.first.closed, 1);
+
+    // The next page needs one tap too.
+    await press(tester, 'Add a page');
+    expect(picker.asked, ['camera', 'camera']);
+    expect(find.text('2 pages scanned'), findsOneWidget);
+  });
+
+  testWidgets('an image can be added to photographed pages', (tester) async {
+    await show(tester, photos: 2);
+    await takePhoto(tester);
+    await revealAndTap(tester, find.text('Add an image instead'));
+    expect(picker.asked, ['camera', 'pick']);
+    expect(find.text('2 pages scanned'), findsOneWidget);
+  });
+
+  testWidgets("without the tools' pages the camera opens once, by itself",
+      (tester) async {
+    await show(tester, photos: 0, pages: false);
+    expect(picker.asked, ['camera']);
+    // Nothing was taken, so the page is there, and asks no more by itself.
+    expect(canPress(tester, 'Take photo'), isTrue);
+    expect(canPress(tester, 'Use image'), isTrue);
+
+    await show(tester, pages: false);
+    expect(picker.asked, ['camera']);
+    expect(find.text('1 page scanned'), findsOneWidget);
+    await actOnPage(tester, 1, 'Remove');
+    expect(picker.asked, ['camera']);
   });
 
   testWidgets('a picked image becomes a page too', (tester) async {

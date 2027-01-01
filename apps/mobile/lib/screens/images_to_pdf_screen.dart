@@ -34,7 +34,8 @@ enum ImagePageSize {
 }
 
 /// Shown while an image is added.
-const addingImageTitle = 'Adding the image…';
+String addingTitle(int number, int count) =>
+    count == 1 ? 'Adding the image…' : 'Adding image $number of $count…';
 
 /// Shown while every page is made again at a new size.
 const resizingTitle = 'Changing the page size…';
@@ -141,33 +142,42 @@ class _ImagesToPdfScreenState extends ConsumerState<ImagesToPdfScreen>
   }
 
   Future<void> _add() async {
-    final image = await pickFile(picker: ref.read(imagePickerProvider));
-    if (image != null) await _convert(image);
+    final images = await pickFiles(
+      picker: ref.read(imagePickerProvider),
+      limit: maxScanPages - _pages.length,
+      full: imageLimitMessage,
+    );
+    if (images.isNotEmpty) await _convert(images);
   }
 
-  Future<void> _convert(PickedPdf image) async {
+  /// Makes a page of each of [images]. One that fails is left out.
+  Future<void> _convert(List<PickedPdf> images) async {
     final cancel = ViewerCancel();
-    setState(() => _phase = _Working(addingImageTitle, cancel));
-    try {
-      final pdf = await _backend.scan(image.path, cancel, mode: _size.mode);
-      if (!mounted) {
-        _backend.discard(pdf);
+    BridgeErrorKind? failed;
+    for (final (index, image) in images.indexed) {
+      if (!mounted || cancel.isCancelled) {
         image.release();
-        return;
+        continue;
       }
-      final page = _Page(image, pdf);
-      setState(() {
-        _pages.add(page);
-        _phase = const _Pages();
-      });
-    } on BridgeError catch (error) {
-      image.release();
-      if (!mounted) return;
-      setState(() => _phase = const _Pages());
-      if (error.kind != BridgeErrorKind.cancelled) {
-        say(context, imageFailureReason(error.kind));
+      setState(
+        () => _phase = _Working(addingTitle(index + 1, images.length), cancel),
+      );
+      try {
+        final pdf = await _backend.scan(image.path, cancel, mode: _size.mode);
+        if (mounted) {
+          _pages.add(_Page(image, pdf));
+        } else {
+          _backend.discard(pdf);
+          image.release();
+        }
+      } on BridgeError catch (error) {
+        image.release();
+        if (error.kind != BridgeErrorKind.cancelled) failed = error.kind;
       }
     }
+    if (!mounted) return;
+    setState(() => _phase = const _Pages());
+    if (failed != null) say(context, imageFailureReason(failed));
   }
 
   /// Makes every page again at [size]. All or nothing: if any page fails
@@ -264,7 +274,7 @@ class _ImagesToPdfScreenState extends ConsumerState<ImagesToPdfScreen>
                 message: 'Each picture becomes a page, with its own colours '
                     'and framing. To straighten photos of paper, use Scan.',
                 drawing: ToolDrawing.imagesToPdf,
-                action: JacketAction('Choose image', picking ? null : _add),
+                action: JacketAction('Choose images', picking ? null : _add),
               )
             : _pagesView(context),
         _Working(:final title, :final cancel) => ToolWorking(

@@ -97,8 +97,11 @@ class _MergeScreenState extends ConsumerState<MergeScreen> with PicksFile {
   }
 
   Future<void> _add() async {
-    final file = await pickFile();
-    if (file != null) setState(() => _files.add(file));
+    final files = await pickFiles(
+      limit: maxMergeInputs - _files.length,
+      full: 'Merge takes up to $maxMergeInputs PDFs.',
+    );
+    if (files.isNotEmpty) setState(() => _files.addAll(files));
   }
 
   void _remove(int index) {
@@ -153,7 +156,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> with PicksFile {
                     'Put several PDFs together, one after the other, in the '
                     'order you choose.',
                 drawing: ToolDrawing.merge,
-                action: JacketAction('Choose PDF', picking ? null : _add),
+                action: JacketAction('Choose PDFs', picking ? null : _add),
               )
             : _choosing(context),
         _Merging(:final cancel) => ToolWorking(
@@ -278,7 +281,7 @@ class _MergeScreenState extends ConsumerState<MergeScreen> with PicksFile {
                 ),
                 const SizedBox(width: Space.lg),
                 LinkButton(
-                  'Add PDF',
+                  'Add PDFs',
                   onPressed:
                       picking || _files.length >= maxMergeInputs ? null : _add,
                 ),

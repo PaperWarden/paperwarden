@@ -128,24 +128,6 @@ class _ScanScreenState extends ConsumerState<ScanScreen> with PicksFile {
     if (photo != null) await _scan(photo);
   }
 
-  Future<void> _askAdd() async {
-    final camera = await showPaperSheet<bool>(
-      context,
-      title: 'Add a page',
-      children: (sheet) => [
-        PaperRow(
-          title: 'Take photo',
-          onTap: () => Navigator.of(sheet).pop(true),
-        ),
-        PaperRow(
-          title: 'Use image',
-          onTap: () => Navigator.of(sheet).pop(false),
-        ),
-      ],
-    );
-    if (camera != null && mounted) await _add(camera: camera);
-  }
-
   Future<void> _scan(PickedPdf photo) async {
     final cancel = ViewerCancel();
     setState(() => _phase = _Working(straighteningTitle, cancel));
@@ -232,9 +214,9 @@ class _ScanScreenState extends ConsumerState<ScanScreen> with PicksFile {
   Widget build(BuildContext context) => switch (_phase) {
         _Pages() => _pages.isEmpty
             ? ToolStart(
-                title: 'Photograph each page',
-                message: 'Put the page on a darker surface in even light. '
-                    'PaperWarden straightens it for you.',
+                title: 'Scan',
+                message: 'Photograph each page on a darker surface, in even '
+                    'light. PaperWarden straightens it for you.',
                 drawing: ToolDrawing.scan,
                 action: JacketAction(
                   'Take photo',
@@ -281,7 +263,10 @@ class _ScanScreenState extends ConsumerState<ScanScreen> with PicksFile {
       title: '${pagesCount(_pages.length)} scanned',
       jacket: JacketBar(
         JacketAction('Make PDF', _makePdf),
-        second: JacketAction('Add a page', picking || full ? null : _askAdd),
+        second: JacketAction(
+          'Add a page',
+          picking || full ? null : () => _add(camera: true),
+        ),
       ),
       slivers: [
         SliverPadding(
@@ -308,14 +293,25 @@ class _ScanScreenState extends ConsumerState<ScanScreen> with PicksFile {
           ),
         ),
         SliverToBoxAdapter(
-          child: Hint(
-            full
-                ? pageLimitMessage
-                : _pages.length == 1
-                    ? 'Tap the page to remove it.'
-                    : 'Hold and drag to change the order, or tap a page to '
-                        'move or remove it.',
-            top: Space.xl,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Hint(
+                full
+                    ? pageLimitMessage
+                    : _pages.length == 1
+                        ? 'Tap the page to remove it.'
+                        : 'Hold and drag to change the order, or tap a page to '
+                            'move or remove it.',
+                top: Space.xl,
+              ),
+              if (!full)
+                LinkButton(
+                  'Add an image instead',
+                  onPressed: picking ? null : () => _add(camera: false),
+                  alignment: Alignment.centerLeft,
+                ),
+            ],
           ),
         ),
       ],
