@@ -5,11 +5,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/file_picking.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_copy.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/scan_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/ocr_screen.dart' show imagePickerProvider;
 import 'package:paperwarden/screens/scan_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart'
@@ -17,6 +18,8 @@ import 'package:paperwarden/screens/viewer_screen.dart'
 import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -211,7 +214,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  /// Photographs a page, from the start screen or after other pages.
   Future<void> takePhoto(WidgetTester tester) async {
+    final add = jacketButton('Add a page');
+    if (add.evaluate().isNotEmpty) {
+      await tester.tap(add);
+      await tester.pumpAndSettle();
+    }
     await tester.tap(find.text('Take photo'));
     await tester.pumpAndSettle();
   }
@@ -225,8 +234,8 @@ void main() {
       (tester) async {
     await show(tester, photos: 0);
 
-    expect(find.widgetWithText(FilledButton, 'Take photo'), findsOneWidget);
-    expect(find.widgetWithText(OutlinedButton, 'Choose image'), findsOneWidget);
+    expect(canPress(tester, 'Take photo'), isTrue);
+    expect(canPress(tester, 'Use image'), isTrue);
     expect(find.textContaining('Make PDF'), findsNothing);
   });
 
@@ -238,19 +247,19 @@ void main() {
     expect(picker.asked, ['camera']);
     expect(backend.scanned, ['/private/picked/photo-0']);
     expect(copies.single.closed, 1);
-    expect(find.text('Page 1'), findsOneWidget);
+    expect(gridPage(1), findsOneWidget);
     expect(viewer.rendered, ['/results/page-1.pdf']);
     expect(find.byType(RawImage), findsOneWidget);
-    expect(find.text('Make PDF (1 page)'), findsOneWidget);
+    expect(find.text('1 page scanned'), findsOneWidget);
+    expect(canPress(tester, 'Make PDF'), isTrue);
   });
 
   testWidgets('a picked image becomes a page too', (tester) async {
     await show(tester);
-    await tester.tap(find.text('Choose image'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Use image');
 
     expect(picker.asked, ['pick']);
-    expect(find.text('Page 1'), findsOneWidget);
+    expect(gridPage(1), findsOneWidget);
   });
 
   testWidgets('no camera app says so; other failures say why', (tester) async {
@@ -268,8 +277,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.text('Choose image'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Use image');
     expect(find.text(pickFailureMessage(PickFailure.tooLarge)), findsOneWidget);
     expect(backend.scanned, isEmpty);
   });
@@ -281,7 +289,7 @@ void main() {
 
     expect(
         find.text(scanFailureReason(BridgeErrorKind.refused)), findsOneWidget);
-    expect(find.text('Page 1'), findsNothing);
+    expect(gridPage(1), findsNothing);
     expect(copies.single.closed, 1);
   });
 
@@ -296,7 +304,7 @@ void main() {
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    expect(find.text('Page 1'), findsNothing);
+    expect(gridPage(1), findsNothing);
     expect(find.text('Take photo'), findsOneWidget);
     expect(find.byType(SnackBar), findsNothing);
     expect(copies.single.closed, 1);
@@ -308,23 +316,19 @@ void main() {
     for (var i = 0; i < 3; i++) {
       await takePhoto(tester);
     }
-    expect(find.text('Make PDF (3 pages)'), findsOneWidget);
+    expect(find.text('3 pages scanned'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('Move page 3 up'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Remove page 1'));
-    await tester.pumpAndSettle();
+    await actOnPage(tester, 3, 'Move earlier');
+    await actOnPage(tester, 1, 'Remove');
     expect(backend.discarded, ['/results/page-1.pdf']);
-    expect(find.text('Make PDF (2 pages)'), findsOneWidget);
+    expect(find.text('2 pages scanned'), findsOneWidget);
 
-    await tester.tap(find.text('Make PDF (2 pages)'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make PDF');
     expect(backend.combined.single,
         ['/results/page-3.pdf', '/results/page-2.pdf']);
-    expect(find.text('Your 2-page PDF is ready'), findsOneWidget);
+    expect(find.text('Your pages are one PDF'), findsOneWidget);
 
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(backend.saved.single.$1, '/results/merged.pdf');
     expect(backend.saved.single.$2, startsWith('Scan '));
     expect(backend.saved.single.$2, endsWith('.pdf'));
@@ -336,29 +340,26 @@ void main() {
     await show(tester, photos: 2);
     await takePhoto(tester);
     await takePhoto(tester);
-    await tester.tap(find.text('Make PDF (2 pages)'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make PDF');
 
-    await tester.tap(find.text('Back to pages'));
+    await tester.tap(find.text('Back to the pages'));
     await tester.pumpAndSettle();
     expect(backend.discarded, ['/results/merged.pdf']);
-    expect(find.text('Page 2'), findsOneWidget);
+    expect(gridPage(2), findsOneWidget);
   });
 
   testWidgets('a one-page scan is that page, kept until the screen closes',
       (tester) async {
     await show(tester);
     await takePhoto(tester);
-    await tester.tap(find.text('Make PDF (1 page)'));
-    await tester.pumpAndSettle();
-    expect(find.text('Your 1-page PDF is ready'), findsOneWidget);
+    await press(tester, 'Make PDF');
+    expect(find.text('Your page is a PDF'), findsOneWidget);
 
-    await tester.tap(find.text('Back to pages'));
+    await tester.tap(find.text('Back to the pages'));
     await tester.pumpAndSettle();
     expect(backend.discarded, isEmpty);
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await goBack(tester, answer: 'Leave');
     expect(backend.discarded, ['/results/page-1.pdf']);
   });
 
@@ -366,11 +367,9 @@ void main() {
     await show(tester, photos: 2);
     await takePhoto(tester);
     await takePhoto(tester);
-    await tester.tap(find.text('Make PDF (2 pages)'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make PDF');
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await goBack(tester, answer: 'Leave');
     expect(backend.discarded.toSet(), {
       '/results/merged.pdf',
       '/results/page-1.pdf',
@@ -378,18 +377,23 @@ void main() {
     });
   });
 
-  testWidgets('starting a new scan clears the pages', (tester) async {
-    await show(tester, photos: 2);
+  testWidgets('leaving with pages asks first', (tester) async {
+    await show(tester);
     await takePhoto(tester);
-    await takePhoto(tester);
-    await tester.tap(find.text('Make PDF (2 pages)'));
-    await tester.pumpAndSettle();
+    await goBack(tester, answer: 'Stay');
+    expect(gridPage(1), findsOneWidget);
+    expect(backend.discarded, isEmpty);
+    await goBack(tester, answer: 'Leave');
+    expect(find.byType(ScanScreen), findsNothing);
+    expect(backend.discarded, ['/results/page-1.pdf']);
+  });
 
-    await tester.tap(find.text('Start a new scan'));
-    await tester.pumpAndSettle();
-    expect(find.text('Page 1'), findsNothing);
-    expect(find.widgetWithText(FilledButton, 'Take photo'), findsOneWidget);
-    expect(backend.discarded.length, 3);
+  testWidgets('removing the last page starts over', (tester) async {
+    await show(tester);
+    await takePhoto(tester);
+    await actOnPage(tester, 1, 'Remove');
+    expect(canPress(tester, 'Take photo'), isTrue);
+    expect(backend.discarded, ['/results/page-1.pdf']);
   });
 
   testWidgets('a failed combine says why and keeps the pages', (tester) async {
@@ -397,12 +401,11 @@ void main() {
     await show(tester, photos: 2);
     await takePhoto(tester);
     await takePhoto(tester);
-    await tester.tap(find.text('Make PDF (2 pages)'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make PDF');
 
     expect(find.text(combineFailureReason(BridgeErrorKind.engineFailed)),
         findsOneWidget);
-    expect(find.text('Page 2'), findsOneWidget);
+    expect(gridPage(2), findsOneWidget);
   });
 
   testWidgets('the camera passes no MIME types, the picker images only',

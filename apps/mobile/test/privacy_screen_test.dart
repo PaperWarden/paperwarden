@@ -1,16 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/privacy_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/privacy_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart'
     show documentPickerProvider;
 import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -173,9 +175,8 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  bool isOn(WidgetTester tester, PrivacyPart part) => tester
-      .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, part.title))
-      .value;
+  bool isOn(WidgetTester tester, PrivacyPart part) =>
+      isTicked(tester, part.title);
 
   test('the copy is named after the original', () {
     expect(cleanFileName('Lease.PDF'), 'Lease (clean).pdf');
@@ -191,7 +192,12 @@ void main() {
     );
     expect(
       defaultParts(PrivacyPart.values),
-      {PrivacyPart.metadata, PrivacyPart.attachments, PrivacyPart.active},
+      {
+        PrivacyPart.metadata,
+        PrivacyPart.comments,
+        PrivacyPart.attachments,
+        PrivacyPart.active,
+      },
     );
   });
 
@@ -201,7 +207,7 @@ void main() {
     await show(tester);
 
     expect(backend.inspected, ['/private/picked/report.pdf']);
-    expect(find.text('Found in this PDF'), findsOneWidget);
+    expect(find.text('Leave out of the clean copy'), findsOneWidget);
     for (final part in PrivacyPart.values) {
       expect(find.text(part.title), findsOneWidget, reason: part.name);
     }
@@ -209,11 +215,11 @@ void main() {
     expect(find.textContaining('(cannot be shown)'), findsOneWidget);
     expect(find.textContaining('More metadata, stored as XMP'), findsOneWidget);
     expect(find.textContaining('Scripts'), findsWidgets);
-    expect(find.text(earlierVersionsMessage(1)!), findsOneWidget);
+    expect(find.textContaining(earlierVersionsMessage(1)!), findsOneWidget);
 
-    // Comments and links are content: kept unless the user says otherwise.
+    // Links are content: kept unless the user says otherwise.
     expect(isOn(tester, PrivacyPart.metadata), isTrue);
-    expect(isOn(tester, PrivacyPart.comments), isFalse);
+    expect(isOn(tester, PrivacyPart.comments), isTrue);
     expect(isOn(tester, PrivacyPart.links), isFalse);
   });
 
@@ -232,9 +238,10 @@ void main() {
     expect(isOn(tester, PrivacyPart.attachments), isFalse);
     await tester.tap(find.text(PrivacyPart.attachments.title));
     await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Make clean copy'));
+    await tester.tap(find.text(PrivacyPart.comments.title));
     await tester.pumpAndSettle();
+
+    await press(tester, 'Make clean copy');
     final sent = backend.cleaned.single;
     expect(
       (sent.metadata, sent.active, sent.attachments, sent.links, sent.comments),
@@ -242,20 +249,18 @@ void main() {
     );
     expect(backend.inspected.last, '/private/results/clean.pdf');
     expect(find.text('Your clean copy is ready'), findsOneWidget);
-    expect(find.text('Removed'), findsOneWidget);
-    expect(find.text('• Earlier versions'), findsOneWidget);
-    expect(find.text('• ${PrivacyPart.metadata.title}'), findsOneWidget);
-    expect(find.text('Kept, as you chose'), findsOneWidget);
-    expect(find.text('• ${PrivacyPart.links.title}'), findsOneWidget);
+    expect(factOf(tester, 'Earlier versions'), 'Removed');
+    expect(factOf(tester, PrivacyPart.metadata.title), 'Removed');
+    expect(factOf(tester, PrivacyPart.attachments.title), 'Removed');
+    expect(factOf(tester, PrivacyPart.links.title), 'Kept');
+    expect(factOf(tester, PrivacyPart.comments.title), 'Kept');
     expect(find.textContaining("couldn't be removed"), findsNothing);
 
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(backend.saved, ['Report (clean).pdf']);
     expect(find.text(savedMessage), findsOneWidget);
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await goBack(tester);
     expect(backend.discarded, ['/private/results/clean.pdf']);
     expect(copy.closed, 1);
   });
@@ -266,12 +271,12 @@ void main() {
       ..add(_everything)
       ..add(inspection(active: const [DocumentNotice.scripts]));
     await show(tester);
-    await tester.tap(find.text('Make clean copy'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make clean copy');
     expect(
       find.textContaining("couldn't be removed: ${PrivacyPart.active.title}"),
       findsOneWidget,
     );
+    expect(factOf(tester, PrivacyPart.active.title), 'Still there');
   });
 
   testWidgets('a clean PDF has nothing to clean', (tester) async {
@@ -288,14 +293,8 @@ void main() {
       earlierVersions: 3,
     ));
     await show(tester);
-    expect(find.text(earlierVersionsMessage(3)!), findsOneWidget);
-    final button = tester.widget<FilledButton>(
-      find.ancestor(
-        of: find.text('Make clean copy'),
-        matching: find.byWidgetPredicate((widget) => widget is FilledButton),
-      ),
-    );
-    expect(button.onPressed, isNotNull);
+    expect(find.textContaining(earlierVersionsMessage(3)!), findsOneWidget);
+    expect(canPress(tester, 'Make clean copy'), isTrue);
   });
 
   testWidgets('a signed PDF warns that the copy is not signed', (tester) async {
@@ -304,7 +303,7 @@ void main() {
       properties: const [PdfProperty(name: 'Title', value: 'Contract')],
     ));
     await show(tester);
-    expect(find.text(signedMessage), findsOneWidget);
+    expect(find.textContaining(signedMessage), findsOneWidget);
   });
 
   testWidgets('a refused PDF says why', (tester) async {
@@ -318,16 +317,14 @@ void main() {
     backend.answers.add(_everything);
     backend.cleanFails = BridgeErrorKind.timedOut;
     await show(tester);
-    await tester.tap(find.text('Make clean copy'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make clean copy');
     expect(find.text("Couldn't make a clean copy"), findsOneWidget);
     expect(
       find.text(privacyFailureReason(BridgeErrorKind.timedOut)),
       findsOneWidget,
     );
-    await tester.tap(find.text('Back'));
-    await tester.pumpAndSettle();
-    expect(find.text('Found in this PDF'), findsOneWidget);
+    await press(tester, 'Back');
+    expect(find.text('Leave out of the clean copy'), findsOneWidget);
   });
 
   testWidgets('a failed check says so', (tester) async {

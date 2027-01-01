@@ -57,12 +57,27 @@ class RedactionMarks {
     return true;
   }
 
-  /// Removes the last-drawn box on [page] that holds [point]. Whether one
-  /// did.
-  bool removeAt(int page, Offset point) {
+  /// The box drawn last, and its page.
+  (int, Rect)? get last => _boxes.lastOrNull;
+
+  /// Gives the box drawn last another size, within its page.
+  void resizeLast(Rect box) {
+    final page = _boxes.removeLast().$1;
+    _boxes.add((page, box.intersect(Offset.zero & const Size(1, 1))));
+  }
+
+  /// Removes the last-drawn box on [page] that holds [point], or is no
+  /// further than [slop] from it. Whether one did.
+  bool removeAt(int page, Offset point, {Offset slop = Offset.zero}) {
     for (var i = _boxes.length - 1; i >= 0; i--) {
       final (on, box) = _boxes[i];
-      if (on == page && box.contains(point)) {
+      final target = Rect.fromLTRB(
+        box.left - slop.dx,
+        box.top - slop.dy,
+        box.right + slop.dx,
+        box.bottom + slop.dy,
+      );
+      if (on == page && target.contains(point)) {
         _boxes.removeAt(i);
         return true;
       }

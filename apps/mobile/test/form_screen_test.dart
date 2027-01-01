@@ -13,6 +13,8 @@ import 'package:paperwarden/screens/viewer_screen.dart'
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 
+import 'jacket_helpers.dart';
+
 class _Copy implements PrivateCopy {
   int closed = 0;
   @override
@@ -175,9 +177,8 @@ void main() {
     return copy;
   }
 
-  Finder fillButton() => find.widgetWithText(FilledButton, 'Fill in');
-  bool canFill(WidgetTester tester) =>
-      tester.widget<FilledButton>(fillButton()).onPressed != null;
+  Finder fillButton() => jacketButton('Make filled copy');
+  bool canFill(WidgetTester tester) => canPress(tester, 'Make filled copy');
 
   testWidgets('only changed answers are written, then saved', (tester) async {
     final backend = _Backend(_all);
@@ -205,8 +206,7 @@ void main() {
     expect(backend.filled, [
       {7: 'Ana', 3: '1', 4: 'Hungary', 5: 'Prof'},
     ]);
-    await tester.tap(find.text('Save'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(backend.saved, ['Tax (filled in).pdf']);
 
     // Saved: Back leaves at once and cleans up.
@@ -247,15 +247,14 @@ void main() {
   testWidgets('a failure keeps the answers', (tester) async {
     final backend = _Backend(_all)..fails = BridgeErrorKind.invalidInput;
     await open(tester, backend, signed: true);
-    expect(find.text(formSignedMessage), findsOneWidget);
+    expect(find.textContaining(formSignedMessage), findsOneWidget);
     await tester.enterText(
         find.widgetWithText(TextField, 'Full name (required)'), 'Ana');
     await tester.pumpAndSettle();
     await tester.tap(fillButton());
     await tester.pumpAndSettle();
     expect(find.textContaining('too much text'), findsOneWidget);
-    await tester.tap(find.text('Back'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Back');
     expect(find.text('Ana'), findsOneWidget);
   });
 

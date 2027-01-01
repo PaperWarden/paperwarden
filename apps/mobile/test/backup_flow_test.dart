@@ -9,7 +9,11 @@ import 'package:paperwarden/screens/settings_screen.dart';
 import 'package:paperwarden/settings/backup_flow.dart';
 import 'package:paperwarden/settings/settings_backend.dart';
 import 'package:paperwarden/theme/theme_mode_provider.dart';
-import 'package:paperwarden/widgets/grouped_list.dart';
+import 'package:paperwarden/widgets/paper.dart';
+import 'package:paperwarden/theme/palette.dart';
+import 'package:paperwarden/theme/uniform_provider.dart';
+
+import 'jacket_helpers.dart';
 
 /// Settings in memory that also export and import, like the core does.
 class FakeSettings extends MemorySettings {
@@ -60,7 +64,7 @@ class FakeFiles implements BackupFiles {
   }
 }
 
-Future<void> openSettings(
+Future<void> showSettings(
   WidgetTester tester,
   SettingsBackend settings, {
   BackupFiles files = const BackupFiles(),
@@ -72,32 +76,12 @@ Future<void> openSettings(
     ],
     child: const PaperWardenApp(),
   ));
-  await tester.tap(find.descendant(
-    of: find.byType(NavigationBar),
-    matching: find.text('Settings'),
-  ));
-  await tester.pumpAndSettle();
+  await openSettings(tester);
 }
 
-Future<void> tapRow(WidgetTester tester, String title) async {
-  final row = find.descendant(
-    of: find.byType(SettingsScreen),
-    matching: find.widgetWithText(ListRow, title),
-  );
-  await tester.scrollUntilVisible(
-    row,
-    200,
-    scrollable: find
-        .descendant(
-            of: find.byType(SettingsScreen), matching: find.byType(Scrollable))
-        .first,
-  );
-  await tester.pumpAndSettle();
-  await tester.ensureVisible(row);
-  await tester.pumpAndSettle();
-  await tester.tap(row);
-  await tester.pumpAndSettle();
-}
+/// Taps one of the links beside "Settings backup".
+Future<void> tapLink(WidgetTester tester, String label) =>
+    revealAndTap(tester, find.widgetWithText(LinkButton, label));
 
 Brightness brightness(WidgetTester tester) =>
     Theme.of(tester.element(find.byType(SettingsScreen))).brightness;
@@ -113,15 +97,15 @@ BackupChange change(
 void main() {
   group('theme', () {
     testWidgets('a stored theme applies at launch', (tester) async {
-      await openSettings(tester, FakeSettings({themeKey: 'dark'}));
+      await showSettings(tester, FakeSettings({themeKey: 'dark'}));
       expect(brightness(tester), Brightness.dark);
     });
 
     testWidgets('choosing a theme stores it', (tester) async {
       final settings = FakeSettings();
-      await openSettings(tester, settings);
+      await showSettings(tester, settings);
 
-      await tapRow(tester, 'Theme');
+      await revealAndTap(tester, find.text('Theme'));
       await tester.tap(find.text('Dark'));
       await tester.pumpAndSettle();
 
@@ -130,7 +114,7 @@ void main() {
     });
 
     testWidgets('an unknown stored value follows the system', (tester) async {
-      await openSettings(tester, FakeSettings({themeKey: 'purple'}));
+      await showSettings(tester, FakeSettings({themeKey: 'purple'}));
       expect(brightness(tester), Brightness.light);
     });
   });
@@ -139,9 +123,9 @@ void main() {
     testWidgets('the exported file goes where the user picks', (tester) async {
       final settings = FakeSettings({themeKey: 'dark'});
       final files = FakeFiles();
-      await openSettings(tester, settings, files: files);
+      await showSettings(tester, settings, files: files);
 
-      await tapRow(tester, exportTitle);
+      await tapLink(tester, 'Save');
 
       expect(utf8.decode(files.saved!), contains('dark'));
       expect(find.text(exportedMessage), findsOneWidget);
@@ -149,9 +133,9 @@ void main() {
 
     testWidgets('cancelling the save says nothing', (tester) async {
       final files = FakeFiles(saveAnswer: false);
-      await openSettings(tester, FakeSettings(), files: files);
+      await showSettings(tester, FakeSettings(), files: files);
 
-      await tapRow(tester, exportTitle);
+      await tapLink(tester, 'Save');
 
       expect(files.saved, isNotNull);
       expect(find.byType(SnackBar), findsNothing);
@@ -160,9 +144,9 @@ void main() {
     testWidgets('without a database there is nothing to export',
         (tester) async {
       final files = FakeFiles();
-      await openSettings(tester, MemorySettings(), files: files);
+      await showSettings(tester, MemorySettings(), files: files);
 
-      await tapRow(tester, exportTitle);
+      await tapLink(tester, 'Save');
 
       expect(files.saved, isNull);
       expect(find.text(notStoredMessage), findsOneWidget);
@@ -181,25 +165,40 @@ void main() {
           change(BackupChangeKind.addWorkflow, 'Compress'),
         ])
         ..toApply = {themeKey: 'dark'};
-      await openSettings(tester, settings, files: FakeFiles(openAnswer: file));
+      await showSettings(tester, settings, files: FakeFiles(openAnswer: file));
 
-      await tapRow(tester, importTitle);
+      await tapLink(tester, 'Restore');
 
       expect(settings.previewed, file);
       expect(find.text(importPreviewTitle), findsOneWidget);
-      expect(find.text('•  Theme: Light → Dark'), findsOneWidget);
-      expect(find.text('•  New workflow: Compress'), findsOneWidget);
+      expect(find.text('Theme: Light → Dark'), findsOneWidget);
+      expect(find.text('New workflow: Compress'), findsOneWidget);
       expect(find.text(importFooter), findsOneWidget);
       expect(settings.applied, 0,
           reason: 'nothing is written before confirming');
 
-      await tester.tap(find.widgetWithText(FilledButton, 'Import'));
-      await tester.pumpAndSettle();
+      await press(tester, 'Restore');
 
       expect(settings.applied, 1);
-      expect(find.text('1 setting imported'), findsOneWidget);
+      expect(find.text('1 setting restored'), findsOneWidget);
       expect(brightness(tester), Brightness.dark,
           reason: 'the imported theme applies at once');
+    });
+
+    testWidgets('a uniform from the file is put on at once', (tester) async {
+      final settings = FakeSettings()
+        ..preview = BackupPreviewResult(changes: [
+          change(BackupChangeKind.addSetting, uniformKey, to: 'forest'),
+        ])
+        ..toApply = {uniformKey: 'forest'};
+      await showSettings(tester, settings, files: FakeFiles(openAnswer: file));
+
+      await tapLink(tester, 'Restore');
+      expect(find.text('Uniform: Forest'), findsOneWidget);
+      await press(tester, 'Restore');
+
+      final palette = tester.element(find.byType(SettingsScreen)).palette;
+      expect(palette.field, Uniform.forest.field);
     });
 
     testWidgets('cancelling the preview writes nothing', (tester) async {
@@ -207,11 +206,10 @@ void main() {
         ..preview = BackupPreviewResult(changes: [
           change(BackupChangeKind.addSetting, themeKey, to: 'dark'),
         ]);
-      await openSettings(tester, settings, files: FakeFiles(openAnswer: file));
+      await showSettings(tester, settings, files: FakeFiles(openAnswer: file));
 
-      await tapRow(tester, importTitle);
-      await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
-      await tester.pumpAndSettle();
+      await tapLink(tester, 'Restore');
+      await press(tester, 'Cancel');
 
       expect(settings.applied, 0);
     });
@@ -220,10 +218,10 @@ void main() {
       testWidgets('a refused file says why: ${refusal.name}', (tester) async {
         final settings = FakeSettings()
           ..preview = BackupPreviewResult(refusal: refusal);
-        await openSettings(tester, settings,
+        await showSettings(tester, settings,
             files: FakeFiles(openAnswer: file));
 
-        await tapRow(tester, importTitle);
+        await tapLink(tester, 'Restore');
 
         expect(find.text(refusalMessage(refusal)), findsOneWidget);
         expect(find.text(importPreviewTitle), findsNothing);
@@ -233,9 +231,9 @@ void main() {
 
     testWidgets('a file that changes nothing says so', (tester) async {
       final settings = FakeSettings();
-      await openSettings(tester, settings, files: FakeFiles(openAnswer: file));
+      await showSettings(tester, settings, files: FakeFiles(openAnswer: file));
 
-      await tapRow(tester, importTitle);
+      await tapLink(tester, 'Restore');
 
       expect(find.text(importNothingMessage), findsOneWidget);
       expect(settings.applied, 0);
@@ -244,10 +242,10 @@ void main() {
     testWidgets('a file too large to read is refused before the core',
         (tester) async {
       final settings = FakeSettings();
-      await openSettings(tester, settings,
+      await showSettings(tester, settings,
           files: FakeFiles(openError: PlatformException(code: 'tooLarge')));
 
-      await tapRow(tester, importTitle);
+      await tapLink(tester, 'Restore');
 
       expect(find.text(refusalMessage(BackupRefusal.tooLarge)), findsOneWidget);
       expect(settings.previewed, isNull);
@@ -255,9 +253,9 @@ void main() {
 
     testWidgets('cancelling the picker does nothing', (tester) async {
       final settings = FakeSettings();
-      await openSettings(tester, settings, files: FakeFiles());
+      await showSettings(tester, settings, files: FakeFiles());
 
-      await tapRow(tester, importTitle);
+      await tapLink(tester, 'Restore');
 
       expect(settings.previewed, isNull);
       expect(find.byType(SnackBar), findsNothing);

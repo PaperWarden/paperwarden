@@ -5,9 +5,13 @@ import 'package:flutter/material.dart';
 import '../src/rust/api/settings.dart' show PinResult;
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/shapes.dart';
 import 'app_lock.dart' show maxPinDigits, minPinDigits;
 
-/// Asks for a PIN on its own keypad, so no keyboard app sees it.
+/// A sheet that asks for a PIN on its own keypad, so no keyboard app sees it.
+/// Each digit sews on a button.
 ///
 /// [onPin] says whether the PIN was accepted. After a wrong one the pad
 /// clears, says so, and waits as long as it is told to.
@@ -18,7 +22,9 @@ class PinPad extends StatefulWidget {
     this.message,
     required this.onPin,
     this.wait = 0,
+    this.help,
     this.extra,
+    this.leading = Leading.back,
   });
 
   final String title;
@@ -30,8 +36,12 @@ class PinPad extends StatefulWidget {
   /// Seconds to wait before the first try.
   final int wait;
 
-  /// Shown under the keypad.
+  /// What to do about a forgotten PIN: shown after a wrong one.
+  final String? help;
+
+  /// Another way in, under the digits.
   final Widget? extra;
+  final Leading leading;
 
   @override
   State<PinPad> createState() => _PinPadState();
@@ -83,126 +93,114 @@ class _PinPadState extends State<PinPad> {
     _countDown();
   }
 
-  String get _status {
-    if (_wait > 0) {
-      final time = _wait >= 60
-          ? '${(_wait / 60).ceil()} min'
-          : '$_wait second${_wait == 1 ? '' : 's'}';
-      return 'Too many wrong PINs. Try again in $time.';
+  String get _time {
+    if (_wait >= 60) {
+      final minutes = (_wait / 60).ceil();
+      return '$minutes minute${minutes == 1 ? '' : 's'}';
     }
-    if (_busy) return 'Checking…';
-    if (_wrong && _pin.isEmpty) return "That PIN isn't right.";
-    return widget.message ?? '';
+    return '$_wait second${_wait == 1 ? '' : 's'}';
   }
 
   @override
   Widget build(BuildContext context) {
+    final waiting = _wait > 0;
+    final wrong = _wrong && _pin.isEmpty;
+    final open = !_busy && !waiting;
+    final message = _busy ? 'Checking…' : widget.message ?? '';
+    return SheetScreen(
+      title: waiting ? 'Too many wrong PINs' : widget.title,
+      leading: widget.leading,
+      above: _Keypad(
+        onDigit: open && _pin.length < maxPinDigits
+            ? (digit) => setState(() => _pin += digit)
+            : null,
+        onDelete: open && _pin.isNotEmpty
+            ? () => setState(() => _pin = _pin.substring(0, _pin.length - 1))
+            : null,
+        onOk: open && _pin.length >= minPinDigits ? _submit : null,
+      ),
+      children: [
+        if (waiting)
+          Semantics(liveRegion: true, child: Text('Try again in $_time.'))
+        else if (wrong && !_busy)
+          const Mistake('Wrong PIN. Try again.', top: 0)
+        else
+          Text(message),
+        const SizedBox(height: Space.xl),
+        _Buttons(_pin.length),
+        if (widget.extra != null && !waiting) ...[
+          const SizedBox(height: Space.sm),
+          widget.extra!,
+        ],
+        if (widget.help != null && (waiting || wrong)) Hint(widget.help!),
+      ],
+    );
+  }
+}
+
+/// One button for each digit typed.
+class _Buttons extends StatelessWidget {
+  const _Buttons(this.count);
+
+  final int count;
+
+  @override
+  Widget build(BuildContext context) {
     final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final open = !_busy && _wait <= 0;
-    Widget key(String digit) => _Key(
-          label: digit,
-          onTap: open && _pin.length < maxPinDigits
-              ? () => setState(() => _pin += digit)
-              : null,
-          child: Text(digit, style: text.headlineSmall),
-        );
-    return Center(
-      child: SingleChildScrollView(
-        padding: const EdgeInsets.all(Space.lg),
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 320),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Semantics(
-                header: true,
-                child: Text(
-                  widget.title,
-                  textAlign: TextAlign.center,
-                  style: text.titleLarge,
-                ),
-              ),
-              const SizedBox(height: Space.sm),
-              Semantics(
-                liveRegion: _wrong || _wait > 0,
-                child: Text(
-                  _status,
-                  textAlign: TextAlign.center,
-                  style: text.bodyMedium?.copyWith(
-                    color: (_wrong && _pin.isEmpty) || _wait > 0
-                        ? palette.accent
-                        : palette.textSecondary,
+    return Semantics(
+      label: '$count digits entered',
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 24),
+        child: Wrap(
+          spacing: Space.md,
+          runSpacing: Space.sm,
+          children: [
+            for (var i = 0; i < count; i++)
+              TweenAnimationBuilder<double>(
+                key: ValueKey(i),
+                tween: Tween(begin: 0.4, end: 1),
+                duration: Motion.of(context, Motion.quick),
+                curve: Curves.easeOut,
+                builder: (context, scale, child) =>
+                    Transform.scale(scale: scale, child: child),
+                child: CustomPaint(
+                  size: const Size.square(24),
+                  painter: CoatButtonPainter(
+                    color: palette.text,
+                    holes: palette.background,
                   ),
                 ),
               ),
-              const SizedBox(height: Space.lg),
-              Semantics(
-                label: '${_pin.length} digits entered',
-                child: SizedBox(
-                  height: 16,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      for (var i = 0; i < _pin.length; i++)
-                        Container(
-                          width: 12,
-                          height: 12,
-                          margin: const EdgeInsets.symmetric(horizontal: 4),
-                          decoration: BoxDecoration(
-                            color: palette.text,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ),
-              const SizedBox(height: Space.lg),
-              for (final row in ['123', '456', '789'])
-                Row(children: [for (final digit in row.split('')) key(digit)]),
-              Row(children: [
-                _Key(
-                  label: 'Delete',
-                  onTap: open && _pin.isNotEmpty
-                      ? () => setState(
-                            () => _pin = _pin.substring(0, _pin.length - 1),
-                          )
-                      : null,
-                  child: const Icon(Icons.backspace_outlined),
-                ),
-                key('0'),
-                _Key(
-                  label: 'OK',
-                  onTap: open && _pin.length >= minPinDigits ? _submit : null,
-                  child: const Icon(Icons.check),
-                ),
-              ]),
-              if (widget.extra != null) ...[
-                const SizedBox(height: Space.lg),
-                widget.extra!,
-              ],
-            ],
-          ),
+          ],
         ),
       ),
     );
   }
 }
 
-class _Key extends StatelessWidget {
-  const _Key({required this.label, required this.onTap, required this.child});
+/// Twelve ruled keys across the bottom of the sheet.
+class _Keypad extends StatelessWidget {
+  const _Keypad({
+    required this.onDigit,
+    required this.onDelete,
+    required this.onOk,
+  });
 
-  final String label;
-  final VoidCallback? onTap;
-  final Widget child;
+  final ValueChanged<String>? onDigit;
+  final VoidCallback? onDelete;
+  final VoidCallback? onOk;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    return Expanded(
-      child: Padding(
-        padding: const EdgeInsets.all(Space.xs),
+    final text = Theme.of(context).textTheme;
+    // A low screen keeps room for the title above.
+    final height =
+        ((MediaQuery.sizeOf(context).height - 300) / 4).clamp(tapTarget, 76.0);
+    final line = BorderSide(color: palette.line);
+    Widget key(int column, String label, VoidCallback? onTap, Widget child,
+        {Color? color}) {
+      return Expanded(
         child: Semantics(
           button: true,
           enabled: onTap != null,
@@ -210,20 +208,84 @@ class _Key extends StatelessWidget {
           excludeSemantics: true,
           onTap: onTap,
           child: Material(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(Radii.control),
-            clipBehavior: Clip.antiAlias,
+            color: color ?? (onTap == null ? palette.tint : palette.background),
             child: InkWell(
               onTap: onTap,
-              child: SizedBox(
-                height: 60,
-                child: Center(
-                  child:
-                      Opacity(opacity: onTap == null ? 0.4 : 1, child: child),
+              child: Container(
+                height: height,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  border: Border(
+                    top: line,
+                    left: column == 0 ? BorderSide.none : line,
+                  ),
                 ),
+                child: child,
               ),
             ),
           ),
+        ),
+      );
+    }
+
+    Widget digit(int column, String digit) => key(
+          column,
+          digit,
+          onDigit == null ? null : () => onDigit!(digit),
+          Text(
+            digit,
+            textScaler:
+                MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 1.5),
+            style: text.headlineLarge?.copyWith(
+              fontWeight: FontWeight.w700,
+              color: onDigit == null ? palette.textSecondary : palette.text,
+            ),
+          ),
+        );
+    return Material(
+      color: palette.background,
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (final row in const ['123', '456', '789'])
+              Row(
+                children: [
+                  for (var i = 0; i < 3; i++) digit(i, row[i]),
+                ],
+              ),
+            Row(
+              children: [
+                key(
+                  0,
+                  'Delete',
+                  onDelete,
+                  Icon(
+                    Icons.backspace_outlined,
+                    color:
+                        onDelete == null ? palette.textSecondary : palette.text,
+                  ),
+                ),
+                digit(1, '0'),
+                key(
+                  2,
+                  'OK',
+                  onOk,
+                  color: onOk == null ? palette.tint : palette.fill,
+                  Text(
+                    'OK',
+                    textScaler: MediaQuery.textScalerOf(context)
+                        .clamp(maxScaleFactor: 1.5),
+                    style: text.titleLarge?.copyWith(
+                      color:
+                          onOk == null ? palette.textSecondary : palette.onFill,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ],
         ),
       ),
     );

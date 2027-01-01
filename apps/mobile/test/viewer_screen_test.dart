@@ -10,13 +10,21 @@ import 'package:paperwarden/documents/document_copy.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/find_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
-import 'package:paperwarden/screens/files_screen.dart';
+import 'package:paperwarden/screens/papers_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart';
 import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/find.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 import 'package:paperwarden/widgets/document_notices.dart';
+import 'package:paperwarden/documents/pdf_tools_backend.dart';
+import 'package:paperwarden/screens/pdf_tool_screen.dart'
+    show pdfToolsBackendProvider;
+import 'package:paperwarden/src/rust/api/transform.dart';
+import 'package:paperwarden/widgets/document_pages.dart';
+import 'package:paperwarden/widgets/jacket.dart';
+
+import 'jacket_helpers.dart';
 
 /// A rendered page that records its release.
 class FakePage extends PageImage {
@@ -31,6 +39,9 @@ class FakePage extends PageImage {
     super.dispose();
   }
 }
+
+/// The counter under the pages.
+Finder _at(int page, int of) => find.text('$page of $of');
 
 BridgeError _error(BridgeErrorKind kind) =>
     BridgeError(kind: kind, message: 'test');
@@ -156,8 +167,8 @@ void main() {
         await show(tester, FakeBackend(onCheck: (_) => checking.future));
 
     expect(find.text(openingLabel), findsOneWidget);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
-    expect(find.widgetWithText(TextButton, 'Cancel'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsOneWidget);
+    expect(find.widgetWithText(PageButton, 'Cancel'), findsOneWidget);
     expect(backend.requested, isEmpty,
         reason: 'nothing renders before the check');
 
@@ -206,14 +217,14 @@ void main() {
         .position
         .pixels;
     final start = offset();
-    await tester.tap(find.byTooltip('Next match'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Next');
     expect(find.text('2 of 2'), findsOneWidget);
     expect(offset(), greaterThan(start));
-    await tester.tap(find.byTooltip('Next match'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Next');
     expect(find.text('1 of 2'), findsOneWidget);
     expect(offset(), start);
+    await press(tester, 'Previous');
+    expect(find.text('2 of 2'), findsOneWidget);
   });
 
   testWidgets('find: the keyboard does not learn the words', (tester) async {
@@ -243,13 +254,13 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(searching.isCancelled, isTrue);
-    expect(find.text('Report.pdf'), findsOneWidget);
-    expect(find.text(pageLabel(1, 3)), findsOneWidget);
+    expect(find.text('Report'), findsOneWidget);
+    expect(_at(1, 3), findsOneWidget);
   });
 
   final outcomes = <String, Future<PdfFindings> Function(ViewerCancel)>{
-    'Not found': (_) async => _findings([], without: 1),
-    'This PDF has no text to search, as in a scan': (_) async =>
+    'Not found in this PDF.': (_) async => _findings([], without: 1),
+    'This PDF has no text to search, as in a scan.': (_) async =>
         _findings([], without: 3),
     'This took too long and was stopped.': (_) async =>
         throw _error(BridgeErrorKind.timedOut),
@@ -267,7 +278,7 @@ void main() {
   }
 
   group('zoom', () {
-    // A phone: the page is 328 wide and 437 high at first.
+    // A phone: the page is 320 wide and 427 high at first.
     Future<FakeBackend> onPhone(WidgetTester tester,
         {FakeBackend? backend, FindBackend? finder}) async {
       tester.view.physicalSize = const Size(1080, 2340);
@@ -490,16 +501,16 @@ void main() {
       // Page 1 is now higher than the screen. Its lower part is still page 1.
       await tester.dragFrom(const Offset(180, 500), const Offset(0, -300));
       await tester.pumpAndSettle();
-      expect(find.text(pageLabel(1, 3)), findsOneWidget);
+      expect(_at(1, 3), findsOneWidget);
       for (final shown in [2, 3]) {
         await tester.tap(find.byTooltip('Next page'));
         await tester.pumpAndSettle();
-        expect(find.text(pageLabel(shown, 3)), findsOneWidget);
+        expect(_at(shown, 3), findsOneWidget);
       }
       for (final shown in [2, 1]) {
         await tester.tap(find.byTooltip('Previous page'));
         await tester.pumpAndSettle();
-        expect(find.text(pageLabel(shown, 3)), findsOneWidget);
+        expect(_at(shown, 3), findsOneWidget);
       }
     });
 
@@ -540,18 +551,86 @@ void main() {
       tester,
       FakeBackend(
         check: const DocumentCheck(
-          refusal: RefusalReason.passwordRequired,
+          refusal: RefusalReason.expandsTooMuch,
           notices: [],
         ),
       ),
     );
     await tester.pumpAndSettle();
 
-    expect(find.byType(DocumentRefusal), findsOneWidget);
     expect(find.text(refusedTitle), findsOneWidget);
-    expect(find.text(refusalReason(RefusalReason.passwordRequired)),
-        findsOneWidget);
+    expect(
+        find.text(refusalReason(RefusalReason.expandsTooMuch)), findsOneWidget);
+    expect(find.text(refusedFooter), findsOneWidget);
+    expect(find.byType(JacketBar), findsNothing);
     expect(backend.requested, isEmpty);
+  });
+
+  group('a PDF with a password', () {
+    late _FakeTools tools;
+    late FakeBackend backend;
+
+    Future<void> open(WidgetTester tester) async {
+      tools = _FakeTools();
+      var checks = 0;
+      backend = FakeBackend(
+        onCheck: (_) async => DocumentCheck(
+          refusal: checks++ == 0 ? RefusalReason.passwordRequired : null,
+          notices: const [],
+        ),
+      )..image = image;
+      await tester.pumpWidget(ProviderScope(
+        overrides: [
+          viewerBackendProvider.overrideWithValue(backend),
+          pdfToolsBackendProvider.overrideWithValue(tools),
+        ],
+        child: MaterialApp(
+          theme: AppTheme.light(),
+          home: const ViewerScreen(path: '/private/copy.pdf', name: 'A.pdf'),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('This paper has a password'), findsOneWidget);
+      expect(backend.requested, isEmpty);
+      expect(canPress(tester, 'Open paper'), isFalse);
+    }
+
+    Future<void> type(WidgetTester tester, String password) async {
+      await tester.enterText(find.byType(TextField), password);
+      await tester.pump();
+      await press(tester, 'Open paper');
+    }
+
+    testWidgets('opens with it, and the open copy goes when it closes',
+        (tester) async {
+      await open(tester);
+      await type(tester, 'rent');
+      expect(tools.asked, [(PdfTransformKind.decrypt, 'rent')]);
+      expect(_at(1, 3), findsOneWidget);
+      // What the other tools make of it would have no password.
+      expect(find.byTooltip('More'), findsNothing);
+      expect(tools.discarded, 0);
+      await tester.pumpWidget(const SizedBox());
+      expect(tools.discarded, 1);
+    });
+
+    testWidgets('a wrong one is forgotten and asked for again', (tester) async {
+      await open(tester);
+      tools.failWith = BridgeErrorKind.engineFailed;
+      await type(tester, 'nope');
+      expect(find.text('That password is not right.'), findsOneWidget);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
+      expect(backend.requested, isEmpty);
+      tools.failWith = BridgeErrorKind.timedOut;
+      await type(tester, 'rent');
+      expect(
+        find.text(failureReason(BridgeErrorKind.timedOut)),
+        findsOneWidget,
+      );
+    });
   });
 
   testWidgets('notices: shown above the first page only', (tester) async {
@@ -583,8 +662,8 @@ void main() {
     final backend = await show(tester, FakeBackend());
     await tester.pumpAndSettle();
 
-    expect(find.text('Report.pdf'), findsOneWidget);
-    expect(find.text(pageLabel(1, 3)), findsOneWidget);
+    expect(find.text('Report'), findsOneWidget);
+    expect(_at(1, 3), findsOneWidget);
     expect(find.byType(RawImage), findsOneWidget);
     final first = tester.getSemantics(find.byType(RawImage));
     expect(first.value, 'Text of page 1');
@@ -598,7 +677,7 @@ void main() {
     await tester.tap(find.byTooltip('Next page'));
     await tester.pumpAndSettle();
 
-    expect(find.text(pageLabel(3, 3)), findsOneWidget);
+    expect(_at(3, 3), findsOneWidget);
     expect(backend.requested, [0, 1, 2]);
     final next = tester.widget<IconButton>(
       find.widgetWithIcon(IconButton, Icons.chevron_right),
@@ -636,7 +715,7 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    expect(find.text(pageLabel(9, 12)), findsOneWidget);
+    expect(_at(9, 12), findsOneWidget);
     expect(first.disposed, isTrue);
     final held = backend.rendered.where((page) => !page.disposed);
     expect(held.length, lessThanOrEqualTo(kept));
@@ -645,7 +724,7 @@ void main() {
     final drawn = backend.requested.length;
     await tester.tap(find.byTooltip('Previous page'));
     await tester.pumpAndSettle();
-    expect(find.text(pageLabel(8, 12)), findsOneWidget);
+    expect(_at(8, 12), findsOneWidget);
     expect(backend.requested, hasLength(drawn));
   });
 
@@ -678,20 +757,20 @@ void main() {
         await tester.tap(find.byTooltip('Next page'));
         await tester.pumpAndSettle();
         final counter = tester
-            .widget<Text>(find.textContaining(RegExp(r'^Page \d+ of 12$')))
+            .widget<Text>(find.textContaining(RegExp(r'^\d+ of 12$')))
             .data!;
-        final shown = int.parse(counter.split(' ')[1]);
+        final shown = int.parse(counter.split(' ').first);
         expect(shown, anyOf(page, 12));
         if (shown == 12) break;
       }
-      expect(find.text(pageLabel(12, 12)), findsWidgets);
+      expect(_at(12, 12), findsWidgets);
       expect(button('Next page').onPressed, isNull);
 
       // Going back from the end moves the list and the counter.
       await tester.tap(find.byTooltip('Previous page'));
       await tester.pumpAndSettle();
       expect(button('Next page').onPressed, isNotNull);
-      expect(find.text(pageLabel(12, 12)), findsNothing);
+      expect(_at(12, 12), findsNothing);
     });
   }
 
@@ -702,14 +781,14 @@ void main() {
     await tester.drag(find.byType(CustomScrollView), const Offset(0, -1500));
     await tester.pumpAndSettle();
 
-    expect(find.text(pageLabel(2, 4)), findsOneWidget);
+    expect(_at(2, 4), findsOneWidget);
     expect(backend.requested.toSet(), {0, 1, 2, 3});
   });
 
   testWidgets('cancelled: stopping while opening', (tester) async {
     await show(tester, FakeBackend(onCheck: _untilCancelled));
 
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.tap(find.widgetWithText(PageButton, 'Cancel'));
     await tester.pumpAndSettle();
 
     expect(find.text(cancelledTitle), findsOneWidget);
@@ -734,16 +813,15 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
 
     expect(find.text('Drawing page 2 of 3…'), findsOneWidget);
-    await tester.ensureVisible(find.widgetWithText(TextButton, 'Cancel'));
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.ensureVisible(find.widgetWithText(PageButton, 'Cancel'));
+    await tester.tap(find.widgetWithText(PageButton, 'Cancel'));
     await tester.pumpAndSettle();
     expect(find.text(pageCancelled), findsOneWidget);
     expect(backend.cancels[1]!.isCancelled, isTrue);
 
     hold = false;
-    await tester
-        .ensureVisible(find.widgetWithText(OutlinedButton, 'Show page'));
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Show page'));
+    await tester.ensureVisible(find.widgetWithText(PageButton, 'Show page'));
+    await tester.tap(find.widgetWithText(PageButton, 'Show page'));
     await tester.pumpAndSettle();
     expect(find.byType(RawImage), findsOneWidget);
   });
@@ -784,9 +862,8 @@ void main() {
     expect(find.text(pageFailed), findsOneWidget);
 
     fail = false;
-    await tester
-        .ensureVisible(find.widgetWithText(OutlinedButton, 'Try again'));
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Try again'));
+    await tester.ensureVisible(find.widgetWithText(PageButton, 'Try again'));
+    await tester.tap(find.widgetWithText(PageButton, 'Try again'));
     await tester.pumpAndSettle();
     expect(find.byType(RawImage), findsOneWidget);
   });
@@ -847,8 +924,8 @@ void main() {
     });
   }
 
-  group('opening from Files', () {
-    Future<void> showFiles(WidgetTester tester, PickResult result) async {
+  group('opening from Papers', () {
+    Future<void> showPapers(WidgetTester tester, PickResult result) async {
       final backend = FakeBackend()..image = image;
       await tester.pumpWidget(ProviderScope(
         overrides: [
@@ -857,9 +934,10 @@ void main() {
         ],
         child: MaterialApp(
           theme: AppTheme.light(),
-          home: const Scaffold(body: FilesScreen()),
+          home: const Scaffold(body: PapersScreen()),
         ),
       ));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Open a PDF'));
       await tester.pumpAndSettle();
     }
@@ -868,7 +946,7 @@ void main() {
         (tester) async {
       final copy = _FakeCopy();
       final picked = await _picked(copy);
-      await showFiles(tester, picked);
+      await showPapers(tester, picked);
 
       expect(find.byType(ViewerScreen), findsOneWidget);
       expect(copy.closed, 0);
@@ -880,20 +958,45 @@ void main() {
     });
 
     testWidgets('a cancelled pick does nothing', (tester) async {
-      await showFiles(tester, const PickCancelled());
+      await showPapers(tester, const PickCancelled());
 
       expect(find.byType(ViewerScreen), findsNothing);
       expect(find.byType(SnackBar), findsNothing);
     });
 
     testWidgets('a failed pick says why', (tester) async {
-      await showFiles(tester, const PickFailed(PickFailure.tooLarge));
+      await showPapers(tester, const PickFailed(PickFailure.tooLarge));
 
       expect(find.byType(ViewerScreen), findsNothing);
       expect(
           find.text(pickFailureMessage(PickFailure.tooLarge)), findsOneWidget);
     });
   });
+}
+
+/// Unlocks, or fails with [failWith].
+class _FakeTools implements PdfToolsBackend {
+  final asked = <(PdfTransformKind, String)>[];
+  BridgeErrorKind? failWith;
+  var discarded = 0;
+
+  @override
+  Future<ResultPdf> transform(
+    String path,
+    PdfTransform transform,
+    ViewerCancel cancel,
+  ) async {
+    asked.add((transform.kind, transform.password));
+    if (failWith case final kind?) throw _error(kind);
+    return const ResultPdf(path: '/private/results/open.pdf', bytes: 9);
+  }
+
+  @override
+  Future<bool> save(ResultPdf result, String name) =>
+      throw UnimplementedError();
+
+  @override
+  void discard(ResultPdf result) => discarded++;
 }
 
 class _FakePicker extends DocumentPicker {

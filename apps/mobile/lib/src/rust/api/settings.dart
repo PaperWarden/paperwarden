@@ -122,6 +122,19 @@ abstract class SettingsStore implements RustOpaqueInterface {
   /// or [`BridgeErrorKind::Storage`] on a database error.
   Future<void> moveDocument({required PlatformInt64 id, String? folder});
 
+  /// Notes what was done to the guarded copy at `address`: how many places
+  /// were blacked out, whether hidden details were removed, and whether it
+  /// asks for a password.
+  ///
+  /// # Errors
+  ///
+  /// [`BridgeErrorKind::Storage`] on a database error.
+  Future<void> noteProtection(
+      {required String address,
+      required int blackedOut,
+      required bool cleaned,
+      required bool locked});
+
   /// Seconds until a PIN may be tried.
   ///
   /// # Errors
@@ -415,6 +428,15 @@ class LibraryDocument {
   /// When it was last used, in seconds since the Unix epoch.
   final PlatformInt64 usedAt;
 
+  /// If it is guarded, how many places were blacked out.
+  final int blackedOut;
+
+  /// If it is guarded, whether its hidden details were removed.
+  final bool cleaned;
+
+  /// If it is guarded, whether it asks for a password.
+  final bool locked;
+
   const LibraryDocument({
     required this.id,
     required this.address,
@@ -422,6 +444,9 @@ class LibraryDocument {
     required this.source,
     this.folder,
     required this.usedAt,
+    required this.blackedOut,
+    required this.cleaned,
+    required this.locked,
   });
 
   @override
@@ -431,7 +456,10 @@ class LibraryDocument {
       name.hashCode ^
       source.hashCode ^
       folder.hashCode ^
-      usedAt.hashCode;
+      usedAt.hashCode ^
+      blackedOut.hashCode ^
+      cleaned.hashCode ^
+      locked.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -443,7 +471,10 @@ class LibraryDocument {
           name == other.name &&
           source == other.source &&
           folder == other.folder &&
-          usedAt == other.usedAt;
+          usedAt == other.usedAt &&
+          blackedOut == other.blackedOut &&
+          cleaned == other.cleaned &&
+          locked == other.locked;
 }
 
 /// How a document came to be remembered (ADR-0009).

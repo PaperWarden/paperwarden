@@ -4,8 +4,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/app.dart';
 import 'package:paperwarden/legal/native_licenses.dart';
-import 'package:paperwarden/screens/settings_screen.dart';
-import 'package:paperwarden/widgets/grouped_list.dart';
+
+import 'jacket_helpers.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -36,30 +36,8 @@ void main() {
 
   testWidgets('Settings opens the open-source licences', (tester) async {
     await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
-    await tester.tap(find.descendant(
-      of: find.byType(NavigationBar),
-      matching: find.text('Settings'),
-    ));
-    await tester.pumpAndSettle();
-    final row = find.descendant(
-      of: find.byType(SettingsScreen),
-      matching: find.widgetWithText(ListRow, 'Open-source licenses'),
-    );
-    await tester.scrollUntilVisible(
-      row,
-      200,
-      scrollable: find
-          .descendant(
-            of: find.byType(SettingsScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first,
-    );
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(row);
-    await tester.pumpAndSettle();
-    await tester.tap(row);
-    await tester.pumpAndSettle();
+    await openSettings(tester);
+    await revealAndTap(tester, find.text('Licences'));
 
     expect(find.byType(LicensePage), findsOneWidget);
   });

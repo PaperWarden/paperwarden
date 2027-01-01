@@ -28,6 +28,34 @@ const noClean = PdfClean(
   comments: false,
 );
 
+/// A transform of [kind], with what the others need left at nothing.
+PdfTransform pdfTransform(
+  PdfTransformKind kind, {
+  int quarterTurns = 0,
+  int firstPage = 1,
+  int? lastPage,
+  String password = '',
+  String ownerPassword = '',
+  PdfCompressLevel compressLevel = PdfCompressLevel.balanced,
+  PdfClean clean = noClean,
+  Uint32List? order,
+  PdfSignature? signature,
+  PdfRedaction? redaction,
+}) =>
+    PdfTransform(
+      kind: kind,
+      quarterTurns: quarterTurns,
+      firstPage: firstPage,
+      lastPage: lastPage,
+      password: password,
+      ownerPassword: ownerPassword,
+      compressLevel: compressLevel,
+      clean: clean,
+      order: order ?? noOrder,
+      signature: signature,
+      redaction: redaction,
+    );
+
 /// Transforms and saves PDFs. [transform] throws [BridgeError] on failure.
 abstract interface class PdfToolsBackend {
   /// Applies [transform] to the PDF at [path], into a new file.

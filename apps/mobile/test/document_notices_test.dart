@@ -60,17 +60,6 @@ void main() {
     }
   });
 
-  testWidgets('a refusal explains why in plain words', (tester) async {
-    await tester.pumpWidget(_host(
-      const DocumentRefusal(RefusalReason.expandsTooMuch),
-    ));
-
-    expect(find.text(refusedTitle), findsOneWidget);
-    expect(
-        find.text(refusalReason(RefusalReason.expandsTooMuch)), findsOneWidget);
-    expect(find.text(refusedFooter), findsOneWidget);
-  });
-
   testWidgets('each notice is read as one announced block with a heading',
       (tester) async {
     final semantics = tester.ensureSemantics();
@@ -98,16 +87,12 @@ void main() {
     ('light', AppTheme.light()),
     ('dark', AppTheme.dark()),
   ]) {
-    testWidgets('notices and refusals meet text contrast in $name theme',
-        (tester) async {
+    testWidgets('notices meet text contrast in $name theme', (tester) async {
       await tester.pumpWidget(_host(
-        const Column(children: [
-          DocumentNotices([
-            DocumentNotice.repaired,
-            DocumentNotice.scripts,
-            DocumentNotice.webLinks,
-          ]),
-          DocumentRefusal(RefusalReason.encrypted),
+        const DocumentNotices([
+          DocumentNotice.repaired,
+          DocumentNotice.scripts,
+          DocumentNotice.webLinks,
         ]),
         theme: theme,
       ));

@@ -4,13 +4,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/ocr_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/ocr_screen.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -155,18 +157,15 @@ void main() {
         .setMockMethodCallHandler(SystemChannels.platform, null));
     await show(tester);
 
-    await tester.tap(find.text('Choose image'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Use image');
     expect(backend.read, ['/private/picked/image-0']);
     expect(find.text('Total 12.50\nThank you'), findsOneWidget);
-    expect(find.text(lowConfidenceNotice), findsNothing);
+    expect(find.textContaining(lowConfidenceNotice), findsNothing);
 
-    await tester.tap(find.text('Copy'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Copy');
     expect(clipboard, ['Total 12.50\nThank you']);
 
-    await tester.tap(find.text('Save as text'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save');
     expect(backend.saved, [('Total 12.50\nThank you', 'receipt-0.txt')]);
     expect(find.text(savedMessage), findsOneWidget);
   });
@@ -174,19 +173,17 @@ void main() {
   testWidgets('text read with low confidence is flagged', (tester) async {
     backend.answer = const RecognizedText(text: 'T0ta1 l2.5O', confidence: 41);
     await show(tester);
-    await tester.tap(find.text('Choose image'));
-    await tester.pumpAndSettle();
-    expect(find.text(lowConfidenceNotice), findsOneWidget);
+    await press(tester, 'Use image');
+    expect(find.textContaining(lowConfidenceNotice), findsOneWidget);
   });
 
   testWidgets('an image with no text says so', (tester) async {
     backend.answer = const RecognizedText(text: ' \n', confidence: 0);
     await show(tester, images: 2);
-    await tester.tap(find.text('Choose image'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Use image');
     expect(find.text(noTextTitle), findsOneWidget);
 
-    await tester.tap(find.text('Choose another image'));
+    await tester.tap(jacketButton('Use image'));
     await tester.pumpAndSettle();
     expect(backend.read, hasLength(2));
     expect(copies.first.closed, 1, reason: 'the first image is released');
@@ -195,8 +192,7 @@ void main() {
   testWidgets('a file that is not an image is refused', (tester) async {
     backend.failWith = BridgeErrorKind.refused;
     await show(tester);
-    await tester.tap(find.text('Choose image'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Use image');
     expect(find.text("Couldn't read this image"), findsOneWidget);
     expect(find.textContaining('PNG or JPEG'), findsOneWidget);
   });
@@ -205,16 +201,15 @@ void main() {
       (tester) async {
     backend.hold = Completer<void>();
     await show(tester);
-    await tester.tap(find.text('Choose image'));
+    await tester.tap(jacketButton('Use image'));
     await tester.pump();
     expect(find.text(readingTitle), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('Choose image'), findsOneWidget);
+    expect(canPress(tester, 'Use image'), isTrue);
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await goBack(tester);
     expect(copies.single.closed, 1);
   });
 }

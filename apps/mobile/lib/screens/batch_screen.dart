@@ -12,8 +12,13 @@ import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
-import '../widgets/tool_status.dart';
-import 'merge_screen.dart' show formatSize, saveFailedMessage;
+import '../widgets/first_page.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/password_field.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
 import 'viewer_screen.dart' show documentPickerProvider;
 
 /// The name offered when saving: "Report (batch).pdf".
@@ -29,11 +34,10 @@ String batchFileName(String name) {
 /// Why one PDF of a batch did not finish, in the user's words.
 String batchFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.refused =>
-        "Can't be opened: it isn't a PDF PaperWarden can read, has a "
-            'password, or is too large.',
+        "Can't be opened. It isn't a PDF, has a password or is too large.",
       BridgeErrorKind.unreadable => "The file couldn't be read.",
       BridgeErrorKind.timedOut => 'Took too long and was stopped.',
-      BridgeErrorKind.storage => 'Not enough space on this device.',
+      BridgeErrorKind.storage => 'Not enough space on this phone.',
       _ => 'Something went wrong. The original was not changed.',
     };
 
@@ -49,30 +53,31 @@ String? pickedSeveralMessage(PickedSeveral picked) {
   };
 }
 
-extension on BatchStep {
-  IconData get icon => switch (this) {
-        BatchStep.repair => Icons.build_outlined,
-        BatchStep.clean => Icons.cleaning_services_outlined,
-        BatchStep.rotate => Icons.rotate_right,
-        BatchStep.compress => Icons.compress,
-        BatchStep.protect => Icons.lock_outline,
-      };
+/// The steps as they are listed; they are done in the order of [BatchStep].
+const _listed = [
+  BatchStep.clean,
+  BatchStep.compress,
+  BatchStep.repair,
+  BatchStep.rotate,
+  BatchStep.protect,
+];
 
+extension on BatchStep {
   String get title => switch (this) {
         BatchStep.repair => 'Repair',
-        BatchStep.clean => 'Remove hidden data',
+        BatchStep.clean => 'Remove hidden details',
         BatchStep.rotate => 'Rotate pages',
         BatchStep.compress => 'Compress',
         BatchStep.protect => 'Add password',
       };
 
-  String get subtitle => switch (this) {
+  String get note => switch (this) {
         BatchStep.repair => 'Write damaged PDFs again',
-        BatchStep.clean => 'Properties, scripts and attached files. Comments '
-            'and links stay',
+        BatchStep.clean => 'Properties, comments, scripts and attached files. '
+            'Links stay',
         BatchStep.rotate => 'Turn every page',
         BatchStep.compress => 'Make photos and scans smaller',
-        BatchStep.protect => 'The same password for every PDF',
+        BatchStep.protect => 'The same one for every PDF',
       };
 }
 
@@ -97,9 +102,11 @@ final class _Choosing extends _Phase {
 }
 
 final class _Working extends _Phase {
-  const _Working(this.cancel, this.index);
+  const _Working(this.cancel, this.outcomes);
   final ViewerCancel cancel;
-  final int index;
+
+  /// Of the files that are finished.
+  final List<BatchOutcome> outcomes;
 }
 
 final class _Done extends _Phase {
@@ -119,9 +126,9 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
   var _saved = const <String, BatchPlan>{};
   var _picking = false;
   var _saving = false;
-  var _hidden = true;
+  var _savedAll = false;
   final _password = TextEditingController();
-  final _confirm = TextEditingController();
+  final _again = TextEditingController();
 
   /// Read once: `dispose` still needs it, and `ref` is gone by then.
   late final BatchRunner _runner;
@@ -130,8 +137,12 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
   void initState() {
     super.initState();
     _runner = ref.read(batchRunnerProvider);
+    _password.addListener(_typed);
+    _again.addListener(_typed);
     _loadSaved();
   }
+
+  void _typed() => setState(() {});
 
   @override
   void dispose() {
@@ -140,7 +151,7 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
       file.release();
     }
     _password.dispose();
-    _confirm.dispose();
+    _again.dispose();
     super.dispose();
   }
 
@@ -157,10 +168,6 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
     }
   }
 
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   Future<void> _loadSaved() async {
     try {
       final saved = await ref.read(savedBatchesProvider)?.all();
@@ -171,15 +178,18 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
   }
 
   Future<void> _saveSteps() async {
-    final name = await showDialog<String>(
-      context: context,
-      builder: (_) => const _NameDialog(),
+    final name = await showPaperSheet<String>(
+      context,
+      title: 'Save these steps',
+      note: 'A password is never saved. You type it each time.',
+      rule: false,
+      children: (_) => const [_StepsName()],
     );
     if (name == null || !mounted) return;
     try {
       await ref.read(savedBatchesProvider)?.save(name, _plan);
     } on BridgeError {
-      if (mounted) _show("Couldn't save these steps");
+      if (mounted) say(context, "Couldn't save these steps");
     }
     await _loadSaved();
   }
@@ -188,7 +198,7 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
     try {
       await ref.read(savedBatchesProvider)?.delete(name);
     } on BridgeError {
-      if (mounted) _show("Couldn't delete these steps");
+      if (mounted) say(context, "Couldn't delete these steps");
     }
     await _loadSaved();
   }
@@ -208,19 +218,23 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
       _picking = false;
       _files.addAll(picked.files);
     });
-    if (pickedSeveralMessage(picked) case final message?) _show(message);
+    if (pickedSeveralMessage(picked) case final message?) say(context, message);
   }
 
   bool get _ready =>
       _files.isNotEmpty &&
       _plan.steps.isNotEmpty &&
       (!_plan.steps.contains(BatchStep.protect) ||
-          (_password.text.isNotEmpty && _password.text == _confirm.text));
+          NewPassword.ready(_password, _again));
 
   Future<void> _run() async {
     FocusScope.of(context).unfocus();
     final cancel = ViewerCancel();
-    setState(() => _phase = _Working(cancel, 0));
+    setState(() {
+      _phase = _Working(cancel, const []);
+      _savedAll = false;
+    });
+    final ended = <BatchOutcome>[];
     final outcomes = await _runner.run(
       [
         for (final (index, file) in _files.indexed)
@@ -233,8 +247,9 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
       _plan,
       _password.text,
       cancel,
-      onStart: (index) {
-        if (mounted) setState(() => _phase = _Working(cancel, index));
+      onEnd: (outcome) {
+        ended.add(outcome);
+        if (mounted) setState(() => _phase = _Working(cancel, [...ended]));
       },
     );
     final next = outcomes.isEmpty
@@ -249,12 +264,13 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
       // Passwords are not kept once used.
       if (next is _Done) {
         _password.clear();
-        _confirm.clear();
+        _again.clear();
       }
     });
   }
 
-  Future<void> _saveAll(List<BatchDone> done) async {
+  Future<bool> _saveAll(List<BatchDone> done) async {
+    if (_saving || done.isEmpty) return false;
     setState(() => _saving = true);
     String? message;
     try {
@@ -262,7 +278,8 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
         for (final one in done)
           (file: one.result, name: batchFileName(one.input.name)),
       ]);
-      if (saved != null) {
+      if (saved != null && mounted) {
+        _savedAll = true;
         message = saved == 1 ? 'Saved 1 PDF' : 'Saved $saved PDFs';
         // The folder's files are not remembered: no lasting access is kept.
         noteSaved(
@@ -274,159 +291,107 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
       }
     } on SaveAllFailed catch (error) {
       message = 'Saving stopped after ${error.saved} of ${done.length} PDFs. '
-          'Check there is space on the device, then try again.';
+          'Check there is space on the phone, then try again.';
     } on PlatformException {
       message = saveFailedMessage;
     }
-    if (!mounted) return;
+    if (!mounted) return false;
     setState(() => _saving = false);
-    if (message != null) _show(message);
+    if (message != null) say(context, message);
+    return _savedAll;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: const Text('Batch')),
-      body: SafeArea(
-        child: switch (phase) {
-          _Choosing() => _choosing(context),
-          _Working(:final cancel, :final index) => ToolStatus(
-              busy: true,
-              title: 'Working on PDF ${index + 1} of ${_files.length}…',
-              body: _files[index].name,
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: cancel.cancel,
-                child: const Text('Stop'),
-              ),
-            ),
-          _Done() => _done(context, phase),
-        },
-      ),
-    );
-  }
+  Widget build(BuildContext context) => switch (_phase) {
+        _Choosing() => _files.isEmpty
+            ? ToolStart(
+                title: 'Several PDFs at once',
+                message: 'Do the same to up to $maxBatchFiles PDFs, and save '
+                    'the copies together.',
+                drawing: ToolDrawing.merge,
+                action: JacketAction('Choose PDFs', _picking ? null : _add),
+              )
+            : _choosing(context),
+        final _Working working => _working(working),
+        final _Done done => _done(done),
+      };
 
-  Widget _heading(BuildContext context, String title) => Semantics(
-        header: true,
-        child: Text(title, style: Theme.of(context).textTheme.titleMedium),
-      );
+  String _nameOf(int index) =>
+      paperName(_files[index].name ?? 'PDF ${index + 1}');
 
   Widget _choosing(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
     final canSave = ref.watch(savedBatchesProvider) != null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    final count = _files.length;
+    return SheetScreen(
+      title: 'Several PDFs at once',
+      actions: [
+        if (canSave)
+          LinkButton(
+            'Save steps',
+            onPressed: _plan.steps.isEmpty ? null : _saveSteps,
+          ),
+      ],
+      jacket: JacketBar(
+        JacketAction(
+          'Start with ${count == 1 ? '1 PDF' : '$count PDFs'}',
+          _ready ? _run : null,
+        ),
+      ),
       children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              Text(
-                'Do the same to several PDFs at once. You get new copies; the '
-                'originals are not changed. A digitally signed PDF is no '
-                'longer signed in its copy.',
-                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
+        for (final (index, file) in _files.indexed)
+          FileRow(
+            key: ObjectKey(file),
+            path: file.path,
+            name: _nameOf(index),
+            size: formatSize(file.size),
+            trailing: [
+              IconButton(
+                tooltip: 'Remove ${_nameOf(index)}',
+                icon: const Icon(Icons.close),
+                onPressed: () =>
+                    setState(() => _files.removeAt(index).release()),
               ),
-              const SizedBox(height: Space.lg),
-              _heading(context, 'PDFs (${_files.length} of $maxBatchFiles)'),
-              const SizedBox(height: Space.sm),
-              if (_files.isEmpty)
-                Text(
-                  'Add the PDFs to work on.',
-                  style:
-                      text.bodyMedium?.copyWith(color: palette.textSecondary),
-                ),
-              for (final (index, file) in _files.indexed)
-                Card(
-                  key: ObjectKey(file),
-                  color: palette.surface,
-                  margin: const EdgeInsets.only(bottom: Space.sm),
-                  child: ListTile(
-                    title: Text(
-                      file.name ?? 'PDF ${index + 1}',
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(formatSize(file.size)),
-                    trailing: IconButton(
-                      tooltip: 'Remove',
-                      icon: const Icon(Icons.close),
-                      onPressed: () =>
-                          setState(() => _files.removeAt(index).release()),
-                    ),
-                  ),
-                ),
-              const SizedBox(height: Space.lg),
-              _heading(context, 'Steps'),
-              if (_saved.isNotEmpty) ...[
-                const SizedBox(height: Space.sm),
-                Wrap(
-                  spacing: Space.sm,
-                  children: [
-                    for (final MapEntry(key: name, value: plan)
-                        in _saved.entries)
-                      InputChip(
-                        label: Text(name),
-                        tooltip: 'Use these steps',
-                        onPressed: () => setState(() => _plan = plan),
-                        deleteButtonTooltipMessage: 'Delete $name',
-                        onDeleted: () => _deleteSteps(name),
-                      ),
-                  ],
+            ],
+          ),
+        LinkButton(
+          'Add PDFs',
+          onPressed: _picking || count >= maxBatchFiles ? null : _add,
+          alignment: Alignment.centerLeft,
+        ),
+        if (_saved.isNotEmpty) ...[
+          const SectionLabel('Saved steps'),
+          for (final MapEntry(key: name, value: plan) in _saved.entries)
+            PaperRow(
+              title: name,
+              link: 'Use',
+              onTap: () => setState(() => _plan = plan),
+              trailing: [
+                IconButton(
+                  tooltip: 'Delete $name',
+                  icon: const Icon(Icons.close),
+                  onPressed: () => _deleteSteps(name),
                 ),
               ],
-              for (final step in BatchStep.values) ..._step(context, step),
-              if (canSave)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: TextButton.icon(
-                    onPressed: _plan.steps.isEmpty ? null : _saveSteps,
-                    icon: const Icon(Icons.bookmark_add_outlined),
-                    label: const Text('Save these steps'),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(Space.lg),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed:
-                      _picking || _files.length >= maxBatchFiles ? null : _add,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add PDFs'),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _ready ? _run : null,
-                  icon: const Icon(Icons.play_arrow),
-                  label: const Text('Start'),
-                ),
-              ),
-            ],
-          ),
-        ),
+            ),
+        ],
+        const SectionLabel('Do this to each one'),
+        for (final step in _listed) ..._step(step),
+        const Hint('A digitally signed PDF is no longer signed in its copy.'),
       ],
     );
   }
 
-  List<Widget> _step(BuildContext context, BatchStep step) {
+  List<Widget> _step(BatchStep step) {
     final on = _plan.steps.contains(step);
+    Widget under(Widget child) => Padding(
+          padding: const EdgeInsets.symmetric(vertical: Space.lg),
+          child: child,
+        );
     return [
-      SwitchListTile(
-        contentPadding: EdgeInsets.zero,
-        secondary: Icon(step.icon),
-        title: Text(step.title),
-        subtitle: Text(step.subtitle),
-        value: on,
+      TickRow(
+        title: step.title,
+        note: step.note,
+        on: on,
         onChanged: (value) => setState(() {
           _plan = _plan.copyWith(
             steps:
@@ -435,167 +400,152 @@ class _BatchScreenState extends ConsumerState<BatchScreen> {
         }),
       ),
       if (on && step == BatchStep.rotate)
-        SegmentedButton<int>(
-          segments: const [
-            ButtonSegment(
-                value: 1, icon: Icon(Icons.rotate_right), label: Text('Right')),
-            ButtonSegment(value: 2, label: Text('180°')),
-            ButtonSegment(
-                value: 3, icon: Icon(Icons.rotate_left), label: Text('Left')),
-          ],
-          selected: {_plan.quarterTurns},
-          onSelectionChanged: (value) => setState(
-            () => _plan = _plan.copyWith(quarterTurns: value.single),
+        under(
+          CellBar(
+            values: const [3, 2, 1],
+            label: (turns) => const ['Right', '180°', 'Left'][turns - 1],
+            chosen: _plan.quarterTurns,
+            onChosen: (turns) => setState(
+              () => _plan = _plan.copyWith(quarterTurns: turns),
+            ),
           ),
         ),
       if (on && step == BatchStep.compress)
-        SegmentedButton<PdfCompressLevel>(
-          segments: const [
-            ButtonSegment(
-                value: PdfCompressLevel.balanced, label: Text('Balanced')),
-            ButtonSegment(
-                value: PdfCompressLevel.smallest, label: Text('Smallest')),
-          ],
-          selected: {_plan.level},
-          onSelectionChanged: (value) =>
-              setState(() => _plan = _plan.copyWith(level: value.single)),
+        under(
+          CellBar(
+            values: const [
+              PdfCompressLevel.balanced,
+              PdfCompressLevel.smallest,
+            ],
+            label: (level) =>
+                level == PdfCompressLevel.balanced ? 'Balanced' : 'Smallest',
+            chosen: _plan.level,
+            onChosen: (level) =>
+                setState(() => _plan = _plan.copyWith(level: level)),
+          ),
         ),
-      if (on && step == BatchStep.protect) ...[
-        const SizedBox(height: Space.sm),
-        _passwordField('Password', _password),
-        const SizedBox(height: Space.md),
-        _passwordField(
-          'Confirm password',
-          _confirm,
-          error: _confirm.text.isNotEmpty && _password.text != _confirm.text
-              ? "The passwords don't match"
-              : null,
-        ),
-      ],
+      if (on && step == BatchStep.protect)
+        under(NewPassword(password: _password, again: _again)),
     ];
   }
 
-  Widget _passwordField(
-    String label,
-    TextEditingController controller, {
-    String? error,
-  }) =>
-      TextField(
-        controller: controller,
-        obscureText: _hidden,
-        autocorrect: false,
-        enableSuggestions: false,
-        enableIMEPersonalizedLearning: false,
-        keyboardType: TextInputType.visiblePassword,
-        onChanged: (_) => setState(() {}),
-        decoration: InputDecoration(
-          labelText: label,
-          errorText: error,
-          border: const OutlineInputBorder(),
-          suffixIcon: IconButton(
-            tooltip: _hidden ? 'Show password' : 'Hide password',
-            icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
-            onPressed: () => setState(() => _hidden = !_hidden),
+  Widget _working(_Working phase) {
+    final ready = phase.outcomes.whereType<BatchDone>().length;
+    final at = phase.outcomes.length;
+    return PopScope(
+      // Going back stops, and shows what is ready.
+      canPop: false,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) phase.cancel.cancel();
+      },
+      child: SheetScreen(
+        title: '$ready of ${_files.length} PDFs ready',
+        leading: Leading.none,
+        above: PlainBar('Stop', phase.cancel.cancel),
+        children: [
+          const ThickRule(),
+          for (final (index, file) in _files.indexed)
+            index < at
+                ? _outcome(index, phase.outcomes[index])
+                : _row(
+                    index,
+                    formatSize(file.size),
+                    index == at ? 'Working' : 'Waiting',
+                  ),
+        ],
+      ),
+    );
+  }
+
+  Widget _row(int index, String note, String status, {bool bad = false}) =>
+      FirstPage(
+        _files[index].path,
+        key: ObjectKey(_files[index]),
+        width: PageSlot.width,
+        builder: (context, page) => PaperRow(
+          page: true,
+          leading: PageSlot(
+            aspectRatio: aspectOf(page),
+            child: page == null ? null : PagePicture(page),
           ),
+          title: _nameOf(index),
+          maxLines: 2,
+          note: note,
+          trailing: [
+            Padding(
+              padding: const EdgeInsets.only(left: Space.sm),
+              child: Text(
+                status,
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: bad ? context.palette.danger : null,
+                    ),
+              ),
+            ),
+          ],
         ),
       );
 
-  Widget _done(BuildContext context, _Done phase) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
+  Widget _outcome(int index, BatchOutcome outcome) => switch (outcome) {
+        BatchDone(:final input, :final result) => _row(
+            index,
+            'Was ${formatSize(input.size)}, now ${formatSize(result.bytes)}',
+            'Ready',
+          ),
+        BatchUnchanged() => _row(
+            index,
+            'Already compact, so there is no new copy.',
+            'No change',
+          ),
+        BatchFailed(:final kind) =>
+          _row(index, batchFailureReason(kind), 'Skipped', bad: true),
+      };
+
+  Widget _done(_Done phase) {
     final done = phase.done;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              Semantics(
-                liveRegion: true,
-                header: true,
-                child: Text(
-                  '${done.length} of ${_files.length} PDFs ready',
-                  style: text.titleLarge?.copyWith(color: palette.text),
+    return AsksToLeave(
+      saved: _savedAll || done.isEmpty,
+      message: 'The new copies will be deleted. Your originals stay as they '
+          'are.',
+      save: () => _saveAll(done),
+      child: SheetScreen(
+        title: '${done.length} of ${_files.length} PDFs ready',
+        leading: Leading.close,
+        jacket: JacketBar(
+          _savedAll
+              ? JacketAction('Done', () => Navigator.of(context).pop())
+              : JacketAction(
+                  'Save to folder',
+                  done.isEmpty || _saving ? null : () => _saveAll(done),
                 ),
-              ),
-              const SizedBox(height: Space.xs),
-              Text(
-                [
-                  if (phase.stopped) 'You stopped before the last one.',
-                  if (done.isNotEmpty)
-                    'Save them to keep them: they are deleted when you leave '
-                        'this screen.',
-                ].join(' '),
-                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-              ),
-              const SizedBox(height: Space.md),
-              for (final outcome in phase.outcomes)
-                Card(
-                  color: palette.surface,
-                  margin: const EdgeInsets.only(bottom: Space.sm),
-                  child: ListTile(
-                    leading: switch (outcome) {
-                      BatchDone() =>
-                        Icon(Icons.check_circle_outline, color: palette.accent),
-                      BatchUnchanged() => Icon(Icons.remove_circle_outline,
-                          color: palette.textSecondary),
-                      BatchFailed() =>
-                        Icon(Icons.error_outline, color: palette.warning),
-                    },
-                    title: Text(outcome.input.name,
-                        overflow: TextOverflow.ellipsis),
-                    subtitle: Text(switch (outcome) {
-                      BatchDone(:final input, :final result) =>
-                        '${formatSize(input.size)} → '
-                            '${formatSize(result.bytes)}',
-                      BatchUnchanged() =>
-                        'Already compact, so there is no new copy.',
-                      BatchFailed(:final kind) => batchFailureReason(kind),
-                    }),
-                  ),
-                ),
-            ],
-          ),
+          second: JacketAction('Back', () {
+            _leave(phase);
+            setState(() => _phase = const _Choosing());
+          }),
         ),
-        Padding(
-          padding: const EdgeInsets.all(Space.lg),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: () {
-                    _leave(phase);
-                    setState(() => _phase = const _Choosing());
-                  },
-                  child: const Text('Back'),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed:
-                      done.isEmpty || _saving ? null : () => _saveAll(done),
-                  icon: const Icon(Icons.folder_open),
-                  label: const Text('Save to folder'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
+        children: [
+          const ThickRule(),
+          for (final (index, outcome) in phase.outcomes.indexed)
+            _outcome(index, outcome),
+          if (phase.stopped) const Hint('You stopped before the last one.'),
+          if (done.isNotEmpty && !_savedAll)
+            const Hint(
+              'Save them now. They are deleted when you leave this screen.',
+            ),
+        ],
+      ),
     );
   }
 }
 
-class _NameDialog extends StatefulWidget {
-  const _NameDialog();
+/// A name for the steps, and Save.
+class _StepsName extends StatefulWidget {
+  const _StepsName();
 
   @override
-  State<_NameDialog> createState() => _NameDialogState();
+  State<_StepsName> createState() => _StepsNameState();
 }
 
-class _NameDialogState extends State<_NameDialog> {
+class _StepsNameState extends State<_StepsName> {
   final _name = TextEditingController();
 
   @override
@@ -610,33 +560,19 @@ class _NameDialogState extends State<_NameDialog> {
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Save these steps'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text('A password is never saved: you type it each time.'),
-            const SizedBox(height: Space.md),
-            TextField(
-              controller: _name,
-              autofocus: true,
-              maxLength: 25,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _save(),
-              decoration: const InputDecoration(
-                labelText: 'Name',
-                border: OutlineInputBorder(),
-              ),
-            ),
-          ],
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
+  Widget build(BuildContext context) => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            controller: _name,
+            autofocus: true,
+            maxLength: 25,
+            textInputAction: TextInputAction.done,
+            onSubmitted: (_) => _save(),
+            decoration: const InputDecoration(labelText: 'Name'),
           ),
-          TextButton(onPressed: _save, child: const Text('Save')),
+          const SizedBox(height: Space.sm),
+          OutlinedButton(onPressed: _save, child: const Text('Save')),
         ],
       );
 }

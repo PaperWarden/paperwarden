@@ -12,75 +12,67 @@ double contrast(Color a, Color b) {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
-const _aa = 4.5;
+/// WCAG AA for text, and for the edges of controls.
+const _text = 4.5;
+const _edge = 3.0;
 
 void main() {
-  for (final palette in [Palette.light, Palette.dark]) {
-    group('${palette.brightness.name} palette', () {
-      test('text meets WCAG AA on background and surface', () {
-        for (final ground in [palette.background, palette.surface]) {
-          expect(contrast(palette.text, ground), greaterThanOrEqualTo(_aa));
-          expect(
-            contrast(palette.textSecondary, ground),
-            greaterThanOrEqualTo(_aa),
-          );
-        }
-      });
+  for (final uniform in Uniform.values) {
+    for (final brightness in Brightness.values) {
+      final p = Palette.of(uniform, brightness);
+      group('${uniform.name}, ${brightness.name}', () {
+        test('every text meets WCAG AA on what it stands on', () {
+          for (final (name, ink, ground) in [
+            ('text on paper', p.text, p.background),
+            ('quiet text on paper', p.textSecondary, p.background),
+            ('quiet text on a key that is off', p.textSecondary, p.tint),
+            ('mistakes on paper', p.danger, p.background),
+            ('text on the field', p.onField, p.field),
+            ('text on a folder tab', p.text, p.tab),
+            ('text on a filled button', p.onFill, p.fill),
+            ('words on the jacket', Colors.white, p.jacket),
+            ('words on the strip of cloth', Colors.white, uniform.jacket),
+            ('ink on the badge', Cloth.ink, Cloth.badge),
+            ('ink on a page', Cloth.ink, Cloth.paper),
+            ('ink on the lock paper', Cloth.ink, p.lockPaper),
+          ]) {
+            expect(
+              contrast(ink, ground),
+              greaterThanOrEqualTo(_text),
+              reason: name,
+            );
+          }
+        });
 
-      test('brand accent meets WCAG AA as text', () {
-        for (final ground in [palette.background, palette.surface]) {
-          expect(contrast(palette.accent, ground), greaterThanOrEqualTo(_aa));
-        }
+        test('what can be pressed or is chosen can be told apart', () {
+          for (final (name, mark, ground) in [
+            ('the edge of a field or tick box', p.outline, p.background),
+            ('a filled button on paper', p.fill, p.background),
+            ('the badge on the jacket', Cloth.badge, p.jacket),
+            ('the tick on a strip', uniform.jacket, uniform.field),
+          ]) {
+            expect(
+              contrast(mark, ground),
+              greaterThanOrEqualTo(_edge),
+              reason: name,
+            );
+          }
+        });
       });
-
-      test('the warning color meets WCAG AA as text and icon', () {
-        for (final ground in [palette.background, palette.surface]) {
-          expect(contrast(palette.warning, ground), greaterThanOrEqualTo(_aa));
-        }
-      });
-
-      test('text on the brand fill meets WCAG AA', () {
-        expect(
-          contrast(palette.onBrand, palette.brandFill),
-          greaterThanOrEqualTo(_aa),
-        );
-      });
-
-      test('file-type badge labels meet WCAG AA', () {
-        for (final fill in [
-          palette.pdf,
-          palette.document,
-          palette.spreadsheet,
-          palette.image,
-          palette.other,
-        ]) {
-          expect(contrast(palette.onBrand, fill), greaterThanOrEqualTo(_aa));
-        }
-      });
-    });
+    }
   }
 
-  test('themes carry their palette and brightness', () {
-    final light = AppTheme.light();
-    final dark = AppTheme.dark();
-
-    expect(light.brightness, Brightness.light);
-    expect(dark.brightness, Brightness.dark);
-    expect(light.extension<Palette>(), Palette.light);
-    expect(dark.extension<Palette>(), Palette.dark);
-    expect(light.scaffoldBackgroundColor, Palette.light.background);
-    expect(dark.scaffoldBackgroundColor, Palette.dark.background);
-  });
-
-  test('selected navigation destination uses the brand accent', () {
-    for (final theme in [AppTheme.light(), AppTheme.dark()]) {
-      final accent = theme.extension<Palette>()!.accent;
-      final icon =
-          theme.navigationBarTheme.iconTheme!.resolve({WidgetState.selected});
-      final label = theme.navigationBarTheme.labelTextStyle!
-          .resolve({WidgetState.selected});
-      expect(icon?.color, accent);
-      expect(label?.color, accent);
+  test('themes carry their uniform and brightness', () {
+    for (final uniform in Uniform.values) {
+      for (final (theme, brightness) in [
+        (AppTheme.light(uniform), Brightness.light),
+        (AppTheme.dark(uniform), Brightness.dark),
+      ]) {
+        final palette = theme.extension<Palette>()!;
+        expect(theme.brightness, brightness);
+        expect(palette.brightness, brightness);
+        expect(palette.field, Palette.of(uniform, brightness).field);
+      }
     }
   });
 }

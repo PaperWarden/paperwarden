@@ -37,7 +37,7 @@ class ThemeModeNotifier extends Notifier<ThemeMode> {
 /// The label shown for each [ThemeMode].
 extension ThemeModeLabel on ThemeMode {
   String get label => switch (this) {
-        ThemeMode.system => 'System',
+        ThemeMode.system => 'Same as phone',
         ThemeMode.light => 'Light',
         ThemeMode.dark => 'Dark',
       };

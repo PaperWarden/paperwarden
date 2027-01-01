@@ -3,10 +3,10 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/pdf_tools_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/organize_screen.dart';
 import 'package:paperwarden/screens/pdf_tool_screen.dart'
     show pdfToolsBackendProvider;
@@ -16,6 +16,8 @@ import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/src/rust/api/transform.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -169,9 +171,6 @@ void main() {
     return viewer;
   }
 
-  Finder make(int pages) =>
-      find.widgetWithText(FilledButton, 'Make ${pagesCount(pages)}');
-
   List<int> sentOrder() => backend.transforms.single.order.toList();
 
   test('names and counts read plainly', () {
@@ -179,83 +178,85 @@ void main() {
     expect(organizedFileName(null), 'Document (organized).pdf');
     expect(pagesCount(1), '1 page');
     expect(pagesCount(4), '4 pages');
-    expect(organizedSummary(3, 2), '3 pages → 2 pages');
   });
 
   testWidgets('every page is listed, drawn, and nothing changes yet',
       (tester) async {
     final viewer = await show(tester);
     for (final page in [1, 2, 3]) {
-      expect(find.text('Page $page'), findsOneWidget);
+      expect(gridPage(page), findsOneWidget);
     }
-    expect(find.text('3 pages → 3 pages'), findsOneWidget);
+    expect(find.text('3 pages'), findsOneWidget);
     expect(viewer.drawn.toSet(), {0, 1, 2});
-    expect(tester.widget<FilledButton>(make(3)).onPressed, isNull);
+    expect(canPress(tester, 'Make new PDF'), isFalse);
   });
 
   testWidgets('removing and repeating pages sends that order', (tester) async {
     await show(tester);
-    await tester.tap(find.byTooltip('Remove page 2'));
-    await tester.pumpAndSettle();
-    expect(find.text('3 pages → 2 pages'), findsOneWidget);
-    await tester.tap(find.byTooltip('Repeat page 3'));
-    await tester.pumpAndSettle();
-    expect(find.text('3 pages → 3 pages'), findsOneWidget);
-    expect(find.text('Page 3'), findsNWidgets(2));
-    expect(find.textContaining('repeated'), findsNWidgets(2));
+    await actOnPage(tester, 2, 'Remove');
+    expect(find.text('2 pages'), findsOneWidget);
+    await actOnPage(tester, 3, 'Repeat');
+    expect(find.text('Page 3 of 3 chosen'), findsOneWidget);
+    expect(gridPage(3), findsNWidgets(2));
 
-    await tester.tap(make(3));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make new PDF');
     final sent = backend.transforms.single;
     expect(sent.kind, PdfTransformKind.arrange);
     expect(sentOrder(), [1, 3, 3]);
     expect(find.text('Your new PDF is ready'), findsOneWidget);
 
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
-    expect(backend.saved, ['Report (organized).pdf']);
-    expect(find.text(savedMessage), findsOneWidget);
-
     // Back to the list, which deletes the result.
-    await tester.tap(find.widgetWithText(TextButton, 'Back'));
+    await tester.tap(find.text('Back to the pages'));
     await tester.pumpAndSettle();
     expect(backend.discarded, hasLength(1));
-    expect(find.text('Page 1'), findsOneWidget);
+    expect(gridPage(1), findsOneWidget);
+
+    await press(tester, 'Make new PDF');
+    await press(tester, 'Save to device');
+    expect(backend.saved, ['Report (organized).pdf']);
+    expect(find.text(savedMessage), findsOneWidget);
   });
 
   testWidgets('dragging a page moves it', (tester) async {
     await show(tester);
-    final handle = find.byIcon(Icons.drag_handle).first;
-    final gesture = await tester.startGesture(tester.getCenter(handle));
-    await tester.pump(const Duration(milliseconds: 100));
-    await gesture.moveBy(const Offset(0, 80));
-    await tester.pump();
-    await gesture.moveBy(const Offset(0, 80));
+    final gesture = await tester.startGesture(tester.getCenter(gridPage(1)));
+    await tester.pump(const Duration(seconds: 1));
+    await gesture.moveTo(tester.getCenter(gridPage(2)));
     await tester.pump();
     await gesture.up();
     await tester.pumpAndSettle();
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Make 3 pages'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Make new PDF');
     expect(sentOrder(), [2, 1, 3]);
   });
 
-  testWidgets('reset brings every page back; the last page stays',
-      (tester) async {
+  testWidgets('earlier and later move it without dragging', (tester) async {
+    await show(tester);
+    await actOnPage(tester, 3, 'Earlier');
+    expect(find.text('Page 2 of 3 chosen'), findsOneWidget);
+    await tester.tap(find.text('Earlier'));
+    await tester.pumpAndSettle();
+    await press(tester, 'Make new PDF');
+    expect(sentOrder(), [3, 1, 2]);
+  });
+
+  testWidgets('undo brings a page back; the last page stays', (tester) async {
     await show(tester, pages: 2);
-    await tester.tap(find.byTooltip('Remove page 1'));
+    await actOnPage(tester, 1, 'Remove');
+    expect(find.text('1 page'), findsOneWidget);
+    // The last one can't be removed.
+    await actOnPage(tester, 2, 'Remove');
+    expect(gridPage(2), findsOneWidget);
+    await tester.tap(find.byTooltip('Undo'));
     await tester.pumpAndSettle();
-    expect(find.text('2 pages → 1 page'), findsOneWidget);
-    expect(
-      tester
-          .widget<IconButton>(
-              find.widgetWithIcon(IconButton, Icons.delete_outline))
-          .onPressed,
-      isNull,
-    );
-    await tester.tap(find.text('Reset'));
+    expect(find.text('2 pages'), findsOneWidget);
+    expect(canPress(tester, 'Make new PDF'), isFalse);
+
+    // So does the message that says it is gone.
+    await actOnPage(tester, 1, 'Remove');
+    await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
     await tester.pumpAndSettle();
-    expect(find.text('2 pages → 2 pages'), findsOneWidget);
+    expect(gridPage(1), findsOneWidget);
   });
 
   testWidgets('a PDF of too many pages is refused', (tester) async {
@@ -275,14 +276,11 @@ void main() {
   testWidgets('a failed run goes back to the list', (tester) async {
     backend.failWith = BridgeErrorKind.timedOut;
     await show(tester);
-    await tester.tap(find.byTooltip('Remove page 1'));
-    await tester.pumpAndSettle();
-    await tester.tap(make(2));
-    await tester.pumpAndSettle();
+    await actOnPage(tester, 1, 'Remove');
+    await press(tester, 'Make new PDF');
     expect(find.text("Couldn't make the new PDF"), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Back'));
-    await tester.pumpAndSettle();
-    expect(find.text('2 pages → 2 pages'), findsNothing);
-    expect(find.text('3 pages → 2 pages'), findsOneWidget);
+    await press(tester, 'Back');
+    expect(find.text('2 pages'), findsOneWidget);
+    expect(canPress(tester, 'Make new PDF'), isTrue);
   });
 }

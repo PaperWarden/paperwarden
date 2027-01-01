@@ -1,164 +1,178 @@
 import 'package:flutter/material.dart';
 
-/// Color roles for one brightness, taken from the approved mockups.
+/// The six cloths a user can dress PaperWarden in. Each is three colours: the
+/// [field] papers lie on, the [jacket] and its [lapel].
+enum Uniform {
+  navy('Navy', Color(0xFF8DB4EE), Color(0xFF14233C), Color(0xFF2B4773)),
+  khaki('Khaki', Color(0xFFDCC68E), Color(0xFF473C20), Color(0xFF74663A)),
+  forest('Forest', Color(0xFF9CCFAD), Color(0xFF12322A), Color(0xFF28594A)),
+  burgundy('Burgundy', Color(0xFFF0A9A9), Color(0xFF4B1122), Color(0xFF7F2740)),
+  charcoal('Charcoal', Color(0xFFC5C9CF), Color(0xFF181A1E), Color(0xFF41454D)),
+  copper('Copper', Color(0xFFFFB574), Color(0xFF40200D), Color(0xFF743E1A));
+
+  const Uniform(this.label, this.field, this.jacket, this.lapel);
+
+  final String label;
+  final Color field;
+  final Color jacket;
+  final Color lapel;
+}
+
+/// The colours that are the same in every uniform.
+abstract final class Cloth {
+  /// The badge and the coat buttons.
+  static const badge = Color(0xFFF2B92F);
+
+  /// Ink on white paper and on the badge, whatever the uniform.
+  static const ink = Color(0xFF14233C);
+
+  /// The quieter lines in a drawing of a page.
+  static const inkQuiet = Color(0xFF64748C);
+
+  /// The ruled lines of a page that is not shown.
+  static const rule = Color(0xFF9AA9BF);
+
+  static const paper = Color(0xFFFFFFFF);
+  static const paperFold = Color(0xFFC8D2E1);
+}
+
+/// Colour roles for one uniform and one brightness.
 ///
 /// Every text/background pair is checked against WCAG AA in
-/// `test/theme_test.dart`, so a palette change that hurts legibility fails CI.
+/// `test/theme_test.dart`, in all six uniforms, so a change that hurts
+/// legibility fails CI.
 @immutable
 class Palette extends ThemeExtension<Palette> {
   const Palette({
     required this.brightness,
+    required this.field,
+    required this.onField,
+    required this.jacket,
+    required this.lapel,
     required this.background,
-    required this.surface,
-    required this.outline,
     required this.text,
     required this.textSecondary,
-    required this.accent,
-    required this.warning,
-    required this.brandFill,
-    required this.onBrand,
-    required this.pdf,
-    required this.document,
-    required this.spreadsheet,
-    required this.image,
-    required this.other,
+    required this.line,
+    required this.outline,
+    required this.tint,
+    required this.fill,
+    required this.onFill,
+    required this.danger,
+    required this.fold,
+    required this.lockPaper,
   });
 
-  static const light = Palette(
-    brightness: Brightness.light,
-    background: Color(0xFFF4F4F2),
-    surface: Color(0xFFFFFFFF),
-    outline: Color(0xFFE5E5E3),
-    text: Color(0xFF111111),
-    textSecondary: Color(0xFF6B6B6B),
-    accent: Color(0xFFD0151F),
-    warning: Color(0xFF9A5B00),
-    brandFill: Color(0xFFD0151F),
-    onBrand: Color(0xFFFFFFFF),
-    pdf: Color(0xFFD0151F),
-    document: Color(0xFF2B5797),
-    spreadsheet: Color(0xFF1E7145),
-    image: Color(0xFF5B4B8A),
-    other: Color(0xFF5C5C5C),
-  );
-
-  // On dark grounds the accent is lightened for legibility, while filled
-  // brand surfaces are darkened so white text on them stays above AA.
-  static const dark = Palette(
-    brightness: Brightness.dark,
-    background: Color(0xFF0F0F10),
-    surface: Color(0xFF1B1B1D),
-    outline: Color(0xFF2C2C2F),
-    text: Color(0xFFF2F2F2),
-    textSecondary: Color(0xFFA3A3A8),
-    accent: Color(0xFFFF5A5F),
-    warning: Color(0xFFF0B23E),
-    brandFill: Color(0xFFB3121A),
-    onBrand: Color(0xFFFFFFFF),
-    pdf: Color(0xFFB3121A),
-    document: Color(0xFF2B5797),
-    spreadsheet: Color(0xFF1E7145),
-    image: Color(0xFF5B4B8A),
-    other: Color(0xFF5C5C5C),
-  );
-
-  final Brightness brightness;
-
-  /// Page background behind cards.
-  final Color background;
-
-  /// Cards, rows and navigation.
-  final Color surface;
-
-  /// Hairline borders and dividers.
-  final Color outline;
-
-  /// Primary text and icons.
-  final Color text;
-
-  /// Supporting text such as subtitles, sizes and dates.
-  final Color textSecondary;
-
-  /// Brand red used as text or icon color on [background] or [surface].
-  final Color accent;
-
-  /// Amber for warnings about a document, such as a repair or content that
-  /// was not run, used as icon, border or text color on [background] or
-  /// [surface].
-  final Color warning;
-
-  /// Brand red used as a filled surface, as in the hero cards.
-  final Color brandFill;
-
-  /// Text and icons placed on [brandFill] or a file-type badge.
-  final Color onBrand;
-
-  /// File-type badge fills.
-  final Color pdf;
-  final Color document;
-  final Color spreadsheet;
-  final Color image;
-  final Color other;
-
-  @override
-  Palette copyWith({
-    Brightness? brightness,
-    Color? background,
-    Color? surface,
-    Color? outline,
-    Color? text,
-    Color? textSecondary,
-    Color? accent,
-    Color? warning,
-    Color? brandFill,
-    Color? onBrand,
-    Color? pdf,
-    Color? document,
-    Color? spreadsheet,
-    Color? image,
-    Color? other,
-  }) {
+  factory Palette.of(Uniform uniform, Brightness brightness) {
+    if (brightness == Brightness.light) {
+      return Palette(
+        brightness: brightness,
+        field: uniform.field,
+        onField: uniform.jacket,
+        jacket: uniform.jacket,
+        lapel: uniform.lapel,
+        background: const Color(0xFFFFFFFF),
+        text: uniform.jacket,
+        textSecondary: const Color(0xFF505A6B),
+        line: const Color(0xFFCBD2DC),
+        outline: const Color(0xFF6F7A8B),
+        tint: const Color(0xFFE9EDF3),
+        fill: uniform.jacket,
+        onFill: const Color(0xFFFFFFFF),
+        danger: const Color(0xFFB3261E),
+        fold: const Color(0xFFC8D2E1),
+        lockPaper: const Color(0xFFFFFFFF),
+      );
+    }
     return Palette(
-      brightness: brightness ?? this.brightness,
-      background: background ?? this.background,
-      surface: surface ?? this.surface,
-      outline: outline ?? this.outline,
-      text: text ?? this.text,
-      textSecondary: textSecondary ?? this.textSecondary,
-      accent: accent ?? this.accent,
-      warning: warning ?? this.warning,
-      brandFill: brandFill ?? this.brandFill,
-      onBrand: onBrand ?? this.onBrand,
-      pdf: pdf ?? this.pdf,
-      document: document ?? this.document,
-      spreadsheet: spreadsheet ?? this.spreadsheet,
-      image: image ?? this.image,
-      other: other ?? this.other,
+      brightness: brightness,
+      field: uniform.jacket,
+      onField: const Color(0xFFFFFFFF),
+      // At night the field is the jacket's own colour, so the jacket takes
+      // the lapel's and the lapel a lighter one, to stay visible on it.
+      jacket: uniform.lapel,
+      lapel: Color.lerp(uniform.field, uniform.lapel, 0.55)!,
+      background: const Color(0xFF0F131A),
+      text: const Color(0xFFFFFFFF),
+      textSecondary: const Color(0xFFB6BFCC),
+      line: const Color(0xFF343C49),
+      outline: const Color(0xFF8B95A5),
+      tint: const Color(0xFF232A36),
+      fill: const Color(0xFFFFFFFF),
+      onFill: uniform.jacket,
+      danger: const Color(0xFFFF9A90),
+      fold: const Color(0xFF3B4658),
+      lockPaper: const Color(0xFFC3CFE2),
     );
   }
 
+  final Brightness brightness;
+
+  /// What papers lie on, and the strip around a sheet's folded corner.
+  final Color field;
+
+  /// Text and icons on [field].
+  final Color onField;
+
+  /// The jacket. Text on it is always white.
+  final Color jacket;
+  final Color lapel;
+
+  /// A sheet of paper, as the screen.
+  final Color background;
+  final Color text;
+
+  /// Supporting text, such as sizes and dates.
+  final Color textSecondary;
+
+  /// Thin lines between rows.
+  final Color line;
+
+  /// The edge of anything that can be filled in or chosen.
+  final Color outline;
+
+  /// A jacket or key that can't be used yet.
+  final Color tint;
+
+  /// Filled buttons and chosen things.
+  final Color fill;
+  final Color onFill;
+
+  /// Mistakes and failures, as text or edge.
+  final Color danger;
+
+  /// The back of a sheet's folded corner.
+  final Color fold;
+
+  /// The paper in the jacket on the lock screen.
+  final Color lockPaper;
+
+  /// An unselected folder tab.
+  Color get tab => Color.lerp(background, field, 0.62)!;
+
+  @override
+  Palette copyWith() => this;
+
   @override
   Palette lerp(Palette? other, double t) {
-    if (other == null) {
-      return this;
-    }
+    if (other == null) return this;
     Color mix(Color a, Color b) => Color.lerp(a, b, t) ?? b;
     return Palette(
       brightness: t < 0.5 ? brightness : other.brightness,
+      field: mix(field, other.field),
+      onField: mix(onField, other.onField),
+      jacket: mix(jacket, other.jacket),
+      lapel: mix(lapel, other.lapel),
       background: mix(background, other.background),
-      surface: mix(surface, other.surface),
-      outline: mix(outline, other.outline),
       text: mix(text, other.text),
       textSecondary: mix(textSecondary, other.textSecondary),
-      accent: mix(accent, other.accent),
-      warning: mix(warning, other.warning),
-      brandFill: mix(brandFill, other.brandFill),
-      onBrand: mix(onBrand, other.onBrand),
-      pdf: mix(pdf, other.pdf),
-      document: mix(document, other.document),
-      spreadsheet: mix(spreadsheet, other.spreadsheet),
-      image: mix(image, other.image),
-      other: mix(this.other, other.other),
+      line: mix(line, other.line),
+      outline: mix(outline, other.outline),
+      tint: mix(tint, other.tint),
+      fill: mix(fill, other.fill),
+      onFill: mix(onFill, other.onFill),
+      danger: mix(danger, other.danger),
+      fold: mix(fold, other.fold),
+      lockPaper: mix(lockPaper, other.lockPaper),
     );
   }
 }
@@ -167,7 +181,5 @@ class Palette extends ThemeExtension<Palette> {
 extension PaletteContext on BuildContext {
   Palette get palette =>
       Theme.of(this).extension<Palette>() ??
-      (Theme.of(this).brightness == Brightness.dark
-          ? Palette.dark
-          : Palette.light);
+      Palette.of(Uniform.navy, Theme.of(this).brightness);
 }

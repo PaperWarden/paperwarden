@@ -1,18 +1,19 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/merge_backend.dart';
 import '../documents/viewer_backend.dart';
 import '../library/library.dart';
 import '../src/rust/api/probe.dart';
-import '../theme/palette.dart';
 import '../theme/tokens.dart';
-import '../widgets/document_notices.dart';
-import '../widgets/tool_status.dart';
-import 'viewer_screen.dart';
+import '../widgets/file_picking.dart';
+import '../widgets/first_page.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
 
 /// The core the merge screen uses. Tests override it.
 final mergeBackendProvider = Provider<MergeBackend>(
@@ -63,11 +64,12 @@ final class _Failed extends _Phase {
   final BridgeErrorKind kind;
 }
 
-class _MergeScreenState extends ConsumerState<MergeScreen> {
+class _MergeScreenState extends ConsumerState<MergeScreen> with PicksFile {
   final _files = <PickedPdf>[];
   _Phase _phase = const _Choosing();
-  var _picking = false;
-  var _saving = false;
+
+  /// How many pages each file has, once its first is drawn.
+  final _pages = <PickedPdf, int>{};
 
   /// Read once: `dispose` still needs it, and `ref` is gone by then.
   late final MergeBackend _backend;
@@ -94,30 +96,17 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     super.dispose();
   }
 
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   Future<void> _add() async {
-    setState(() => _picking = true);
-    final result = await ref.read(documentPickerProvider).pick();
-    if (!mounted) {
-      if (result is PickedPdf) result.release();
-      return;
-    }
-    setState(() => _picking = false);
-    switch (result) {
-      case PickedPdf():
-        setState(() => _files.add(result));
-      case PickCancelled():
-        break;
-      case PickFailed(:final reason):
-        _show(pickFailureMessage(reason));
-    }
+    final file = await pickFile();
+    if (file != null) setState(() => _files.add(file));
   }
 
   void _remove(int index) {
-    setState(() => _files.removeAt(index).release());
+    setState(() {
+      final file = _files.removeAt(index);
+      _pages.remove(file);
+      file.release();
+    });
   }
 
   /// [to] is the index after removing [from] (`onReorderItem`).
@@ -148,28 +137,6 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
     setState(() => _phase = next);
   }
 
-  Future<void> _save(ResultPdf result) async {
-    setState(() => _saving = true);
-    String? message;
-    try {
-      if (await _backend.save(result, mergedFileName)) {
-        message = savedMessage;
-        noteSaved(ref, 'Merge PDFs', mergedFileName);
-      }
-    } on PlatformException {
-      message = saveFailedMessage;
-    }
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (message != null) _show(message);
-  }
-
-  void _view(ResultPdf result) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ViewerScreen(path: result.path, name: mergedFileName),
-        ),
-      );
-
   /// Back to the list, keeping the chosen files.
   void _again() {
     final phase = _phase;
@@ -178,62 +145,154 @@ class _MergeScreenState extends ConsumerState<MergeScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: const Text('Merge PDFs')),
-      body: SafeArea(
-        child: switch (phase) {
-          _Choosing() => _ChooseFiles(
-              files: _files,
-              picking: _picking,
-              onAdd: _add,
-              onRemove: _remove,
-              onReorder: _reorder,
-              onMerge: _merge,
-            ),
-          _Merging(:final cancel) => ToolStatus(
-              busy: true,
-              title: mergingTitle(_files.length),
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: cancel.cancel,
-                child: const Text('Cancel'),
-              ),
-            ),
-          _Merged(:final result) => _Done(
-              result: result,
-              count: _files.length,
-              saving: _saving,
-              onSave: () => _save(result),
-              onView: () => _view(result),
-              onAgain: _again,
-            ),
-          _Failed(:final kind) => ToolStatus(
-              icon: Icons.error_outline,
-              title: mergeFailedTitle,
-              body: mergeFailureReason(kind),
-              action: OutlinedButton(
-                onPressed: _again,
-                child: const Text('Back to files'),
-              ),
-            ),
-        },
+  Widget build(BuildContext context) => switch (_phase) {
+        _Choosing() => _files.isEmpty
+            ? ToolStart(
+                title: 'Merge',
+                message:
+                    'Put several PDFs together, one after the other, in the '
+                    'order you choose.',
+                drawing: ToolDrawing.merge,
+                action: JacketAction('Choose PDF', picking ? null : _add),
+              )
+            : _choosing(context),
+        _Merging(:final cancel) => ToolWorking(
+            tool: 'Merge',
+            status: mergingTitle(_files.length),
+            path: _files.first.path,
+            onCancel: cancel.cancel,
+          ),
+        _Merged(:final result) => ToolDone(
+            tool: 'Merge',
+            title: 'Your PDFs are one',
+            result: result,
+            name: mergedFileName,
+            save: _backend.save,
+            noteAs: 'Merge PDFs',
+            detail: _total,
+            onBack: _again,
+            backLabel: 'Back to the PDFs',
+          ),
+        _Failed(:final kind) => ToolStart(
+            title: mergeFailedTitle,
+            message: mergeFailureReason(kind),
+            drawing: ToolDrawing.merge,
+            failed: true,
+            action: JacketAction('Back to the PDFs', _again),
+          ),
+      };
+
+  /// "17 pages", once every file's are known.
+  String? get _total {
+    if (_pages.length < _files.length) return null;
+    final total = _pages.values.fold(0, (sum, pages) => sum + pages);
+    return total == 1 ? '1 page' : '$total pages';
+  }
+
+  Future<void> _askMove(int index) async {
+    final to = await showPaperSheet<int>(
+      context,
+      title: paperName(_files[index].name ?? 'PDF ${index + 1}'),
+      children: (sheet) => [
+        PaperRow(
+          title: 'Move up',
+          off: index == 0 ? 'Already first' : null,
+          onTap: () => Navigator.of(sheet).pop(index - 1),
+        ),
+        PaperRow(
+          title: 'Move down',
+          off: index == _files.length - 1 ? 'Already last' : null,
+          onTap: () => Navigator.of(sheet).pop(index + 1),
+        ),
+      ],
+    );
+    if (to != null && mounted) _reorder(index, to);
+  }
+
+  Widget _choosing(BuildContext context) {
+    final text = Theme.of(context).textTheme;
+    final total = _total;
+    return SheetScreen(
+      title: 'Merge',
+      jacket: JacketBar(
+        JacketAction(
+          _files.length < 2 ? 'Merge' : 'Merge ${_files.length} PDFs',
+          _files.length < 2 ? null : _merge,
+        ),
       ),
+      slivers: [
+        SliverReorderableList(
+          itemCount: _files.length,
+          onReorderItem: _reorder,
+          itemBuilder: (context, index) {
+            final file = _files[index];
+            final name = paperName(file.name ?? 'PDF ${index + 1}');
+            return Material(
+              key: ObjectKey(file),
+              type: MaterialType.transparency,
+              child: FileRow(
+                path: file.path,
+                name: name,
+                size: formatSize(file.size),
+                onPages: (pages) => setState(() => _pages[file] = pages),
+                trailing: [
+                  IconButton(
+                    tooltip: 'Remove $name',
+                    icon: const Icon(Icons.close),
+                    onPressed: () => _remove(index),
+                  ),
+                  ReorderableDragStartListener(
+                    index: index,
+                    child: IconButton(
+                      tooltip: 'Move $name',
+                      icon: const Icon(Icons.drag_indicator),
+                      onPressed: () => _askMove(index),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
+        SliverToBoxAdapter(
+          child: Padding(
+            padding: const EdgeInsets.only(top: Space.sm),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      if (total != null)
+                        Text('$total in total', style: text.titleSmall),
+                      if (_files.length > 1)
+                        const Hint(
+                          'Drag the dots, or tap them to move a PDF up or '
+                          'down',
+                          top: 0,
+                        )
+                      else
+                        const Hint('Add at least one more.', top: 0),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: Space.lg),
+                LinkButton(
+                  'Add PDF',
+                  onPressed:
+                      picking || _files.length >= maxMergeInputs ? null : _add,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
 
 /// Shown while merging.
 String mergingTitle(int count) => 'Merging $count PDFs…';
-
-/// Shown after saving.
-const savedMessage = 'Saved';
-
-/// Shown when the file could not be written.
-const saveFailedMessage = "Couldn't save the file";
 
 /// Shown when the merge did not finish.
 const mergeFailedTitle = "Couldn't merge these files";
@@ -246,177 +305,6 @@ String mergeFailureReason(BridgeErrorKind kind) => switch (kind) {
             'it, remove it, and try again.',
       BridgeErrorKind.timedOut => 'Merging took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device to merge these files.",
+        "There isn't enough space on this phone to merge these files.",
       _ => 'Something went wrong while merging. Your files were not changed.',
     };
-
-class _ChooseFiles extends StatelessWidget {
-  const _ChooseFiles({
-    required this.files,
-    required this.picking,
-    required this.onAdd,
-    required this.onRemove,
-    required this.onReorder,
-    required this.onMerge,
-  });
-
-  final List<PickedPdf> files;
-  final bool picking;
-  final VoidCallback onAdd;
-  final void Function(int index) onRemove;
-  final void Function(int from, int to) onReorder;
-  final VoidCallback onMerge;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final full = files.length >= maxMergeInputs;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.lg, Space.lg, Space.lg, 0),
-          child: Text(
-            files.isEmpty
-                ? 'Add the PDFs to combine. They are merged in the order shown.'
-                : 'Drag to change the order. The first file comes first.',
-            style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-          ),
-        ),
-        Expanded(
-          child: files.isEmpty
-              ? Center(
-                  child: Icon(Icons.picture_as_pdf_outlined,
-                      size: 48, color: palette.textSecondary),
-                )
-              : ReorderableListView.builder(
-                  padding: const EdgeInsets.all(Space.lg),
-                  itemCount: files.length,
-                  onReorderItem: onReorder,
-                  itemBuilder: (context, index) {
-                    final file = files[index];
-                    return Card(
-                      key: ObjectKey(file),
-                      color: palette.surface,
-                      margin: const EdgeInsets.only(bottom: Space.sm),
-                      child: ListTile(
-                        leading: Text('${index + 1}', style: text.titleMedium),
-                        title: Text(
-                          file.name ?? 'PDF ${index + 1}',
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(formatSize(file.size)),
-                        trailing: IconButton(
-                          tooltip: 'Remove',
-                          icon: const Icon(Icons.close),
-                          onPressed: () => onRemove(index),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(Space.lg),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: picking || full ? null : onAdd,
-                  icon: const Icon(Icons.add),
-                  label: const Text('Add PDF'),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: files.length < 2 ? null : onMerge,
-                  icon: const Icon(Icons.merge_type),
-                  label: const Text('Merge'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _Done extends StatelessWidget {
-  const _Done({
-    required this.result,
-    required this.count,
-    required this.saving,
-    required this.onSave,
-    required this.onView,
-    required this.onAgain,
-  });
-
-  final ResultPdf result;
-  final int count;
-  final bool saving;
-  final VoidCallback onSave;
-  final VoidCallback onView;
-  final VoidCallback onAgain;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.all(Space.lg),
-      children: [
-        Icon(Icons.check_circle_outline, size: 48, color: palette.accent),
-        const SizedBox(height: Space.md),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            'Merged $count PDFs',
-            textAlign: TextAlign.center,
-            style: text.titleLarge?.copyWith(color: palette.text),
-          ),
-        ),
-        const SizedBox(height: Space.xs),
-        Text(
-          '${formatSize(result.bytes)}. Save it to keep it: it is deleted '
-          'when you leave this screen.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
-        if (result.notices.isNotEmpty) ...[
-          const SizedBox(height: Space.lg),
-          DocumentNotices(result.notices),
-        ],
-        const SizedBox(height: Space.xl),
-        FilledButton.icon(
-          onPressed: saving ? null : onSave,
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save to device'),
-        ),
-        const SizedBox(height: Space.sm),
-        OutlinedButton.icon(
-          onPressed: onView,
-          icon: const Icon(Icons.visibility_outlined),
-          label: const Text('View'),
-        ),
-        const SizedBox(height: Space.sm),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: onAgain,
-          child: const Text('Back to files'),
-        ),
-      ],
-    );
-  }
-}
-
-/// A file size for people: "512 KB", "3.4 MB".
-String formatSize(int bytes) {
-  const kb = 1024;
-  const mb = kb * 1024;
-  if (bytes < kb) return '$bytes bytes';
-  if (bytes < mb) return '${(bytes / kb).round()} KB';
-  return '${(bytes / mb).toStringAsFixed(1)} MB';
-}

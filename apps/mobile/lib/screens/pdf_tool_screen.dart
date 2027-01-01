@@ -2,96 +2,94 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/pdf_tools_backend.dart';
 import '../documents/viewer_backend.dart';
 import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
-import '../theme/palette.dart';
 import '../theme/tokens.dart';
-import '../widgets/document_notices.dart';
-import '../widgets/tool_status.dart';
-import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
-import 'viewer_screen.dart';
+import '../widgets/file_picking.dart';
+import '../widgets/first_page.dart';
+import '../widgets/jacket.dart';
+import '../widgets/page_grid.dart';
+import '../widgets/paper.dart';
+import '../widgets/password_field.dart';
+import '../widgets/screens.dart';
+import '../widgets/small_pages.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
+import 'viewer_screen.dart' show viewerBackendProvider;
 
 /// The core the PDF tools use. Tests override it.
 final pdfToolsBackendProvider = Provider<PdfToolsBackend>(
   (ref) => CorePdfToolsBackend(),
 );
 
-/// The single-file PDF tools. Each is one qpdf transform in the isolated
-/// service.
+/// The single-file PDF tools. Each is one transform in the isolated service.
 enum PdfTool {
   compress(
-    icon: Icons.compress,
+    drawing: ToolDrawing.compress,
     title: 'Compress',
-    subtitle: 'Make PDFs smaller',
     action: 'Compress',
     busy: 'Compressing…',
-    done: 'PDF compressed',
+    done: 'Your PDF is smaller',
     suffix: 'compressed',
   ),
   rotate(
-    icon: Icons.rotate_right,
-    title: 'Rotate pages',
-    subtitle: 'Turn all or some pages',
+    drawing: ToolDrawing.rotate,
+    title: 'Rotate',
     action: 'Rotate',
-    busy: 'Rotating…',
-    done: 'Pages rotated',
+    busy: 'Turning the pages…',
+    done: 'Your pages are turned',
     suffix: 'rotated',
   ),
   extract(
-    icon: Icons.content_cut,
+    drawing: ToolDrawing.extract,
     title: 'Extract pages',
-    subtitle: 'Keep a range of pages as a new PDF',
     action: 'Extract',
-    busy: 'Extracting pages…',
-    done: 'Pages extracted',
+    busy: 'Taking the pages out…',
+    done: 'Your pages are ready',
     suffix: 'pages',
   ),
   protect(
-    icon: Icons.lock_outline,
-    title: 'Add password',
-    subtitle: 'Encrypt a PDF with a password',
+    drawing: ToolDrawing.password,
+    title: 'Password',
     action: 'Add password',
-    busy: 'Encrypting…',
+    busy: 'Adding the password…',
     done: 'Password added',
     suffix: 'protected',
   ),
   unlock(
-    icon: Icons.lock_open,
-    title: 'Remove password',
-    subtitle: 'Save an unprotected copy',
+    drawing: ToolDrawing.password,
+    title: 'Password',
     action: 'Remove password',
     busy: 'Removing the password…',
     done: 'Password removed',
     suffix: 'unlocked',
   ),
   repair(
-    icon: Icons.build_outlined,
-    title: 'Repair PDF',
-    subtitle: 'Rewrite a damaged PDF',
+    drawing: ToolDrawing.repair,
+    title: 'Repair',
     action: 'Repair',
     busy: 'Repairing…',
-    done: 'PDF rewritten',
+    done: 'Your PDF is rewritten',
     suffix: 'repaired',
   );
 
   const PdfTool({
-    required this.icon,
+    required this.drawing,
     required this.title,
-    required this.subtitle,
     required this.action,
     required this.busy,
     required this.done,
     required this.suffix,
   });
 
-  final IconData icon;
+  final ToolDrawing drawing;
+
+  /// Over the screen. Adding and removing a password share one.
   final String title;
-  final String subtitle;
 
   /// The button that runs it.
   final String action;
@@ -126,7 +124,7 @@ String toolFailedTitle(PdfTool tool) => switch (tool) {
       PdfTool.extract => "Couldn't extract these pages",
       PdfTool.protect => "Couldn't add a password",
       PdfTool.unlock => "Couldn't remove the password",
-      PdfTool.repair => "Couldn't repair this PDF",
+      PdfTool.repair => 'This PDF could not be repaired',
     };
 
 /// Why the tool did not finish, in the user's words.
@@ -137,26 +135,28 @@ String toolFailureReason(PdfTool tool, BridgeErrorKind kind) =>
             'not changed.',
       (PdfTool.unlock, BridgeErrorKind.refused) =>
         "This file isn't a PDF PaperWarden can open, or it is too large.",
+      (PdfTool.repair, BridgeErrorKind.refused) ||
+      (PdfTool.repair, BridgeErrorKind.engineFailed) =>
+        'Too much of it is missing. Your file was not changed. If someone '
+            'sent it to you, ask them to send it again.',
       (_, BridgeErrorKind.refused) =>
         "This file isn't a PDF PaperWarden can open, is protected by a "
             'password, or is too large. If it has a password, remove it '
-            'first with Remove password.',
+            'first with the Password tool.',
       (_, BridgeErrorKind.invalidInput) =>
         "Those pages aren't in this PDF. Check the page numbers.",
       (_, BridgeErrorKind.timedOut) => 'This took too long and was stopped.',
       (_, BridgeErrorKind.storage) =>
-        "There isn't enough space on this device for the result.",
+        "There isn't enough space on this phone for the result.",
       _ => 'Something went wrong. Your file was not changed.',
     };
 
-/// What Compress did, from the picked file's size to the result's: "Was 4.2
-/// MB, now 1.1 MB: 74% smaller.", or null if the result is not smaller.
-String? compressedSummary(int before, int after) {
+/// What Compress saved of [before]: "74%", or null if the result is not
+/// smaller.
+String? compressedShare(int before, int after) {
   if (before <= 0 || after >= before) return null;
   final saved = ((before - after) * 100 / before).floor();
-  final share = saved < 1 ? 'less than 1%' : '$saved%';
-  return 'Was ${formatSize(before)}, now ${formatSize(after)}: $share '
-      'smaller.';
+  return saved < 1 ? 'Less than 1%' : '$saved%';
 }
 
 /// Shown when Compress could not make the file smaller.
@@ -168,7 +168,7 @@ const notSmallerMessage =
 /// Shown when page 1 could not be drawn, so the page count is unknown.
 const previewFailedMessage =
     "PaperWarden couldn't open this PDF. If it has a password, remove it "
-    'first with Remove password.';
+    'first with the Password tool.';
 
 /// Runs one [PdfTool] on a PDF the user picks.
 ///
@@ -209,41 +209,41 @@ final class _Failed extends _Phase {
   final BridgeErrorKind kind;
 }
 
-class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
+class _PdfToolScreenState extends ConsumerState<PdfToolScreen> with PicksFile {
   _Phase _phase = const _Choosing();
   PickedPdf? _file;
-  var _picking = false;
-  var _saving = false;
 
-  /// Page 1, drawn for the tools that need the page count.
-  PageImage? _preview;
-  ViewerCancel? _previewCancel;
+  /// The pages, for the tools that need to know how many there are.
+  SmallPages? _pages;
+  ViewerCancel? _opening;
   var _previewFailed = false;
 
   // Options.
+  late var _tool = widget.tool;
   var _quarterTurns = 1;
   var _allPages = true;
   final _from = TextEditingController();
   final _to = TextEditingController();
   final _password = TextEditingController();
-  final _confirm = TextEditingController();
-  var _hidden = true;
+  final _again = TextEditingController();
   var _level = PdfCompressLevel.balanced;
 
-  /// Read once: `dispose` still needs them, and `ref` is gone by then.
-  late final PdfToolsBackend _backend;
-  late final ViewerBackend _viewer;
+  /// Why the password could not be removed, until it is typed again.
+  String? _mistake;
 
-  PdfTool get _tool => widget.tool;
+  /// Read once: `dispose` still needs it, and `ref` is gone by then.
+  late final PdfToolsBackend _backend;
+
+  List<TextEditingController> get _fields => [_from, _to, _password, _again];
 
   @override
   void initState() {
     super.initState();
     _backend = ref.read(pdfToolsBackendProvider);
-    _viewer = ref.read(viewerBackendProvider);
-    for (final field in [_from, _to, _password, _confirm]) {
+    for (final field in _fields) {
       field.addListener(_changed);
     }
+    _password.addListener(() => _mistake = null);
   }
 
   void _changed() => setState(() {});
@@ -258,89 +258,62 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
       default:
         break;
     }
-    _clearPreview();
+    _closePages();
     _file?.release();
-    for (final field in [_from, _to, _password, _confirm]) {
+    for (final field in _fields) {
       field.dispose();
     }
     super.dispose();
   }
 
-  void _clearPreview() {
-    _previewCancel?.cancel();
-    _previewCancel = null;
-    _preview?.dispose();
-    _preview = null;
+  void _closePages() {
+    _opening?.cancel();
+    _opening = null;
+    _pages?.dispose();
+    _pages = null;
     _previewFailed = false;
   }
 
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   Future<void> _pick() async {
-    setState(() => _picking = true);
-    final result = await ref.read(documentPickerProvider).pick();
-    if (!mounted) {
-      if (result is PickedPdf) result.release();
-      return;
-    }
-    setState(() => _picking = false);
-    switch (result) {
-      case PickedPdf():
-        setState(() {
-          _clearPreview();
-          _file?.release();
-          _file = result;
-          _from.clear();
-          _to.clear();
-          _password.clear();
-          _confirm.clear();
-          _allPages = true;
-          _level = PdfCompressLevel.balanced;
-        });
-        if (_tool.needsPages) _loadPreview(result);
-      case PickCancelled():
-        break;
-      case PickFailed(:final reason):
-        _show(pickFailureMessage(reason));
-    }
+    final file = await pickFile();
+    if (file == null) return;
+    setState(() {
+      _closePages();
+      _file?.release();
+      _file = file;
+      for (final field in _fields) {
+        field.clear();
+      }
+      _phase = const _Choosing();
+      _allPages = true;
+      _level = PdfCompressLevel.balanced;
+    });
+    if (_tool.needsPages) await _openPages(file);
   }
 
-  Future<void> _loadPreview(PickedPdf file) async {
-    final cancel = ViewerCancel();
-    _previewCancel = cancel;
+  Future<void> _openPages(PickedPdf file) async {
+    final cancel = _opening = ViewerCancel();
     final ratio = MediaQuery.devicePixelRatioOf(context);
     try {
-      final page = await _viewer.render(
+      final pages = await SmallPages.open(
+        ref.read(viewerBackendProvider),
         file.path,
-        page: 0,
-        maxWidth: (120 * ratio).round(),
-        maxHeight: (160 * ratio).round(),
+        width: (160 * ratio).round(),
         cancel: cancel,
       );
-      if (!mounted || !identical(_file, file) || cancel.isCancelled) {
-        page.dispose();
-        return;
-      }
+      if (!mounted || cancel.isCancelled) return pages.dispose();
       setState(() {
-        _preview = page;
-        _previewCancel = null;
-        if (_tool == PdfTool.extract) {
-          _from.text = '1';
-          _to.text = '${page.pageCount}';
-        }
+        _pages = pages;
+        _from.text = '1';
+        _to.text = '${pages.pageCount}';
       });
     } on BridgeError {
-      if (!mounted || !identical(_file, file) || cancel.isCancelled) return;
-      setState(() {
-        _previewFailed = true;
-        _previewCancel = null;
-      });
+      if (!mounted || cancel.isCancelled) return;
+      setState(() => _previewFailed = true);
     }
   }
 
-  int? get _pageCount => _preview?.pageCount;
+  int? get _pageCount => _pages?.pageCount;
 
   /// The page range typed in, or null if it isn't a valid one.
   (int, int)? get _range {
@@ -352,24 +325,27 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
     return (from, to);
   }
 
-  bool get _ready {
-    if (_file == null) return false;
-    return switch (_tool) {
-      PdfTool.compress => true,
-      PdfTool.rotate => _pageCount != null && (_allPages || _range != null),
-      PdfTool.extract => _range != null,
-      PdfTool.protect =>
-        _password.text.isNotEmpty && _password.text == _confirm.text,
-      PdfTool.unlock => true,
-      PdfTool.repair => true,
-    };
+  /// A first tap chooses one page, a second everything between the two.
+  void _tapPage(int page) {
+    final range = _range;
+    final one = range != null && range.$1 == range.$2 ? range.$1 : page;
+    _from.text = '${page < one ? page : one}';
+    _to.text = '${page < one ? one : page}';
   }
 
+  bool get _ready => switch (_tool) {
+        PdfTool.rotate => _pageCount != null && (_allPages || _range != null),
+        PdfTool.extract => _range != null,
+        PdfTool.protect => NewPassword.ready(_password, _again),
+        PdfTool.unlock => _password.text.isNotEmpty,
+        PdfTool.compress || PdfTool.repair => true,
+      };
+
   PdfTransform _transform() {
-    final range = _range;
     final some = _tool == PdfTool.extract || !_allPages;
-    return PdfTransform(
-      kind: switch (_tool) {
+    final range = some ? _range : null;
+    return pdfTransform(
+      switch (_tool) {
         PdfTool.compress => PdfTransformKind.compress,
         PdfTool.rotate => PdfTransformKind.rotate,
         PdfTool.extract => PdfTransformKind.extract,
@@ -378,15 +354,13 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
         PdfTool.repair => PdfTransformKind.rewrite,
       },
       quarterTurns: _tool == PdfTool.rotate ? _quarterTurns : 0,
-      firstPage: some && range != null ? range.$1 : 1,
-      lastPage: some && range != null ? range.$2 : null,
+      firstPage: range?.$1 ?? 1,
+      lastPage: range?.$2,
       password: _password.text,
       // The same password opens and owns the file: whoever can open it may
       // also print and change it.
       ownerPassword: _tool == PdfTool.protect ? _password.text : '',
       compressLevel: _level,
-      clean: noClean,
-      order: noOrder,
     );
   }
 
@@ -398,10 +372,15 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
     final cancel = ViewerCancel();
     setState(() => _phase = _Working(cancel));
     _Phase next;
+    String? mistake;
     try {
       next = _Done(await _backend.transform(file.path, transform, cancel));
     } on BridgeError catch (error) {
-      next = error.kind == BridgeErrorKind.cancelled
+      if (_tool == PdfTool.unlock &&
+          error.kind == BridgeErrorKind.engineFailed) {
+        mistake = toolFailureReason(_tool, error.kind);
+      }
+      next = error.kind == BridgeErrorKind.cancelled || mistake != null
           ? const _Choosing()
           : _Failed(error.kind);
     }
@@ -414,38 +393,13 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
       // Passwords are not kept once used.
       if (next is _Done) {
         _password.clear();
-        _confirm.clear();
+        _again.clear();
       }
+      _mistake = mistake;
     });
   }
 
-  Future<void> _save(ResultPdf result) async {
-    setState(() => _saving = true);
-    String? message;
-    try {
-      final name = resultFileName(_file?.name, _tool);
-      if (await _backend.save(result, name)) {
-        message = savedMessage;
-        noteSaved(ref, _tool.title, name);
-      }
-    } on PlatformException {
-      message = saveFailedMessage;
-    }
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (message != null) _show(message);
-  }
-
-  void _view(ResultPdf result) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ViewerScreen(
-            path: result.path,
-            name: resultFileName(_file?.name, _tool),
-          ),
-        ),
-      );
-
-  void _again() {
+  void _back() {
     final phase = _phase;
     if (phase is _Done) _backend.discard(phase.result);
     setState(() => _phase = const _Choosing());
@@ -453,436 +407,292 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: Text(_tool.title)),
-      body: SafeArea(
-        child: switch (phase) {
-          _Choosing() => _options(context),
-          _Working(:final cancel) => ToolStatus(
-              busy: true,
-              title: _tool.busy,
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: cancel.cancel,
-                child: const Text('Cancel'),
-              ),
-            ),
-          _Done(:final result) => _result(context, result),
-          _Failed(:final kind) => ToolStatus(
-              icon: Icons.error_outline,
-              title: toolFailedTitle(_tool),
-              body: toolFailureReason(_tool, kind),
-              action: OutlinedButton(
-                onPressed: _again,
-                child: const Text('Back'),
-              ),
-            ),
-        },
-      ),
-    );
-  }
-
-  Widget _options(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
     final file = _file;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              Text(
-                _intro,
-                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-              ),
-              const SizedBox(height: Space.lg),
-              if (file == null)
-                Icon(Icons.picture_as_pdf_outlined,
-                    size: 48, color: palette.textSecondary)
-              else ...[
-                _fileCard(context, file),
-                const SizedBox(height: Space.lg),
-                ..._fields(context),
-              ],
-            ],
-          ),
+    return switch (_phase) {
+      _Choosing() => file == null
+          ? ToolStart(
+              title: _tool.title,
+              message: _intro,
+              drawing: _tool.drawing,
+              action: JacketAction('Choose PDF', picking ? null : _pick),
+            )
+          : _tool == PdfTool.rotate
+              ? _rotating(file)
+              : _choosing(context, file),
+      _Working(:final cancel) => ToolWorking(
+          tool: _tool.title,
+          status: _tool.busy,
+          path: _tool == PdfTool.unlock ? null : file?.path,
+          onCancel: cancel.cancel,
         ),
-        Padding(
-          padding: const EdgeInsets.all(Space.lg),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: _picking ? null : _pick,
-                  icon: const Icon(Icons.folder_open),
-                  label: Text(file == null ? 'Choose PDF' : 'Change'),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _ready ? _run : null,
-                  icon: Icon(_tool.icon),
-                  label: Text(_tool.action),
-                ),
-              ),
-            ],
-          ),
+      _Done(:final result) => _result(result),
+      _Failed(:final kind) => ToolStart(
+          title: toolFailedTitle(_tool),
+          message: toolFailureReason(_tool, kind),
+          drawing: _tool.drawing,
+          failed: true,
+          action: _tool == PdfTool.repair
+              ? JacketAction('Choose another', picking ? null : _pick)
+              : JacketAction('Back', _back),
+          second: _tool == PdfTool.repair
+              ? JacketAction('All tools', () => Navigator.of(context).pop())
+              : null,
         ),
-      ],
-    );
+    };
   }
 
   String get _intro => switch (_tool) {
         PdfTool.compress =>
-          'Choose a PDF. Photos and scans in it are made smaller; text and '
-              'drawings stay exactly as they are. You get a new copy; the '
-              'original is not changed.',
-        PdfTool.rotate =>
-          'Choose a PDF, how far to turn it, and which pages. You get a new '
-              'copy; the original is not changed.',
-        PdfTool.extract =>
-          'Choose a PDF and the pages to keep. They are saved as a new PDF; '
-              'the original is not changed.',
-        PdfTool.protect =>
-          'Choose a PDF and a password. The copy is encrypted with AES-256 '
-              'and needs the password to open. PaperWarden cannot recover a '
-              'forgotten password.',
+          'Photos and scans in a PDF are made smaller. Text and drawings '
+              'stay exactly as they are.',
+        PdfTool.rotate => 'Turn all pages of a PDF, or some of them.',
+        PdfTool.extract => 'Keep some pages of a PDF as a new one.',
+        PdfTool.protect ||
         PdfTool.unlock =>
-          "Choose a protected PDF and enter its password. You get a copy "
-              'that opens without one.',
+          'Make a copy that only opens with a password, or a copy of a '
+              'locked PDF that opens without one.',
         PdfTool.repair =>
-          'Choose a PDF that is damaged or will not open. PaperWarden reads '
-              'it and writes it again, fixing what it can.',
+          'For a PDF that is damaged or will not open. PaperWarden reads it '
+              'and writes it again, fixing what it can.',
       };
 
-  Widget _fileCard(BuildContext context, PickedPdf file) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final preview = _preview;
-    final count = _pageCount;
-    final details = [
-      formatSize(file.size),
-      if (count != null) count == 1 ? '1 page' : '$count pages',
-    ].join(' · ');
-    return Card(
-      color: palette.surface,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(Space.md),
-        child: Row(
-          children: [
-            if (_tool.needsPages)
-              SizedBox(
-                width: 60,
-                height: 80,
-                child: preview != null
-                    ? ExcludeSemantics(
-                        child: Center(
-                          child: DecoratedBox(
-                            decoration: BoxDecoration(
-                              border: Border.all(color: palette.outline),
-                            ),
-                            child: RawImage(
-                              image: preview.image,
-                              fit: BoxFit.contain,
-                            ),
-                          ),
-                        ),
-                      )
-                    : _previewFailed
-                        ? Icon(Icons.error_outline,
-                            color: palette.textSecondary)
-                        : const Center(
-                            child: SizedBox.square(
-                              dimension: 24,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            ),
-                          ),
-              )
-            else
-              Icon(Icons.picture_as_pdf_outlined,
-                  size: 40, color: palette.textSecondary),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    file.name ?? 'PDF',
-                    overflow: TextOverflow.ellipsis,
-                    style: text.titleMedium?.copyWith(color: palette.text),
-                  ),
-                  const SizedBox(height: Space.xs),
-                  Text(
-                    details,
-                    style:
-                        text.bodyMedium?.copyWith(color: palette.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-          ],
+  Widget _choosing(BuildContext context, PickedPdf file) {
+    final grid = _tool == PdfTool.extract ? _pages : null;
+    final range = _range;
+    final count = range == null ? 0 : range.$2 - range.$1 + 1;
+    return SheetScreen(
+      title: _tool.title,
+      jacket: JacketBar(
+        JacketAction(
+          _tool == PdfTool.extract && count > 0
+              ? 'Extract ${count == 1 ? '1 page' : '$count pages'}'
+              : _tool.action,
+          _ready ? _run : null,
         ),
       ),
+      slivers: [
+        if (grid != null)
+          SliverPadding(
+            padding: const EdgeInsets.only(top: Space.xl),
+            sliver: SliverGrid.builder(
+              gridDelegate: pageGridDelegate(context),
+              itemCount: grid.pageCount,
+              itemBuilder: (context, index) {
+                final page = index + 1;
+                return PageChoice(
+                  label: '$page',
+                  semanticLabel: 'Page $page',
+                  chosen: range != null && page >= range.$1 && page <= range.$2,
+                  onTap: () => _tapPage(page),
+                  child: SmallPage(grid, page),
+                );
+              },
+            ),
+          ),
+      ],
+      children: [
+        FileRow(
+          path: file.path,
+          name: paperName(file.name ?? 'PDF'),
+          size: formatSize(file.size),
+          pages: _pageCount,
+          onChange: picking ? null : _pick,
+        ),
+        ..._options,
+      ],
     );
   }
 
-  List<Widget> _fields(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    if (_tool.needsPages && _previewFailed) {
-      return [
-        Text(previewFailedMessage,
-            style: text.bodyMedium?.copyWith(color: palette.text)),
-      ];
-    }
-    switch (_tool) {
-      case PdfTool.compress:
-        return [
-          Text('Size', style: text.titleSmall),
-          RadioGroup<PdfCompressLevel>(
-            groupValue: _level,
-            onChanged: (value) =>
-                setState(() => _level = value ?? PdfCompressLevel.balanced),
-            child: const Column(
-              children: [
-                RadioListTile<PdfCompressLevel>(
-                  value: PdfCompressLevel.balanced,
-                  title: Text('Balanced'),
-                  subtitle: Text('Sharp on screen and in print'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-                RadioListTile<PdfCompressLevel>(
-                  value: PdfCompressLevel.smallest,
-                  title: Text('Smallest'),
-                  subtitle: Text('For sending; photos lose some detail'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ],
+  List<Widget> get _options => switch (_tool) {
+        PdfTool.compress => [
+            const SectionLabel('How small'),
+            ChoiceRow(
+              title: 'Balanced',
+              note: 'Sharp on screen and in print',
+              chosen: _level == PdfCompressLevel.balanced,
+              onTap: () => setState(() => _level = PdfCompressLevel.balanced),
             ),
-          ),
-        ];
-      case PdfTool.rotate:
-        return [
-          Text('Turn', style: text.titleSmall),
-          const SizedBox(height: Space.sm),
-          SegmentedButton<int>(
-            segments: const [
-              ButtonSegment(
-                  value: 1,
-                  icon: Icon(Icons.rotate_right),
-                  label: Text('Right')),
-              ButtonSegment(value: 2, label: Text('180°')),
-              ButtonSegment(
-                  value: 3, icon: Icon(Icons.rotate_left), label: Text('Left')),
-            ],
-            selected: {_quarterTurns},
-            onSelectionChanged: (value) =>
-                setState(() => _quarterTurns = value.single),
-          ),
-          const SizedBox(height: Space.lg),
-          Text('Pages', style: text.titleSmall),
-          RadioGroup<bool>(
-            groupValue: _allPages,
-            onChanged: (value) => setState(() {
-              _allPages = value ?? true;
-              final count = _pageCount;
-              if (!_allPages && count != null && _from.text.isEmpty) {
-                _from.text = '1';
-                _to.text = '$count';
-              }
-            }),
-            child: const Column(
-              children: [
-                RadioListTile<bool>(
-                  value: true,
-                  title: Text('All pages'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-                RadioListTile<bool>(
-                  value: false,
-                  title: Text('Some pages'),
-                  contentPadding: EdgeInsets.zero,
-                ),
-              ],
+            ChoiceRow(
+              title: 'Smallest',
+              note: 'For sending. Photos lose detail',
+              chosen: _level == PdfCompressLevel.smallest,
+              onTap: () => setState(() => _level = PdfCompressLevel.smallest),
             ),
-          ),
-          if (!_allPages) _rangeFields(context),
-        ];
-      case PdfTool.extract:
-        return [
-          Text('Pages to keep', style: text.titleSmall),
-          const SizedBox(height: Space.sm),
-          _rangeFields(context),
-        ];
-      case PdfTool.protect:
-        final mismatch =
-            _confirm.text.isNotEmpty && _password.text != _confirm.text;
-        return [
-          _passwordField('Password', _password, autofocus: true),
-          const SizedBox(height: Space.md),
-          _passwordField(
-            'Confirm password',
-            _confirm,
-            error: mismatch ? "The passwords don't match" : null,
-          ),
-        ];
-      case PdfTool.unlock:
-        return [
-          _passwordField('Password', _password, autofocus: true),
-        ];
-      case PdfTool.repair:
-        return const [];
-    }
-  }
-
-  Widget _rangeFields(BuildContext context) {
-    final count = _pageCount;
-    final typed = _from.text.isNotEmpty && _to.text.isNotEmpty;
-    final error = typed && _range == null && count != null
-        ? 'Enter pages from 1 to $count, the first no later than the last'
-        : null;
-    InputDecoration decoration(String label) => InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-        );
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Expanded(
-              child: TextField(
-                controller: _from,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: decoration('From page'),
-              ),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: TextField(
-                controller: _to,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                decoration: decoration('To page'),
-              ),
+            const Hint(
+              'Photos and scans are made smaller. Text stays the same.',
             ),
           ],
-        ),
-        if (error != null) ...[
-          const SizedBox(height: Space.sm),
-          Text(
-            error,
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.error),
+        PdfTool.extract => [
+            if (_previewFailed)
+              const Mistake(previewFailedMessage)
+            else
+              ..._rangeFields,
+          ],
+        PdfTool.protect || PdfTool.unlock => [
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: Space.xl),
+              child: CellBar(
+                values: const [PdfTool.protect, PdfTool.unlock],
+                label: (tool) => tool == PdfTool.protect ? 'Add' : 'Remove',
+                chosen: _tool,
+                onChosen: (tool) => setState(() {
+                  _tool = tool;
+                  _password.clear();
+                  _again.clear();
+                }),
+              ),
+            ),
+            if (_tool == PdfTool.protect)
+              NewPassword(
+                password: _password,
+                again: _again,
+                onSubmitted: _run,
+              )
+            else ...[
+              PasswordField(
+                controller: _password,
+                label: 'Password',
+                onSubmitted: (_) => _run(),
+              ),
+              if (_mistake != null) Mistake(_mistake!),
+              const Hint(
+                'You get a copy that opens without a password. The original '
+                'does not change.',
+              ),
+            ],
+          ],
+        PdfTool.rotate => const [],
+        PdfTool.repair => const [
+            Hint(
+              'You get a new copy. The original does not change.',
+              top: Space.xl,
+            ),
+          ],
+      };
+
+  List<Widget> get _rangeFields {
+    final count = _pageCount;
+    final typed = _from.text.isNotEmpty && _to.text.isNotEmpty;
+    Widget field(String label, TextEditingController controller) => Expanded(
+          child: TextField(
+            controller: controller,
+            enabled: count != null,
+            keyboardType: TextInputType.number,
+            inputFormatters: [
+              FilteringTextInputFormatter.digitsOnly,
+              LengthLimitingTextInputFormatter(6),
+            ],
+            decoration: InputDecoration(labelText: label),
           ),
+        );
+    return [
+      const SizedBox(height: Space.lg),
+      Row(children: [field('From page', _from), field('To page', _to)]),
+      if (typed && _range == null && count != null)
+        Mistake(
+          'Enter pages from 1 to $count, the first no later than the last.',
+        ),
+    ];
+  }
+
+  Widget _rotating(PickedPdf file) {
+    final count = _pageCount;
+    return StageScreen(
+      title: _tool.title,
+      height: 264,
+      actions: [
+        Padding(
+          padding: const EdgeInsets.only(right: Space.md),
+          child: LinkButton('Change', onPressed: picking ? null : _pick),
+        ),
+      ],
+      page: ExcludeSemantics(
+        child: SizedBox(
+          height: 264,
+          child: Center(
+            child: FirstPage(
+              file.path,
+              width: 160,
+              builder: (context, page) => AnimatedRotation(
+                // Left is a turn back, not three turns on.
+                turns: (_quarterTurns == 3 ? -1 : _quarterTurns) / 4,
+                duration: Motion.of(context, Motion.arrive),
+                curve: Curves.easeOutCubic,
+                child: DressedPage(
+                  width: aspectOf(page) > 1 ? 228 : 160,
+                  aspectRatio: aspectOf(page),
+                  child: page == null ? null : PagePicture(page),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      jacket: JacketBar(JacketAction(_tool.action, _ready ? _run : null)),
+      children: [
+        if (_previewFailed)
+          const Mistake(previewFailedMessage)
+        else ...[
+          const SectionLabel('Turn', first: true, rule: false),
+          CellBar(
+            values: const [3, 2, 1],
+            label: (turns) => const ['Right', '180°', 'Left'][turns - 1],
+            chosen: _quarterTurns,
+            onChosen: (turns) => setState(() => _quarterTurns = turns),
+          ),
+          if (count != null && count > 1) ...[
+            const SectionLabel('Pages', rule: false),
+            CellBar(
+              values: const [true, false],
+              label: (all) => !all
+                  ? 'Some pages'
+                  : count == 2
+                      ? 'Both pages'
+                      : 'All pages',
+              chosen: _allPages,
+              onChosen: (all) => setState(() => _allPages = all),
+            ),
+          ],
+          if (!_allPages) ..._rangeFields,
         ],
       ],
     );
   }
 
-  Widget _passwordField(
-    String label,
-    TextEditingController controller, {
-    bool autofocus = false,
-    String? error,
-  }) =>
-      TextField(
-        controller: controller,
-        autofocus: autofocus,
-        obscureText: _hidden,
-        autocorrect: false,
-        enableSuggestions: false,
-        enableIMEPersonalizedLearning: false,
-        keyboardType: TextInputType.visiblePassword,
-        decoration: InputDecoration(
-          labelText: label,
-          errorText: error,
-          border: const OutlineInputBorder(),
-          suffixIcon: IconButton(
-            tooltip: _hidden ? 'Show password' : 'Hide password',
-            icon: Icon(_hidden ? Icons.visibility : Icons.visibility_off),
-            onPressed: () => setState(() => _hidden = !_hidden),
-          ),
-        ),
-      );
-
-  Widget _result(BuildContext context, ResultPdf result) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final protected = _tool == PdfTool.protect;
+  Widget _result(ResultPdf result) {
     final before = _file?.size ?? 0;
-    final summary = _tool == PdfTool.compress
-        ? compressedSummary(before, result.bytes)
+    final share = _tool == PdfTool.compress
+        ? compressedShare(before, result.bytes)
         : null;
     // A copy no smaller than the original isn't worth saving.
-    if (_tool == PdfTool.compress && summary == null) {
-      return ToolStatus(
-        icon: Icons.info_outline,
+    if (_tool == PdfTool.compress && share == null) {
+      return ToolStart(
         title: notSmallerTitle,
-        body: notSmallerMessage,
-        action: OutlinedButton(
-          onPressed: _again,
-          child: const Text('Back'),
-        ),
+        message: notSmallerMessage,
+        drawing: _tool.drawing,
+        failed: true,
+        action: JacketAction('Back', _back),
       );
     }
-    return ListView(
-      padding: const EdgeInsets.all(Space.lg),
-      children: [
-        Icon(Icons.check_circle_outline, size: 48, color: palette.accent),
-        const SizedBox(height: Space.md),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            _tool.done,
-            textAlign: TextAlign.center,
-            style: text.titleLarge?.copyWith(color: palette.text),
-          ),
-        ),
-        const SizedBox(height: Space.xs),
-        Text(
-          '${summary ?? '${formatSize(result.bytes)}.'} Save it to keep it: it is '
-          'deleted when you leave this screen.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
-        if (result.notices.isNotEmpty) ...[
-          const SizedBox(height: Space.lg),
-          DocumentNotices(result.notices),
+    return ToolDone(
+      tool: _tool.title,
+      title: _tool.done,
+      result: result,
+      name: resultFileName(_file?.name, _tool),
+      locked: _tool == PdfTool.protect,
+      save: _backend.save,
+      noteAs: switch (_tool) {
+        PdfTool.protect || PdfTool.unlock => _tool.action,
+        _ => _tool.title,
+      },
+      facts: [
+        if (share != null) ...[
+          ('Was', formatSize(before)),
+          ('Now', formatSize(result.bytes)),
+          ('Saved', share),
         ],
-        const SizedBox(height: Space.xl),
-        FilledButton.icon(
-          onPressed: _saving ? null : () => _save(result),
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save to device'),
-        ),
-        // A protected copy needs its password to open, which the viewer
-        // doesn't ask for.
-        if (!protected) ...[
-          const SizedBox(height: Space.sm),
-          OutlinedButton.icon(
-            onPressed: () => _view(result),
-            icon: const Icon(Icons.visibility_outlined),
-            label: const Text('View'),
-          ),
-        ],
-        const SizedBox(height: Space.sm),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: _again,
-          child: const Text('Back'),
-        ),
       ],
+      onBack: _back,
     );
   }
 }

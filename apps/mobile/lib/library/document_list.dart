@@ -3,14 +3,17 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
+import '../platform_support.dart';
+import '../screens/guard_screen.dart';
 import '../screens/viewer_screen.dart';
-import '../theme/palette.dart';
-import '../theme/tokens.dart';
-import '../widgets/file_type_badge.dart';
-import '../widgets/grouped_list.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
 import 'library.dart';
+import 'paper_pictures.dart';
 
-/// "Today", "Yesterday" or "3 Dec 2026", for [at] seconds since the epoch.
+/// "Today", "Yesterday", "3 Dec", or "3 Dec 2026" in another year, for [at]
+/// seconds since the epoch.
 String dayLabel(int at, DateTime now) {
   final day = DateTime.fromMillisecondsSinceEpoch(at * 1000);
   final days = DateTime.utc(now.year, now.month, now.day)
@@ -22,20 +25,25 @@ String dayLabel(int at, DateTime now) {
     'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', //
     'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
   ];
-  return '${day.day} ${months[day.month - 1]} ${day.year}';
+  final date = '${day.day} ${months[day.month - 1]}';
+  return day.year == now.year ? date : '$date ${day.year}';
 }
 
-String _sourceLabel(LibrarySource source) => switch (source) {
+/// Where a paper came from, in a word or two.
+String sourceLabel(LibrarySource source) => switch (source) {
       LibrarySource.opened => 'Opened',
       LibrarySource.made => 'Made here',
       LibrarySource.scanned => 'Scanned',
+      LibrarySource.guarded => 'On guard',
     };
 
-/// Opens a remembered PDF through a private copy, as a picked one is opened.
-Future<void> openRemembered(
+/// Opens a private copy of the remembered [document] for [screen], and
+/// deletes the copy when that closes. Says so if the file can't be read.
+Future<void> withRemembered(
   BuildContext context,
   WidgetRef ref,
   LibraryDocument document,
+  Widget Function(PickedPdf copy) screen,
 ) async {
   final library = ref.read(libraryProvider.notifier);
   final result =
@@ -49,10 +57,7 @@ Future<void> openRemembered(
       library.used(document).ignore();
       try {
         await Navigator.of(context).push(
-          MaterialPageRoute<void>(
-            builder: (_) =>
-                ViewerScreen(path: result.path, name: document.name),
-          ),
+          MaterialPageRoute<void>(builder: (_) => screen(result)),
         );
       } finally {
         result.release();
@@ -60,158 +65,274 @@ Future<void> openRemembered(
     case PickCancelled():
       break;
     case PickFailed(reason: PickFailure.unreadable):
-      final remove = await showDialog<bool>(
-        context: context,
-        builder: (dialog) => AlertDialog(
-          title: const Text("This file can't be opened"),
-          content: const Text(
-            'It may have been moved, renamed or deleted, or PaperWarden may '
-            'no longer be allowed to read it. If you still have it, open it '
-            'again with "Open a PDF".',
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialog).pop(false),
-              child: const Text('Keep in list'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.of(dialog).pop(true),
-              child: const Text('Remove from list'),
-            ),
-          ],
-        ),
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => MissingPaperScreen(document)),
       );
-      if (remove ?? false) await library.forget(document);
     case PickFailed(:final reason):
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(pickFailureMessage(reason))),
-      );
+      say(context, pickFailureMessage(reason));
   }
 }
 
-/// Remembered documents, each opening with a tap and with a menu.
-class DocumentList extends ConsumerWidget {
-  const DocumentList(this.documents, {super.key});
+/// Opens a remembered PDF through a private copy, as a picked one is opened.
+Future<void> openRemembered(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryDocument document,
+) =>
+    withRemembered(
+      context,
+      ref,
+      document,
+      (copy) => ViewerScreen(
+        path: copy.path,
+        name: document.name,
+        size: copy.size,
+        document: document,
+        guard: document.source != LibrarySource.guarded,
+      ),
+    );
 
-  final List<LibraryDocument> documents;
+/// Opens a remembered PDF to put it on guard.
+Future<void> guardRemembered(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryDocument document,
+) =>
+    withRemembered(
+      context,
+      ref,
+      document,
+      (copy) => GuardScreen(path: copy.path, name: document.name),
+    );
+
+/// The file behind a list entry is gone, or may not be read any more.
+class MissingPaperScreen extends ConsumerWidget {
+  const MissingPaperScreen(this.document, {super.key});
+
+  final LibraryDocument document;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => SheetScreen(
+        title: "This file can't be opened",
+        jacket: JacketBar(
+          JacketAction('Find the file', () async {
+            if (!await openPickedPdf(context, ref) || !context.mounted) return;
+            // The one that was found is in the list now: under the old entry
+            // if it is the same file, which then was used just now.
+            final entry = ref
+                .read(libraryProvider)
+                .value
+                ?.documents
+                .where((one) => one.id == document.id)
+                .firstOrNull;
+            if (entry != null && entry.usedAt == document.usedAt) {
+              await ref.read(libraryProvider.notifier).forget(document);
+            }
+            if (context.mounted) Navigator.of(context).pop();
+          }),
+          second: JacketAction('Remove', () async {
+            await ref.read(libraryProvider.notifier).forget(document);
+            if (context.mounted) Navigator.of(context).pop();
+          }),
+        ),
+        children: [
+          const Text(
+            'It may have been moved, renamed or deleted, or PaperWarden may '
+            'no longer be allowed to read it. If you still have it, find it '
+            'again on your phone.',
+          ),
+          const SizedBox(height: 20),
+          const ThickRule(),
+          FactRow('Name', paperName(document.name)),
+          FactRow('Last opened', dayLabel(document.usedAt, DateTime.now())),
+        ],
+      );
+}
+
+/// A remembered document: its first page, name and menu. A tap opens it.
+///
+/// A paper on guard shows a cover in the jacket, never what is in it.
+class DocumentRow extends ConsumerWidget {
+  const DocumentRow(this.document, {super.key, this.brief = false});
+
+  final LibraryDocument document;
+
+  /// Whether to say only when it was used, and whether it is on guard.
+  final bool brief;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final now = DateTime.now();
-    return GroupedList(
-      children: [
-        for (final document in documents)
-          ListTile(
-            key: ValueKey(document.id),
-            leading: const ExcludeSemantics(child: FileTypeBadge(FileKind.pdf)),
-            title: Text(
-              document.name,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
+    final guarded = document.source == LibrarySource.guarded;
+    final name = paperName(document.name);
+    return PaperRow(
+      page: true,
+      maxLines: 2,
+      leading: guarded
+          ? const PageSlot(jacket: true)
+          : PaperPictureOf(
+              document,
+              width: PageSlot.width,
+              builder: (context, _, image) => PageSlot(
+                aspectRatio: aspectOfImage(image),
+                child: image == null
+                    ? null
+                    : RawImage(image: image, fit: BoxFit.fill),
+              ),
             ),
-            subtitle: Text(
-              [
-                _sourceLabel(document.source),
-                dayLabel(document.usedAt, now),
-                if (document.folder != null) document.folder!,
-              ].join(' · '),
-              style: text.bodySmall?.copyWith(color: palette.textSecondary),
-            ),
-            trailing: IconButton(
-              tooltip: 'More for ${document.name}',
-              icon: const Icon(Icons.more_vert),
-              onPressed: () => _menu(context, ref, document),
-            ),
-            onTap: () => openRemembered(context, ref, document),
-          ),
+      title: name,
+      note: [
+        dayLabel(document.usedAt, DateTime.now()),
+        if (!brief || guarded) sourceLabel(document.source),
+        if (!brief && document.folder != null) document.folder!,
+      ].join(' · '),
+      onTap: () => openRemembered(context, ref, document),
+      trailing: [
+        IconButton(
+          tooltip: 'More for $name',
+          icon: const Icon(Icons.more_vert),
+          onPressed: () => showPaperMenu(context, ref, document),
+        ),
       ],
     );
   }
+}
 
-  static Future<void> _menu(
-    BuildContext context,
-    WidgetRef ref,
-    LibraryDocument document,
-  ) async {
-    final library = ref.read(libraryProvider.notifier);
-    final action = await showModalBottomSheet<Future<void> Function()>(
-      context: context,
-      showDragHandle: true,
-      builder: (sheet) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              leading: const Icon(Icons.drive_file_move_outline),
-              title: const Text('Move to folder'),
-              onTap: () => Navigator.of(sheet)
-                  .pop(() => _chooseFolder(context, ref, document)),
-            ),
-            if (document.folder != null)
-              ListTile(
-                leading: const Icon(Icons.folder_off_outlined),
-                title: Text('Take out of ${document.folder}'),
-                onTap: () =>
-                    Navigator.of(sheet).pop(() => library.move(document, null)),
-              ),
-            ListTile(
-              leading: const Icon(Icons.playlist_remove),
-              title: const Text('Remove from list'),
-              subtitle: const Text('The file itself is not deleted.'),
-              onTap: () =>
-                  Navigator.of(sheet).pop(() => library.forget(document)),
-            ),
-          ],
+/// What can be done with a remembered document, besides opening it.
+Future<void> showPaperMenu(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryDocument document,
+) async {
+  final action = await showPaperSheet<Future<void> Function()>(
+    context,
+    title: paperName(document.name),
+    children: (sheet) => [
+      if (document.source != LibrarySource.guarded && hasEngineService)
+        PaperRow(
+          title: 'Put on guard',
+          onTap: () => Navigator.of(sheet)
+              .pop(() => guardRemembered(context, ref, document)),
+        ),
+      ...paperListRows(sheet, context, ref, document),
+    ],
+  );
+  await action?.call();
+}
+
+/// The rows that change [document]'s place in the list, for a [sheet] that
+/// returns what to do next.
+List<Widget> paperListRows(
+  BuildContext sheet,
+  BuildContext context,
+  WidgetRef ref,
+  LibraryDocument document, {
+  VoidCallback? onRemoved,
+}) {
+  final library = ref.read(libraryProvider.notifier);
+  return [
+    PaperRow(
+      title: 'Move to folder',
+      onTap: () =>
+          Navigator.of(sheet).pop(() => _chooseFolder(context, ref, document)),
+    ),
+    if (document.folder != null)
+      PaperRow(
+        title: 'Take out of ${document.folder}',
+        onTap: () =>
+            Navigator.of(sheet).pop(() => library.move(document, null)),
+      ),
+    PaperRow(
+      title: 'Remove from list',
+      note: 'The file itself is not deleted',
+      line: false,
+      onTap: () => Navigator.of(sheet).pop(() async {
+        await library.forget(document);
+        onRemoved?.call();
+      }),
+    ),
+  ];
+}
+
+const _foldersFull = "Couldn't move it. Folders hold up to 80 files.";
+
+Future<void> _chooseFolder(
+  BuildContext context,
+  WidgetRef ref,
+  LibraryDocument document,
+) async {
+  if (!context.mounted) return;
+  final library = ref.read(libraryProvider).value;
+  // The document as it is now: it may have been moved since.
+  final now = library?.documents.where((one) => one.id == document.id);
+  final current = (now?.firstOrNull ?? document).folder;
+  final name = ValueNotifier('');
+  final folder = await showPaperSheet<String>(
+    context,
+    title: 'Move to folder',
+    children: (sheet) => [
+      for (final folder in library?.folders.keys ?? const <String>[])
+        if (folder != current)
+          PaperRow(
+            title: folder,
+            onTap: () => Navigator.of(sheet).pop(folder),
+          ),
+      const SizedBox(height: 16),
+      _FolderName(
+        name,
+        onDone: () {
+          if (name.value.isNotEmpty) Navigator.of(sheet).pop(name.value);
+        },
+      ),
+    ],
+    jacket: (sheet) => ValueListenableBuilder(
+      valueListenable: name,
+      builder: (context, value, _) => JacketBar(
+        JacketAction(
+          'Move',
+          value.isEmpty ? null : () => Navigator.of(sheet).pop(value),
         ),
       ),
-    );
-    await action?.call();
-  }
-
-  static Future<void> _chooseFolder(
-    BuildContext context,
-    WidgetRef ref,
-    LibraryDocument document,
-  ) async {
-    if (!context.mounted) return;
-    final folders = ref.read(libraryProvider).value?.folders.keys ?? const [];
-    final folder = await showDialog<String>(
-      context: context,
-      builder: (_) => _FolderDialog(
-        [
-          for (final name in folders)
-            if (name != document.folder) name,
-        ],
-      ),
-    );
-    if (folder == null) return;
-    try {
-      await ref.read(libraryProvider.notifier).move(document, folder);
-    } on Object {
-      if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text("Couldn't move it. Folders hold up to 80 files."),
-        ),
-      );
-    }
+    ),
+  );
+  if (folder == null) return;
+  try {
+    await ref.read(libraryProvider.notifier).move(document, folder);
+  } on Object {
+    if (context.mounted) say(context, _foldersFull);
   }
 }
 
-/// Picks a folder that exists, or names a new one.
-class _FolderDialog extends StatefulWidget {
-  const _FolderDialog(this.folders);
+/// The name of a new folder.
+class _FolderName extends StatelessWidget {
+  const _FolderName(this.name, {required this.onDone});
 
-  final List<String> folders;
+  final ValueNotifier<String> name;
+  final VoidCallback onDone;
 
   @override
-  State<_FolderDialog> createState() => _FolderDialogState();
+  Widget build(BuildContext context) => TextField(
+        maxLength: 40,
+        textInputAction: TextInputAction.done,
+        textCapitalization: TextCapitalization.sentences,
+        onChanged: (value) => name.value = value.trim(),
+        onSubmitted: (_) => onDone(),
+        decoration:
+            const InputDecoration(labelText: 'New folder', counterText: ''),
+      );
 }
 
-class _FolderDialogState extends State<_FolderDialog> {
-  final _name = TextEditingController();
+/// Names a folder and puts papers in it: a folder exists while something is
+/// in it.
+class NewFolderScreen extends ConsumerStatefulWidget {
+  const NewFolderScreen({super.key});
+
+  @override
+  ConsumerState<NewFolderScreen> createState() => _NewFolderScreenState();
+}
+
+class _NewFolderScreenState extends ConsumerState<NewFolderScreen> {
+  final _name = ValueNotifier('');
+  final _chosen = <int>{};
 
   @override
   void dispose() {
@@ -219,48 +340,52 @@ class _FolderDialogState extends State<_FolderDialog> {
     super.dispose();
   }
 
-  void _done([String? _]) {
-    final name = _name.text.trim();
-    if (name.isNotEmpty) Navigator.of(context).pop(name);
+  Future<void> _make(List<LibraryDocument> documents) async {
+    final library = ref.read(libraryProvider.notifier);
+    try {
+      for (final document in documents) {
+        if (_chosen.contains(document.id)) {
+          await library.move(document, _name.value);
+        }
+      }
+    } on Object {
+      if (mounted) say(context, _foldersFull);
+      return;
+    }
+    if (mounted) Navigator.of(context).pop();
   }
 
   @override
-  Widget build(BuildContext context) => AlertDialog(
-        title: const Text('Move to folder'),
-        scrollable: true,
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            for (final folder in widget.folders)
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const Icon(Icons.folder_outlined),
-                title: Text(folder),
-                onTap: () => Navigator.of(context).pop(folder),
-              ),
-            if (widget.folders.isNotEmpty) const SizedBox(height: Space.md),
-            TextField(
-              controller: _name,
-              maxLength: 40,
-              textInputAction: TextInputAction.done,
-              onSubmitted: _done,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'New folder'),
-            ),
-          ],
+  Widget build(BuildContext context) {
+    final documents = ref.watch(libraryProvider).value?.documents ?? const [];
+    return ValueListenableBuilder(
+      valueListenable: _name,
+      builder: (context, name, field) => SheetScreen(
+        title: 'New folder',
+        jacket: JacketBar(
+          JacketAction(
+            'Make folder',
+            name.isEmpty || _chosen.isEmpty ? null : () => _make(documents),
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: const Text('Cancel'),
-          ),
-          TextButton(
-            onPressed: _name.text.trim().isEmpty ? null : _done,
-            child: const Text('Move'),
-          ),
+        children: [
+          field!,
+          const SectionLabel('Papers to put in it'),
+          for (final document in documents)
+            TickRow(
+              title: paperName(document.name),
+              note: document.folder == null ? null : 'In ${document.folder}',
+              on: _chosen.contains(document.id),
+              onChanged: (on) => setState(
+                () =>
+                    on ? _chosen.add(document.id) : _chosen.remove(document.id),
+              ),
+            ),
         ],
-      );
+      ),
+      child: _FolderName(_name, onDone: () => FocusScope.of(context).unfocus()),
+    );
+  }
 }
 
 /// Everything in one folder.
@@ -276,20 +401,21 @@ class FolderScreen extends ConsumerWidget {
           const <LibraryDocument>[])
         if (document.folder == folder) document,
     ];
-    return Scaffold(
-      backgroundColor: context.palette.background,
-      appBar: AppBar(title: Text(folder)),
-      body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(Space.lg),
-          children: [
-            if (documents.isEmpty)
-              const Text('This folder is empty, so it is gone from the list.')
-            else
-              DocumentList(documents),
-          ],
+    return SheetScreen(
+      title: folder,
+      slivers: [
+        SliverList.builder(
+          itemCount: documents.length,
+          itemBuilder: (context, index) => DocumentRow(
+            documents[index],
+            key: ValueKey(documents[index].id),
+          ),
         ),
-      ),
+      ],
+      children: [
+        if (documents.isEmpty)
+          const Text('This folder is empty, so it is gone from the list.'),
+      ],
     );
   }
 }

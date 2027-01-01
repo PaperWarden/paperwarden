@@ -8,6 +8,9 @@ import 'package:paperwarden/lock/app_lock.dart';
 import 'package:paperwarden/lock/lock_gate.dart';
 import 'package:paperwarden/lock/pin_pad.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
+import 'package:paperwarden/widgets/jacket.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeLock implements LockBackend {
   _FakeLock({this.pin, this.biometric = false});
@@ -80,15 +83,7 @@ Future<void> _enter(WidgetTester tester, String pin) async {
     ));
     await tester.pump();
   }
-  await tester.tap(find.byIcon(Icons.check));
-  await tester.pumpAndSettle();
-}
-
-Future<void> _openSettings(WidgetTester tester) async {
-  await tester.tap(find.descendant(
-    of: find.byType(NavigationBar),
-    matching: find.text('Settings'),
-  ));
+  await tester.tap(find.text('OK'));
   await tester.pumpAndSettle();
 }
 
@@ -111,16 +106,16 @@ void main() {
     await _start(tester, lock);
     expect(find.text('PaperWarden is locked'), findsOneWidget);
     // What is behind is neither drawn nor read out.
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.byType(JacketTabs), findsNothing);
     expect(lock.secure, isTrue);
 
     await _enter(tester, '1111');
-    expect(find.text("That PIN isn't right."), findsOneWidget);
-    expect(find.byType(NavigationBar), findsNothing);
+    expect(find.text('Wrong PIN. Try again.'), findsOneWidget);
+    expect(find.byType(JacketTabs), findsNothing);
 
     await _enter(tester, '2468');
     expect(find.byType(LockScreen), findsNothing);
-    expect(find.byType(NavigationBar), findsOneWidget);
+    expect(find.byType(JacketTabs), findsOneWidget);
   });
 
   for (final (platform, resets, screenshots) in [
@@ -131,9 +126,12 @@ void main() {
       debugDefaultTargetPlatformOverride = platform;
       try {
         await _start(tester, _FakeLock(pin: '2468'));
+        // It is said once it is needed.
+        expect(find.textContaining(resets), findsNothing);
+        await _enter(tester, '1111');
         expect(find.textContaining(resets), findsOneWidget);
         await _enter(tester, '2468');
-        await _openSettings(tester);
+        await openSettings(tester);
         expect(find.textContaining('keep it out of screenshots'),
             screenshots ? findsOneWidget : findsNothing);
         expect(find.textContaining('Ask for a PIN to open the app'),
@@ -148,15 +146,13 @@ void main() {
       (tester) async {
     final lock = _FakeLock(pin: '2468')..waiting = 2;
     await _start(tester, lock);
-    expect(find.text('Too many wrong PINs. Try again in 2 seconds.'),
-        findsOneWidget);
+    expect(find.text('Try again in 2 seconds.'), findsOneWidget);
     await tester.tap(find.text('1'));
     await tester.pump();
     expect(find.bySemanticsLabel('0 digits entered'), findsOneWidget);
 
     await tester.pump(const Duration(seconds: 1));
-    expect(find.text('Too many wrong PINs. Try again in 1 second.'),
-        findsOneWidget);
+    expect(find.text('Try again in 1 second.'), findsOneWidget);
     await tester.pump(const Duration(seconds: 1));
     lock.waiting = 0;
     await _enter(tester, '2468');
@@ -167,7 +163,7 @@ void main() {
       (tester) async {
     final container = await _start(tester, _FakeLock(pin: '2468'));
     await _enter(tester, '2468');
-    await _openSettings(tester);
+    await openSettings(tester);
 
     final notifier = container.read(appLockProvider.notifier);
     var now = DateTime(2026);
@@ -229,6 +225,10 @@ void main() {
     expect(lock.asked, 1);
     expect(find.byType(LockScreen), findsOneWidget);
     lock.recognized = true;
+    // The PIN is there, and the badge still is after it.
+    await tester.tap(find.text('Use PIN'));
+    await tester.pumpAndSettle();
+    expect(find.byType(PinPad), findsOneWidget);
     await tester.tap(find.text('Use fingerprint or face'));
     await tester.pumpAndSettle();
     expect(find.byType(LockScreen), findsNothing);
@@ -237,8 +237,8 @@ void main() {
   testWidgets('Settings sets, changes and removes the PIN', (tester) async {
     final lock = _FakeLock();
     await _start(tester, lock);
-    await _openSettings(tester);
-    expect(_row('Change PIN'), findsNothing);
+    await openSettings(tester);
+    expect(_row('PIN'), findsNothing);
 
     await tester.tap(_row('App Lock'));
     await tester.pumpAndSettle();
@@ -254,10 +254,10 @@ void main() {
     // Setting it does not lock the app under the user's hands.
     expect(find.byType(SettingsScreen), findsOneWidget);
 
-    await tester.tap(_row('Change PIN'));
+    await tester.tap(_row('PIN'));
     await tester.pumpAndSettle();
     await _enter(tester, '0000');
-    expect(find.text("That PIN isn't right."), findsOneWidget);
+    expect(find.text('Wrong PIN. Try again.'), findsOneWidget);
     await _enter(tester, '2468');
     await _enter(tester, '1357');
     await _enter(tester, '1357');
@@ -268,7 +268,7 @@ void main() {
     await _enter(tester, '1357');
     expect(lock.pin, isNull);
     expect(lock.secure, isFalse);
-    expect(_row('Change PIN'), findsNothing);
+    expect(_row('PIN'), findsNothing);
   });
 
   testWidgets('biometric unlock is turned on only by one that works',
@@ -276,7 +276,7 @@ void main() {
     final lock = _FakeLock(pin: '2468')..recognized = false;
     await _start(tester, lock);
     await _enter(tester, '2468');
-    await _openSettings(tester);
+    await openSettings(tester);
     await tester.tap(_row('Biometric Unlock'));
     await tester.pumpAndSettle();
     expect(lock.biometric, isFalse);

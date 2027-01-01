@@ -18,7 +18,6 @@ import 'package:paperwarden/documents/viewer_backend.dart';
 import 'package:paperwarden/screens/viewer_screen.dart';
 import 'package:paperwarden/src/rust/frb_generated.dart';
 import 'package:paperwarden/theme/app_theme.dart';
-import 'package:paperwarden/widgets/document_notices.dart';
 
 const corpusRoot = String.fromEnvironment('PW_CORPUS');
 
@@ -89,7 +88,9 @@ void main() {
 
         bool shows(Finder finder) => finder.evaluate().isNotEmpty;
         final page = shows(find.byType(RawImage));
-        final refused = shows(find.byType(DocumentRefusal));
+        // One with a password asks for it.
+        final refused = shows(find.text(refusedTitle)) ||
+            shows(find.text('This paper has a password'));
         final failed = shows(find.text(failedTitle));
         final repaired = shows(find.text(repairedTitle));
         final notRun = shows(find.text(notRunTitle));
@@ -149,7 +150,7 @@ void main() {
     File(pdf).writeAsStringSync(_pages(40));
     await open(tester, pdf);
     expect(await pumpUntil(tester, () => !opening()), isTrue);
-    expect(find.text(pageLabel(1, 40)), findsWidgets);
+    expect(find.text('1 of 40'), findsWidgets);
 
     // Turn pages faster than they draw, then close mid-draw.
     for (var i = 0; i < 5; i++) {

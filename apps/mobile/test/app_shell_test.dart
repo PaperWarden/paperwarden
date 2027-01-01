@@ -2,100 +2,129 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/app.dart';
-import 'package:paperwarden/screens/files_screen.dart';
-import 'package:paperwarden/screens/home_screen.dart';
+import 'package:paperwarden/screens/papers_screen.dart';
+import 'package:paperwarden/screens/scan_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
 import 'package:paperwarden/screens/tools_screen.dart';
-import 'package:paperwarden/widgets/page_scaffold.dart';
 
-Finder _destination(String label) => find.descendant(
-      of: find.byType(NavigationBar),
-      matching: find.text(label),
-    );
+import 'jacket_helpers.dart';
 
 void main() {
-  testWidgets('opens on Home with four destinations', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
+  Future<void> start(WidgetTester tester) =>
+      tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
 
-    expect(find.byType(NavigationDestination), findsNWidgets(4));
-    for (final label in ['Home', 'Files', 'Tools', 'Settings']) {
-      expect(_destination(label), findsOneWidget);
+  testWidgets('opens on Papers, with Scan and Tools beside it', (tester) async {
+    await start(tester);
+    for (final label in ['Papers', 'Scan', 'Tools']) {
+      expect(tabNamed(label), findsOneWidget, reason: label);
     }
-    expect(find.byType(HomeScreen), findsOneWidget);
-    expect(find.text('Your documents, under control.'), findsOneWidget);
+    expect(find.byType(PapersScreen), findsOneWidget);
+    expect(find.byType(ToolsScreen), findsNothing);
   });
 
-  testWidgets('each destination shows its screen', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
-    const screens = <String, Type>{
-      'Files': FilesScreen,
-      'Tools': ToolsScreen,
-      'Settings': SettingsScreen,
-      'Home': HomeScreen,
-    };
-
-    for (final MapEntry(key: label, value: screen) in screens.entries) {
-      await tester.tap(_destination(label));
-      await tester.pumpAndSettle();
+  testWidgets('each place shows its screen and says which is open',
+      (tester) async {
+    await start(tester);
+    for (final (label, screen) in [
+      ('Tools', ToolsScreen),
+      ('Papers', PapersScreen),
+    ]) {
+      await openTab(tester, label);
       expect(find.byType(screen), findsOneWidget, reason: label);
+      for (final tab in ['Papers', 'Tools']) {
+        expect(
+          tester.getSemantics(tabNamed(tab)),
+          isSemantics(isButton: true, isSelected: tab == label),
+          reason: tab,
+        );
+      }
     }
   });
 
-  testWidgets('tabs keep their state when switching', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
-    final homeBefore = tester.element(find.byType(HomeScreen));
+  testWidgets('the badge opens the scanner', (tester) async {
+    await start(tester);
+    await openTab(tester, 'Scan');
+    expect(find.byType(ScanScreen), findsOneWidget);
+    await goBack(tester);
+    expect(find.byType(PapersScreen), findsOneWidget);
+  });
 
-    await tester.tap(_destination('Tools'));
-    await tester.pumpAndSettle();
-    await tester.tap(_destination('Home'));
-    await tester.pumpAndSettle();
-
+  testWidgets('places keep their state when switching', (tester) async {
+    await start(tester);
+    final before = tester.element(find.byType(PapersScreen));
+    await openTab(tester, 'Tools');
+    await openTab(tester, 'Papers');
     expect(
-      identical(tester.element(find.byType(HomeScreen)), homeBefore),
+      identical(tester.element(find.byType(PapersScreen)), before),
       isTrue,
     );
   });
 
-  testWidgets('settings shortcut opens the Settings tab', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
-    // The bottom-navigation destination carries the same tooltip, so look
-    // only inside the visible page.
-    Finder shortcut() => find.descendant(
-          of: find.byType(PageScaffold),
-          matching: find.byTooltip('Settings'),
-        );
+  testWidgets('Back goes from Tools to Papers first', (tester) async {
+    await start(tester);
+    await openTab(tester, 'Tools');
+    await goBack(tester);
+    expect(find.byType(PapersScreen), findsOneWidget);
+  });
 
-    await tester.tap(shortcut());
-    await tester.pumpAndSettle();
-
-    expect(find.byType(SettingsScreen), findsOneWidget);
-    expect(shortcut(), findsNothing);
+  testWidgets('the gear opens Settings from both places', (tester) async {
+    await start(tester);
+    for (final label in ['Papers', 'Tools']) {
+      await openTab(tester, label);
+      await openSettings(tester);
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      await goBack(tester);
+      expect(find.byType(SettingsScreen), findsNothing);
+    }
   });
 
   testWidgets('follows the system dark theme', (tester) async {
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
-
-    await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
-
-    final context = tester.element(find.byType(HomeScreen));
+    await start(tester);
+    final context = tester.element(find.byType(PapersScreen));
     expect(Theme.of(context).brightness, Brightness.dark);
   });
 
   testWidgets('shows the on-device promise', (tester) async {
-    await tester.pumpWidget(const ProviderScope(child: PaperWardenApp()));
-    final footer = find.text('Processed on this device');
-    await tester.scrollUntilVisible(
-      footer,
-      200,
-      scrollable: find
-          .descendant(
-            of: find.byType(HomeScreen),
-            matching: find.byType(Scrollable),
-          )
-          .first,
+    await start(tester);
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Everything stays on this phone'),
+      findsOneWidget,
     );
-
-    expect(footer, findsOneWidget);
   });
+
+  for (final brightness in Brightness.values) {
+    testWidgets('both places meet contrast and tap targets, ${brightness.name}',
+        (tester) async {
+      tester.platformDispatcher.platformBrightnessTestValue = brightness;
+      addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+      await start(tester);
+      for (final label in ['Papers', 'Tools']) {
+        await openTab(tester, label);
+        await expectLater(tester, meetsGuideline(textContrastGuideline));
+        await expectLater(tester, meetsGuideline(androidTapTargetGuideline));
+        await expectLater(tester, meetsGuideline(labeledTapTargetGuideline));
+      }
+    });
+  }
+
+  for (final scale in [1.3, 2.0]) {
+    testWidgets('nothing overflows on a small phone at $scale times the text',
+        (tester) async {
+      tester.view.physicalSize = const Size(320, 568);
+      tester.view.devicePixelRatio = 1;
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.view.reset);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await start(tester);
+      await tester.pumpAndSettle();
+      await openTab(tester, 'Tools');
+      await openSettings(tester);
+      await tester.drag(find.byType(Scrollable).first, const Offset(0, -2000));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+    });
+  }
 }

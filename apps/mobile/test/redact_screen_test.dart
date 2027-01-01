@@ -4,13 +4,13 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/find_backend.dart';
 import 'package:paperwarden/documents/pdf_tools_backend.dart';
 import 'package:paperwarden/documents/redaction_marks.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
 import 'package:paperwarden/screens/find_to_redact_screen.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/pdf_tool_screen.dart'
     show pdfToolsBackendProvider;
 import 'package:paperwarden/screens/redact_screen.dart';
@@ -21,6 +21,8 @@ import 'package:paperwarden/src/rust/api/find.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/src/rust/api/transform.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -210,106 +212,128 @@ void main() {
   /// Drags a box on the page from [from] to [to], fractions of the page,
   /// in one quick movement, as a finger does: the list around the page must
   /// not take it for a scroll.
-  Future<void> box(WidgetTester tester, Offset from, Offset to) async {
-    final page = tester.getRect(find.byKey(redactPageKey));
+  Future<void> box(
+    WidgetTester tester,
+    Offset from,
+    Offset to, {
+    int page = 1,
+  }) async {
+    final drawn = find.ancestor(
+      of: find.byWidgetPredicate(
+        (widget) =>
+            widget is Semantics &&
+            (widget.properties.label ?? '').startsWith('Page $page.'),
+        skipOffstage: false,
+      ),
+      matching: find.byKey(redactPageKey),
+    );
+    if (drawn.evaluate().isEmpty ||
+        tester.getRect(drawn).top > tester.view.physicalSize.height / 3) {
+      tester
+          .state<ScrollableState>(find.byType(Scrollable).first)
+          .position
+          .jumpTo((page - 1) * 1000);
+      await tester.pumpAndSettle();
+    }
+    final shown = tester.getRect(drawn);
     Offset at(Offset fraction) =>
-        page.topLeft +
-        Offset(fraction.dx * page.width, fraction.dy * page.height);
+        shown.topLeft +
+        Offset(fraction.dx * shown.width, fraction.dy * shown.height);
     await tester.dragFrom(at(from), at(to) - at(from));
     await tester.pump();
   }
 
-  FilledButton redactButton(WidgetTester tester) =>
-      tester.widget<FilledButton>(find.widgetWithText(FilledButton, 'Redact'));
-
   test('the redacted copy is named after the original', () {
     expect(redactedFileName('Lease.pdf'), 'Lease (redacted).pdf');
     expect(redactedFileName(null), 'Document (redacted).pdf');
-    expect(redactedSummary(1, 1), startsWith('1 box blacked out on 1 page.'));
-    expect(
-        redactedSummary(3, 2), startsWith('3 boxes blacked out on 2 pages.'));
   });
 
   testWidgets('boxes drawn on two pages go to the service', (tester) async {
     final viewer = await show(tester);
-    expect(viewer.drawn, [0]);
-    expect(find.text(howRedactionWorksMessage), findsOneWidget);
-    expect(find.text('No boxes yet'), findsOneWidget);
-    expect(redactButton(tester).onPressed, isNull);
+    expect(viewer.drawn.first, 0);
+    expect(find.text('Drag across words to hide them'), findsOneWidget);
+    expect(canPress(tester, 'Black out'), isFalse);
 
     // A box going up and left is the same as one going down and right.
-    await box(tester, const Offset(0.5, 0.6), const Offset(0.1, 0.1));
-    expect(find.text('1 box on 1 page'), findsOneWidget);
-    await tester.tap(find.byTooltip('Next page'));
-    await tester.pumpAndSettle();
-    expect(find.text('Page 2 of 3'), findsOneWidget);
-    await box(tester, const Offset(0.2, 0.2), const Offset(0.9, 0.95));
-    expect(find.text('2 boxes on 2 pages'), findsOneWidget);
+    await box(tester, const Offset(0.5, 0.3), const Offset(0.1, 0.1));
+    expect(canPress(tester, 'Black out 1'), isTrue);
+    await box(
+      tester,
+      const Offset(0.2, 0.05),
+      const Offset(0.9, 0.2),
+      page: 2,
+    );
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Redact'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Black out 2');
     final sent = backend.transforms.single;
     expect(sent.kind, PdfTransformKind.redact);
     final redaction = sent.redaction!;
     expect(redaction.pages, [1, 2]);
     expect(redaction.areas, hasLength(8));
-    // Page 1's box: from about 0.1 to 0.5 across, 0.1 to 0.6 down.
+    // Page 1's box: from about 0.1 to 0.5 across, 0.1 to 0.3 down.
     final across = redaction.areas[0] / 65535;
     final wide = redaction.areas[2] / 65535;
     expect(across, closeTo(0.1, 0.01));
     expect(wide, closeTo(0.4, 0.01));
-    expect(redaction.areas[3] / 65535, closeTo(0.5, 0.01));
-    expect(find.text('Your redacted PDF is ready'), findsOneWidget);
-    expect(find.textContaining(redactedSummary(2, 2)), findsOneWidget);
+    expect(redaction.areas[3] / 65535, closeTo(0.2, 0.01));
+    expect(factOf(tester, 'Blacked out'), '2 places');
+    expect(factOf(tester, 'Now pictures'), '2 pages');
+    expect(factOf(tester, 'Title and author'), 'Removed');
     expect(find.text(elsewhereMessage), findsOneWidget);
 
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    // Back keeps the boxes and deletes the result.
+    await revealAndTap(tester, find.text('Back'));
+    expect(backend.discarded, hasLength(1));
+    await press(tester, 'Black out 2');
+
+    await press(tester, 'Save to device');
     expect(backend.saved, ['Lease (redacted).pdf']);
     expect(find.text(savedMessage), findsOneWidget);
 
-    // Back keeps the boxes and deletes the result; leaving releases the
-    // copy.
-    await tester.tap(find.widgetWithText(TextButton, 'Back'));
-    await tester.pumpAndSettle();
-    expect(backend.discarded, hasLength(1));
-    expect(find.text('2 boxes on 2 pages'), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    // Leaving deletes the result and releases the copy.
+    await goBack(tester);
+    expect(backend.discarded, hasLength(2));
     expect(copy.closed, 1);
+  });
+
+  testWidgets('a drag along the page scrolls and marks nothing',
+      (tester) async {
+    await show(tester);
+    await box(tester, const Offset(0.5, 0.6), const Offset(0.4, 0.1));
+    await tester.pumpAndSettle();
+    expect(canPress(tester, 'Black out'), isFalse);
   });
 
   testWidgets('a tap takes a box away, and undo the last one', (tester) async {
     await show(tester);
     await box(tester, const Offset(0.1, 0.1), const Offset(0.4, 0.3));
     await box(tester, const Offset(0.5, 0.5), const Offset(0.8, 0.7));
-    expect(find.text('2 boxes on 1 page'), findsOneWidget);
+    expect(jacketButton('Black out 2'), findsOneWidget);
     // A tap outside every box changes nothing; on one, it goes.
-    final page = tester.getRect(find.byKey(redactPageKey));
+    final page = tester.getRect(find.byKey(redactPageKey).first);
     await tester
         .tapAt(page.topLeft + Offset(page.width * 0.9, page.height * 0.95));
     await tester.pump();
-    expect(find.text('2 boxes on 1 page'), findsOneWidget);
+    expect(jacketButton('Black out 2'), findsOneWidget);
     await tester
         .tapAt(page.topLeft + Offset(page.width * 0.2, page.height * 0.2));
     await tester.pump();
-    expect(find.text('1 box on 1 page'), findsOneWidget);
-    await tester.tap(find.text('Undo'));
+    expect(jacketButton('Black out 1'), findsOneWidget);
+    await tester.tap(find.byTooltip('Undo'));
     await tester.pump();
-    expect(find.text('No boxes yet'), findsOneWidget);
-    expect(redactButton(tester).onPressed, isNull);
+    expect(canPress(tester, 'Black out'), isFalse);
   });
 
   testWidgets('a redaction holds only so many boxes', (tester) async {
     await show(tester);
     for (var i = 0; i < maxRedactions; i++) {
-      await box(tester, const Offset(0.1, 0.1), const Offset(0.3, 0.3));
+      await box(tester, const Offset(0.1, 0.1), const Offset(0.5, 0.2));
     }
     expect(find.text(tooManyBoxesMessage), findsNothing);
-    await box(tester, const Offset(0.1, 0.1), const Offset(0.3, 0.3));
+    await box(tester, const Offset(0.1, 0.1), const Offset(0.5, 0.2));
     await tester.pump();
     expect(find.text(tooManyBoxesMessage), findsOneWidget);
-    expect(find.text('$maxRedactions boxes on 1 page'), findsOneWidget);
+    expect(jacketButton('Black out $maxRedactions'), findsOneWidget);
   });
 
   testWidgets('chosen finds become boxes on their pages', (tester) async {
@@ -325,27 +349,25 @@ void main() {
         _find(3, FindKind.email, 'a@b.org', [1, 2, 3, 4, 5, 6, 7, 8]),
       ],
     );
-    await tester.tap(find.text('Find text to redact'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Find for me');
     expect(find.text(whatIsFoundMessage), findsOneWidget);
-    await tester.tap(find.text(findSensitiveLabel));
-    await tester.pumpAndSettle();
+    await press(tester, 'Search');
     expect(finder.asked, [null]);
     expect(find.text(checkFindsMessage), findsOneWidget);
     expect(find.text(unsearchedMessage(1, 3)), findsOneWidget);
-    expect(find.text('Email addresses (2)'), findsOneWidget);
-    expect(find.text('Mark 3 for redaction'), findsOneWidget);
+    expect(find.text('Email addresses'), findsOneWidget);
+    expect(find.text('3 found'), findsOneWidget);
+    expect(canPress(tester, 'Black out 3'), isTrue);
 
     await tester.tap(find.text('555-123-4567'));
     await tester.pump();
-    await tester.tap(find.text('Mark 2 for redaction'));
-    await tester.pumpAndSettle();
-    expect(find.text('3 boxes on 2 pages'), findsOneWidget);
+    await press(tester, 'Black out 2');
     // Page 1 has none, so the first page with one is shown.
-    expect(viewer.drawn.last, 1);
+    expect(viewer.drawn, contains(1));
+    expect(tester.getTopLeft(find.bySemanticsLabel(RegExp('^Page 2'))).dy,
+        lessThan(400));
 
-    await tester.tap(find.widgetWithText(FilledButton, 'Redact'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Black out 3');
     final sent = backend.transforms.single.redaction!;
     expect(sent.pages, [2, 3, 3]);
     // Never smaller than what was found.
@@ -356,26 +378,30 @@ void main() {
   testWidgets('typed words are searched, and nothing found is no promise',
       (tester) async {
     await show(tester);
-    await tester.tap(find.text('Find text to redact'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Search'));
-    await tester.pumpAndSettle();
-    expect(finder.asked, isEmpty, reason: 'no words to look for');
-    await tester.enterText(find.byType(TextField), ' John Smith ');
+    await press(tester, 'Find for me');
+    for (final kind in FindKind.values) {
+      if (kind == FindKind.words) continue;
+      await revealAndTap(tester, find.text(findKindName(kind)));
+    }
+    expect(canPress(tester, 'Search'), isFalse, reason: 'nothing to look for');
+    final field = find.byType(TextField);
+    expect(tester.widget<TextField>(field).enableSuggestions, isFalse);
+    expect(tester.widget<TextField>(field).autocorrect, isFalse);
+    await tester.enterText(field, ' John Smith , Acme');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
-    expect(finder.asked, ['John Smith']);
+    expect(finder.asked, ['John Smith', 'Acme']);
+    expect(find.text('Nothing found'), findsOneWidget);
     expect(find.text(nothingFoundMessage), findsOneWidget);
-    expect(find.textContaining('for redaction'), findsNothing);
+    expect(find.textContaining('Black out'), findsNothing);
 
     finder.failWith = BridgeErrorKind.timedOut;
-    await tester.tap(find.byTooltip('Search'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Search again');
+    await press(tester, 'Search');
     expect(
         find.text(findFailureReason(BridgeErrorKind.timedOut)), findsOneWidget);
-    await tester.pageBack();
-    await tester.pumpAndSettle();
-    expect(find.text('No boxes yet'), findsOneWidget);
+    await goBack(tester);
+    expect(canPress(tester, 'Black out'), isFalse);
   });
 
   testWidgets('an unreadable PDF says so', (tester) async {
@@ -389,13 +415,11 @@ void main() {
     backend.failWith = BridgeErrorKind.engineFailed;
     await show(tester);
     await box(tester, const Offset(0.1, 0.1), const Offset(0.4, 0.3));
-    await tester.tap(find.widgetWithText(FilledButton, 'Redact'));
-    await tester.pumpAndSettle();
-    expect(find.text("Couldn't redact this PDF"), findsOneWidget);
+    await press(tester, 'Black out 1');
+    expect(find.text("Couldn't black out this PDF"), findsOneWidget);
     expect(find.text(redactFailureReason(BridgeErrorKind.engineFailed)),
         findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Back'));
-    await tester.pumpAndSettle();
-    expect(find.text('1 box on 1 page'), findsOneWidget);
+    await press(tester, 'Back');
+    expect(jacketButton('Black out 1'), findsOneWidget);
   });
 }

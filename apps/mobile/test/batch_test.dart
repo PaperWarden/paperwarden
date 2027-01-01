@@ -16,6 +16,8 @@ import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/src/rust/api/transform.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 
+import 'jacket_helpers.dart';
+
 class _Copy implements PrivateCopy {
   _Copy(this.destination, {this.fails});
   @override
@@ -289,32 +291,26 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Add PDFs'));
-      await tester.pumpAndSettle();
+      await press(tester, 'Choose PDFs');
     }
 
-    bool canStart(WidgetTester tester) =>
-        tester
-            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Start'))
-            .onPressed !=
-        null;
+    bool canStart(WidgetTester tester) => canPress(tester, 'Start with 2 PDFs');
 
     testWidgets('runs on every PDF and saves them into a folder',
         (tester) async {
       final tools = _Tools()..fails = (path, _) => path == '/picked/1';
       await open(tester, tools);
-      expect(find.text('One.pdf'), findsOneWidget);
+      expect(find.text('One'), findsOneWidget);
       expect(canStart(tester), isFalse);
-      await tester.tap(find.text('Remove hidden data'));
+      await tester.tap(find.text('Remove hidden details'));
       await tester.tap(find.text('Add password'));
       await tester.pumpAndSettle();
       expect(canStart(tester), isFalse, reason: 'no password yet');
       await tester.enterText(find.widgetWithText(TextField, 'Password'), 'a1');
       await tester.enterText(
-          find.widgetWithText(TextField, 'Confirm password'), 'a1');
+          find.widgetWithText(TextField, 'Type it again'), 'a1');
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Start'));
-      await tester.pumpAndSettle();
+      await press(tester, 'Start with 2 PDFs');
       expect(find.text('1 of 2 PDFs ready'), findsOneWidget);
       expect(find.textContaining("Can't be opened"), findsOneWidget);
 
@@ -323,8 +319,7 @@ void main() {
         sent = call.arguments;
         return {'result': 'saved', 'count': 1};
       });
-      await tester.tap(find.text('Save to folder'));
-      await tester.pumpAndSettle();
+      await press(tester, 'Save to folder');
       expect(sent, {
         'files': [
           {
@@ -347,7 +342,7 @@ void main() {
       await open(tester, _Tools(), saved: saved);
       await tester.tap(find.text('Compress'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Save these steps'));
+      await tester.tap(find.text('Save steps'));
       await tester.pumpAndSettle();
       await tester.enterText(find.widgetWithText(TextField, 'Name'), ' Send ');
       await tester.tap(find.text('Save'));
