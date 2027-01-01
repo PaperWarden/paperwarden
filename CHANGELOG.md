@@ -17,6 +17,14 @@ All notable changes are documented here. What each release does, in short, is in
 - Hidden details and batches leave out comments unless told otherwise. Links
   stay.
 - Adding and removing a password are one tool.
+- PDFs with a password open once it is typed. Other tools say at once that a
+  chosen PDF has one.
+- Merge, Images to PDF and Several PDFs at once take several files in one go.
+- A setting skips the tools' own pages.
+- Going back asks first when boxes, moved pages, answers or a signature would
+  be lost.
+- Fixed: after an update from an earlier test version, listed files could no
+  longer be read.
 
 ## 0.1.0
 

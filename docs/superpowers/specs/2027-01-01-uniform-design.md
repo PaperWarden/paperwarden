@@ -18,8 +18,9 @@ same jacket in lists, so what is protected can be seen at a glance.
   choosing and filling in.
 - **Desk screens** show a document lying on the uniform's light colour. They
   are for looking at pages.
-- **The jacket** is the only main button on a screen. It may hold a second
-  action on its left. Disabled, it loses its colour and its button is hollow.
+- **The jacket** is the only main button on a screen and holds one action, or
+  the tabs. A second choice is an underlined link, at the top right or under
+  the text. Disabled, it loses its colour and its button is hollow.
 - **Uniforms**: six pairs of colours the user can pick, each with a matching
   app icon. Light, dark or the system's setting stays a separate choice.
 
@@ -45,15 +46,21 @@ same jacket in lists, so what is protected can be seen at a glance.
    that exists today; the copy between steps is app-private and deleted. If a
    step fails, nothing is saved.
 2. **On guard** is remembered with the document in the local list (ADR-0009).
-   It records that PaperWarden made the protected copy, nothing about what is
-   in it. Forgetting the files forgets this too.
+   It records what was done: how many places were blacked out, whether hidden
+   details were removed and whether it has a password, nothing about what is in
+   it. Forgetting the files forgets this too.
 3. **PDFs with a password open.** The password is asked every time, held in
    memory for that one job and never stored. The engine's isolated service
    makes an unprotected app-private copy, which is deleted when the viewer
    closes and by the clean-up at the next start.
 4. **First pages in the list** are drawn from the file each time and never
    saved. A document on guard shows a blank page instead.
-5. **Three tabs**: Papers, Scan and Tools. Settings and search are at the top.
+5. **Papers and Tools** are the two tabs, with Scan between them. Settings and
+   search are at the top.
+6. **Every tool has its own page first**, Scan included. A setting skips those
+   pages, and then a tool asks for a file, or opens the camera, at once.
+7. **Nothing is lost by going back.** A screen with boxes, moved pages, answers
+   or a signature on it, or a result that is not saved, asks first.
 
 ## Approaches considered
 
