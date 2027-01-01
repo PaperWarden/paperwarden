@@ -275,16 +275,11 @@ class DeskScreen extends StatelessWidget {
                           ],
                           Expanded(
                             child: titleWidget ??
-                                Semantics(
-                                  header: true,
-                                  child: Text(
-                                    title!,
-                                    textScaler: titleScaler(context, 1.4),
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: text.titleLarge
-                                        ?.copyWith(color: palette.onField),
-                                  ),
+                                _DeskTitle(
+                                  title!,
+                                  large: text.titleLarge,
+                                  small: text.titleMedium,
+                                  color: palette.onField,
                                 ),
                           ),
                           ...actions,
@@ -301,6 +296,40 @@ class DeskScreen extends StatelessWidget {
       ),
     );
   }
+}
+
+/// One line, or two smaller ones, which fit the same bar.
+class _DeskTitle extends StatelessWidget {
+  const _DeskTitle(
+    this.title, {
+    required this.large,
+    required this.small,
+    required this.color,
+  });
+
+  final String title;
+  final TextStyle? large;
+  final TextStyle? small;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) {
+          final scaler = titleScaler(context, 1.4);
+          final fits = widthOf(context, title, large, scaler) <= box.maxWidth;
+          return Semantics(
+            header: true,
+            child: Text(
+              title,
+              textScaler: fits ? scaler : titleScaler(context, 1.25),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: (fits ? large : small?.copyWith(height: 1.3))
+                  ?.copyWith(color: color, fontWeight: large?.fontWeight),
+            ),
+          );
+        },
+      );
 }
 
 /// A desk with a document standing on it, behind the edge of a sheet. For

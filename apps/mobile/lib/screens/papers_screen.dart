@@ -263,9 +263,11 @@ class _Hero extends ConsumerWidget {
       width: width,
       builder: (context, picture, image) {
         final pages = picture?.pages;
+        // Two lines from the start: what is under them must not jump when
+        // the file has been read.
         final facts = [
-          if (pages != null) pages == 1 ? '1 page' : '$pages pages',
-          if (picture != null) formatSize(picture.size),
+          pages == null ? '' : (pages == 1 ? '1 page' : '$pages pages'),
+          picture == null ? '' : formatSize(picture.size),
         ];
         final page = GestureDetector(
           onTap: () => openRemembered(context, ref, document),
@@ -297,7 +299,7 @@ class _Hero extends ConsumerWidget {
               header: true,
               child: Text(
                 paperName(document.name),
-                maxLines: large ? 3 : 2,
+                maxLines: 3,
                 overflow: TextOverflow.ellipsis,
                 style: text.titleLarge?.copyWith(color: palette.onField),
               ),

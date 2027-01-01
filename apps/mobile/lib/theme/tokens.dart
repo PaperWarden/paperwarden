@@ -33,6 +33,24 @@ abstract final class Motion {
       MediaQuery.disableAnimationsOf(context) ? Duration.zero : duration;
 }
 
+/// How wide [label] is on one line.
+double widthOf(
+  BuildContext context,
+  String label,
+  TextStyle? style, [
+  TextScaler? scaler,
+]) {
+  final painter = TextPainter(
+    text: TextSpan(text: label, style: style),
+    textDirection: Directionality.of(context),
+    textScaler: scaler ?? MediaQuery.textScalerOf(context),
+    maxLines: 1,
+  )..layout();
+  final width = painter.width;
+  painter.dispose();
+  return width.ceilToDouble();
+}
+
 /// Whether text is so large that what was side by side goes one under the
 /// other.
 bool largeText(BuildContext context) =>

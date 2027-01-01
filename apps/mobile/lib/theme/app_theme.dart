@@ -349,7 +349,7 @@ class _PaperTransition extends PageTransitionsBuilder {
   const _PaperTransition();
 
   @override
-  Duration get transitionDuration => Motion.arrive;
+  Duration get transitionDuration => const Duration(milliseconds: 300);
 
   @override
   Duration get reverseTransitionDuration => const Duration(milliseconds: 200);
@@ -368,13 +368,11 @@ class _PaperTransition extends PageTransitionsBuilder {
       curve: Curves.easeOutCubic,
       reverseCurve: Curves.easeInCubic,
     );
-    return FadeTransition(
-      opacity: eased,
-      child: SlideTransition(
-        position: Tween(begin: const Offset(0, 0.06), end: Offset.zero)
-            .animate(eased),
-        child: child,
-      ),
+    // Solid, as paper is: what is under it never shows through.
+    return SlideTransition(
+      position:
+          Tween(begin: const Offset(0, 1), end: Offset.zero).animate(eased),
+      child: child,
     );
   }
 }

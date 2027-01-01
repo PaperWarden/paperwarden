@@ -729,12 +729,14 @@ class FolderTabs<T> extends StatelessWidget {
                 child: Container(
                   constraints: const BoxConstraints(minHeight: tapTarget),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
+                    horizontal: _side,
                     vertical: Space.sm,
                   ),
                   alignment: Alignment.center,
                   child: Text(
                     label(value),
+                    maxLines: 1,
+                    softWrap: false,
                     style: (on ? text.labelLarge : text.bodySmall)
                         ?.copyWith(color: palette.text),
                   ),
@@ -746,28 +748,43 @@ class FolderTabs<T> extends StatelessWidget {
       );
     }
 
-    if (largeText(context)) {
-      return SingleChildScrollView(
-        scrollDirection: Axis.horizontal,
-        child: IntrinsicHeight(
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
+    return LayoutBuilder(
+      builder: (context, box) {
+        // As wide as its word when chosen, so that choosing moves nothing.
+        final widths = [
+          for (final value in values)
+            widthOf(context, label(value), text.labelLarge) + 2 * _side,
+        ];
+        final needed = widths.fold(
+          Space.xs * (values.length - 1),
+          (sum, width) => sum + width,
+        );
+        if (needed <= box.maxWidth) {
+          return Row(
             spacing: Space.xs,
             children: [
-              for (final value in values) IntrinsicWidth(child: tab(value)),
+              for (final (index, value) in values.indexed)
+                Expanded(flex: widths[index].round(), child: tab(value)),
             ],
+          );
+        }
+        return SingleChildScrollView(
+          scrollDirection: Axis.horizontal,
+          child: IntrinsicHeight(
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: Space.xs,
+              children: [
+                for (final value in values) IntrinsicWidth(child: tab(value)),
+              ],
+            ),
           ),
-        ),
-      );
-    }
-    return Row(
-      spacing: Space.xs,
-      children: [
-        for (final value in values)
-          Expanded(flex: 4 + label(value).length, child: tab(value)),
-      ],
+        );
+      },
     );
   }
+
+  static const _side = 12.0;
 }
 
 class _TabShape extends CustomClipper<Path> {

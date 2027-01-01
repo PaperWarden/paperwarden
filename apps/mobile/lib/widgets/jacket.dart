@@ -34,10 +34,12 @@ class JacketBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    final large = largeText(context);
     final off = action.onPressed == null;
     final onJacket = off ? palette.textSecondary : Colors.white;
     final second = this.second;
+
+    final mainStyle = (second == null ? text.titleLarge : text.titleMedium)
+        ?.copyWith(fontWeight: FontWeight.w700);
 
     final main = _Press(
       action: action,
@@ -46,10 +48,7 @@ class JacketBar extends StatelessWidget {
           Expanded(
             child: Text(
               action.label,
-              style: (second == null
-                      ? text.titleLarge?.copyWith(fontWeight: FontWeight.w700)
-                      : text.titleMedium?.copyWith(fontWeight: FontWeight.w700))
-                  ?.copyWith(color: onJacket),
+              style: mainStyle?.copyWith(color: onJacket),
             ),
           ),
           const SizedBox(width: Space.md),
@@ -58,7 +57,7 @@ class JacketBar extends StatelessWidget {
             duration: Motion.of(context, Motion.quick),
             curve: Curves.easeOut,
             child: CustomPaint(
-              size: const Size.square(28),
+              size: const Size.square(_button),
               painter: CoatButtonPainter(ring: off ? palette.outline : null),
             ),
           ),
@@ -93,42 +92,55 @@ class JacketBar extends StatelessWidget {
       ground: ground,
       child: other == null
           ? main
-          : large
-              ? Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    DecoratedBox(
-                      decoration: BoxDecoration(
-                        border: Border(bottom: divider),
-                      ),
-                      child: other,
-                    ),
-                    main,
-                  ],
-                )
-              : IntrinsicHeight(
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          minWidth: 132,
-                          maxWidth: 150,
-                        ),
-                        child: DecoratedBox(
+          : LayoutBuilder(builder: (context, box) {
+              // Side by side if both fit on one line, else one over the other.
+              final left = widthOf(context, second!.label, text.titleMedium) +
+                  _sides +
+                  1;
+              final right = widthOf(context, action.label, mainStyle) +
+                  _sides +
+                  Space.md +
+                  _button;
+              return left + right > box.maxWidth
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        DecoratedBox(
                           decoration: BoxDecoration(
-                            border: Border(right: divider),
+                            border: Border(bottom: divider),
                           ),
                           child: other,
                         ),
+                        main,
+                      ],
+                    )
+                  : IntrinsicHeight(
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SizedBox(
+                            width: math.max(
+                              left,
+                              math.min(132, box.maxWidth - right),
+                            ),
+                            child: DecoratedBox(
+                              decoration: BoxDecoration(
+                                border: Border(right: divider),
+                              ),
+                              child: other,
+                            ),
+                          ),
+                          Expanded(child: main),
+                        ],
                       ),
-                      Expanded(child: main),
-                    ],
-                  ),
-                ),
+                    );
+            }),
     );
   }
+
+  static const _sides = 2 * Space.xl;
+  static const _button = 28.0;
 }
 
 /// The jacket itself, [child] on it, clear of the system's gesture bar.
@@ -243,7 +255,8 @@ class JacketTabs extends StatelessWidget {
                   child: Center(
                     // No higher than it needs: the jacket is as high as this.
                     heightFactor: 1,
-                    child: DecoratedBox(
+                    child: AnimatedContainer(
+                      duration: Motion.of(context, Motion.quick),
                       decoration: BoxDecoration(
                         border: Border(
                           bottom: BorderSide(

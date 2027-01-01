@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/library/library.dart';
+import 'package:paperwarden/screens/all_papers_screen.dart' show PaperTab;
 import 'package:paperwarden/theme/app_theme.dart';
 import 'package:paperwarden/widgets/jacket.dart';
 import 'package:paperwarden/widgets/paper.dart';
@@ -116,6 +119,71 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets('no label breaks at any text size', (tester) async {
+    // The real font: the one tests use is far wider.
+    final font = FontLoader('Schibsted Grotesk');
+    for (final weight in ['Regular', 'SemiBold', 'Bold', 'ExtraBold']) {
+      font.addFont(
+        rootBundle.load('assets/fonts/SchibstedGrotesk-$weight.ttf'),
+      );
+    }
+    await tester.runAsync(font.load);
+    tester.view
+      ..physicalSize = const Size(360, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    for (final text in [1.0, 1.15, 1.25, 1.3, 1.5, 2.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: const Size(360, 800),
+              textScaler: TextScaler.linear(text),
+            ),
+            child: Scaffold(
+              body: Padding(
+                padding: const EdgeInsets.all(20),
+                child: FolderTabs<PaperTab>(
+                  values: PaperTab.values,
+                  label: (tab) => tab.label,
+                  chosen: PaperTab.scans,
+                  onChosen: (_) {},
+                ),
+              ),
+              bottomNavigationBar: JacketBar(
+                JacketAction('Save to device', () {}),
+                second: JacketAction('View', () {}),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final label in [
+        for (final tab in PaperTab.values) tab.label,
+        'Save to device',
+        'View',
+      ]) {
+        final words = tester.renderObject<RenderParagraph>(
+          find.descendant(
+            of: find.text(label),
+            matching: find.byType(RichText),
+          ),
+        );
+        expect(
+          words.size.height,
+          lessThan(1.9 * (words.text.style!.fontSize! * text)),
+          reason: '$label at $text',
+        );
+        expect(
+          words.getMaxIntrinsicWidth(double.infinity),
+          lessThanOrEqualTo(words.size.width + 1),
+          reason: '$label at $text',
+        );
+      }
+    }
+  });
 
   testWidgets('two jacket buttons take only the height they need',
       (tester) async {

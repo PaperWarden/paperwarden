@@ -147,10 +147,14 @@ class FileRow extends StatelessWidget {
           final count = pages ?? page?.pageCount;
           return PaperRow(
             page: true,
-            leading: PageSlot(
-              aspectRatio: aspectOf(page),
-              child: page == null ? null : PagePicture(page),
-            ),
+            // Beside buttons, very large text needs the picture's room.
+            leading: trailing.isNotEmpty &&
+                    MediaQuery.textScalerOf(context).scale(16) >= 16 * 1.6
+                ? null
+                : PageSlot(
+                    aspectRatio: aspectOf(page),
+                    child: page == null ? null : PagePicture(page),
+                  ),
             title: name,
             maxLines: 2,
             note: [
