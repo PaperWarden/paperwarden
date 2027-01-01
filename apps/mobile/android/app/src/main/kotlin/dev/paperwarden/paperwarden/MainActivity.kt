@@ -1,6 +1,7 @@
 package dev.paperwarden.paperwarden
 
 import android.content.Intent
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import io.flutter.embedding.android.FlutterActivity
@@ -17,6 +18,10 @@ class MainActivity : FlutterActivity() {
     private val picker = PdfPicker(this, kept)
     private val backup = BackupFiles(this, kept)
     private val lock = AppLock(this)
+    private val icon = AppIcon(this)
+
+    // Whether a picker, the camera or a prompt of this app is in front of it.
+    private var asking = false
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -45,9 +50,22 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler(lock::handle)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/library")
             .setMethodCallHandler(kept::handle)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "dev.paperwarden/icon")
+            .setMethodCallHandler(icon::handle)
+    }
+
+    override fun startActivityForResult(intent: Intent, requestCode: Int, options: Bundle?) {
+        super.startActivityForResult(intent, requestCode, options)
+        asking = true
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (!asking && !isChangingConfigurations) icon.apply()
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        asking = false
         if (!picker.onActivityResult(requestCode, resultCode, data) &&
             !backup.onActivityResult(requestCode, resultCode, data)
         ) {

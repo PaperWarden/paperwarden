@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The field behind each app icon (lib/theme/palette.dart). -->
+<resources>
+    <color name="ic_field_navy">#8DB4EE</color>
+    <color name="ic_field_khaki">#DCC68E</color>
+    <color name="ic_field_forest">#9CCFAD</color>
+    <color name="ic_field_burgundy">#F0A9A9</color>
+    <color name="ic_field_charcoal">#C5C9CF</color>
+    <color name="ic_field_copper">#FFB574</color>
+</resources>

@@ -22,6 +22,33 @@ import UniformTypeIdentifiers
     if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "PdfiumLibrary") {
       PdfiumLibrary.register(with: registrar)
     }
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "AppIcon") {
+      AppIcon.register(with: registrar)
+    }
+  }
+}
+
+/// Shows the app icon of the chosen uniform. The names are those of the icon
+/// sets in `Assets.xcassets`; navy is the app's own.
+final class AppIcon: NSObject {
+  private static let uniforms = ["navy", "khaki", "forest", "burgundy", "charcoal", "copper"]
+
+  static func register(with registrar: FlutterPluginRegistrar) {
+    let channel = FlutterMethodChannel(
+      name: "dev.paperwarden/icon", binaryMessenger: registrar.messenger())
+    channel.setMethodCallHandler { call, result in
+      guard call.method == "set" else { return result(FlutterMethodNotImplemented) }
+      guard let uniform = call.arguments as? String, uniforms.contains(uniform) else {
+        return result(FlutterError(code: "invalid", message: "unknown uniform", details: nil))
+      }
+      let name = uniform == "navy" ? nil : "AppIcon-\(uniform.capitalized)"
+      let app = UIApplication.shared
+      // iOS tells the user about every change, so only a real one is made.
+      guard app.supportsAlternateIcons, app.alternateIconName != name else { return result(nil) }
+      app.setAlternateIconName(name) { error in
+        result(error.map { FlutterError(code: "failed", message: $0.localizedDescription, details: nil) })
+      }
+    }
   }
 }
 

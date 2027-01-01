@@ -4,4 +4,17 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Flutter's tools start the app by this entry; a release has only the
+         icons in the main manifest. -->
+    <application>
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:label="PaperWarden profile">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN"/>
+                <category android:name="android.intent.category.LAUNCHER"/>
+            </intent-filter>
+        </activity>
+    </application>
 </manifest>

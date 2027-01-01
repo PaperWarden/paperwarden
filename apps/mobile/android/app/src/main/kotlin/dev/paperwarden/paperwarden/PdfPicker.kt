@@ -119,7 +119,8 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         // Only what the user picked and the library kept, never any other address.
         if (!kept.isKept(uri)) return result.success(mapOf("result" to UNREADABLE))
         copies.execute {
-            val answer = copy(uri, Pending(destination, maxBytes, result))
+            // Already kept, so it is not "the last picked" that is kept next.
+            val answer = copy(uri, Pending(destination, maxBytes, result), remember = false)
             main.post { result.success(answer) }
         }
     }
@@ -227,7 +228,7 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         copies.shutdown()
     }
 
-    private fun copy(uri: Uri, request: Pending): Map<String, Any?> {
+    private fun copy(uri: Uri, request: Pending, remember: Boolean = true): Map<String, Any?> {
         val outcome = try {
             activity.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(request.destination).use { output ->
@@ -239,7 +240,7 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         } catch (error: SecurityException) {
             UNREADABLE
         }
-        if (outcome == "picked") kept.last = uri
+        if (remember && outcome == "picked") kept.last = uri
         return mapOf("result" to outcome, "name" to kept.displayName(uri))
     }
 
