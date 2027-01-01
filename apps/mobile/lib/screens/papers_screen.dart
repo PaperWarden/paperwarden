@@ -246,6 +246,9 @@ class _PapersScreenState extends ConsumerState<PapersScreen> {
 /// Under the name of a paper that is no longer where it was.
 const unreadablePaper = "Can't be read now";
 
+/// Said of a paper that only opens with its password.
+const lockedPaper = 'Has a password';
+
 /// The paper used last, standing on the desk.
 class _Hero extends ConsumerWidget {
   const _Hero(this.document);
@@ -271,6 +274,10 @@ class _Hero extends ConsumerWidget {
         final facts = switch (picture) {
           null => const ['', ''],
           PaperPicture(size: null) => const [unreadablePaper],
+          PaperPicture(locked: true, :final size?) => [
+              lockedPaper,
+              formatSize(size),
+            ],
           PaperPicture(:final size?) => [
               switch (pages) {
                 null => '',

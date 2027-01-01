@@ -275,9 +275,14 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> with PicksFile {
   }
 
   Future<void> _pick() async {
-    final file = await pickFile();
+    final password = _tool == PdfTool.protect || _tool == PdfTool.unlock;
+    final file = await pickFile(lockedToo: password);
     if (file == null) return;
+    final locked = password ? await asksForPassword(file) : null;
+    if (!mounted) return file.release();
     setState(() {
+      // A PDF that has a password is here to lose it, any other to get one.
+      if (locked != null) _tool = locked ? PdfTool.unlock : PdfTool.protect;
       _closePages();
       _file?.release();
       _file = file;

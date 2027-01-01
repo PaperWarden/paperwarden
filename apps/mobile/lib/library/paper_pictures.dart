@@ -12,12 +12,13 @@ import '../documents/document_picker.dart';
 import '../documents/viewer_backend.dart';
 import '../screens/viewer_screen.dart'
     show documentPickerProvider, viewerBackendProvider;
+import '../src/rust/api/document.dart' show RefusalReason;
 import '../widgets/jacket.dart';
 import 'library.dart';
 
 /// What a look at a remembered file gave.
 class PaperPicture {
-  PaperPicture({this.size, this.pages, this.image});
+  PaperPicture({this.size, this.pages, this.image, this.locked = false});
 
   /// The file's size in bytes; null if it could not be read, as when it was
   /// deleted.
@@ -26,6 +27,9 @@ class PaperPicture {
   /// How many pages it has; null if it could not be drawn, as with a password.
   final int? pages;
   final ui.Image? image;
+
+  /// Whether it only opens with a password.
+  final bool locked;
 }
 
 final paperPicturesProvider = Provider<PaperPictures>((ref) {
@@ -121,9 +125,21 @@ class PaperPictures {
         image: page.image,
       );
     } on Object {
-      return PaperPicture(size: copy.size);
+      return PaperPicture(
+        size: copy.size,
+        locked: await _locked(copy.path, cancel),
+      );
     } finally {
       copy.release();
+    }
+  }
+
+  Future<bool> _locked(String path, ViewerCancel cancel) async {
+    try {
+      final check = await _viewer.check(path, cancel);
+      return check.refusal == RefusalReason.passwordRequired;
+    } on Object {
+      return false;
     }
   }
 
