@@ -7,6 +7,7 @@
     <!-- Flutter's tools start the app by this entry; a release has only the
          icons in the main manifest. -->
     <application>
+        <!-- nosemgrep: java.android.security.exported_activity.exported_activity -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
