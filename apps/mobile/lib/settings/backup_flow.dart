@@ -16,6 +16,7 @@ import '../widgets/paper.dart';
 import '../widgets/screens.dart';
 import 'picture_format.dart';
 import 'settings_backend.dart';
+import 'tool_pages.dart';
 
 /// The largest backup file read, in bytes: the core's limit
 /// (`MAX_BACKUP_BYTES`).
@@ -106,6 +107,7 @@ String _settingName(String key) => switch (key) {
       uniformKey => 'Uniform',
       textSizeKey => 'Text size',
       pictureFormatKey => 'Picture format',
+      toolPagesKey => "Show each tool's page first",
       _ => key,
     };
 
@@ -117,6 +119,7 @@ String _value(String key, String? value) {
     pictureFormatKey => {
         for (final format in PictureFormat.values) format.name: format.label,
       },
+    toolPagesKey => const {'on': 'On', 'off': 'Off'},
     _ => const <String, String>{},
   };
   return known[value] ?? value ?? '';
@@ -205,6 +208,7 @@ Future<void> importSettings(BuildContext context, WidgetRef ref) async {
       ..invalidate(themeModeProvider)
       ..invalidate(textSizeProvider)
       ..invalidate(pictureFormatProvider)
+      ..invalidate(toolPagesProvider)
       ..invalidate(uniformProvider);
     if (context.mounted) {
       say(context,

@@ -9,6 +9,7 @@ import '../library/library.dart';
 import '../platform_support.dart';
 import '../screens/guard_screen.dart' show openGuard;
 import '../screens/viewer_screen.dart' show ViewerScreen;
+import '../settings/tool_pages.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
 import 'document_notices.dart';
@@ -35,7 +36,10 @@ String formatSize(int bytes) {
 
 /// A tool with nothing to work on: what it does, or why it could not, and its
 /// drawing standing in the jacket.
-class ToolStart extends StatelessWidget {
+///
+/// Where the user turned these pages off, a tool that is just being opened
+/// does its [action] at once. The page is what is left if they choose nothing.
+class ToolStart extends ConsumerStatefulWidget {
   const ToolStart({
     super.key,
     required this.title,
@@ -60,9 +64,32 @@ class ToolStart extends StatelessWidget {
   final List<Widget> more;
 
   @override
+  ConsumerState<ToolStart> createState() => _ToolStartState();
+}
+
+class _ToolStartState extends ConsumerState<ToolStart> {
+  @override
+  void initState() {
+    super.initState();
+    if (widget.failed || ref.read(toolPagesProvider)) return;
+    // The first frame is drawn before the route starts to move.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      // Not when the tool comes back to this page later on.
+      final opening =
+          ModalRoute.of(context)?.animation?.status == AnimationStatus.forward;
+      if (opening) widget.action.onPressed?.call();
+    });
+  }
+
+  @override
   Widget build(BuildContext context) => SheetScreen(
-        title: title,
-        jacket: JacketBar(action, second: second, ground: Colors.transparent),
+        title: widget.title,
+        jacket: JacketBar(
+          widget.action,
+          second: widget.second,
+          ground: Colors.transparent,
+        ),
         fill: Padding(
           padding: const EdgeInsets.only(top: Space.xxxl),
           child: ConstrainedBox(
@@ -71,7 +98,7 @@ class ToolStart extends StatelessWidget {
               delegate: _InTheJacket(MediaQuery.viewPaddingOf(context).bottom),
               child: FittedBox(
                 fit: BoxFit.fitWidth,
-                child: drawing.picture(width: 340),
+                child: widget.drawing.picture(width: 340),
               ),
             ),
           ),
@@ -81,10 +108,13 @@ class ToolStart extends StatelessWidget {
             alignment: Alignment.centerLeft,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 480),
-              child: Semantics(liveRegion: failed, child: Text(message)),
+              child: Semantics(
+                liveRegion: widget.failed,
+                child: Text(widget.message),
+              ),
             ),
           ),
-          ...more,
+          ...widget.more,
         ],
       );
 }

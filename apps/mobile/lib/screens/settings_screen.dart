@@ -12,6 +12,7 @@ import '../settings/backup_flow.dart';
 import '../settings/picture_format.dart';
 import '../theme/text_size_provider.dart';
 import '../theme/theme_mode_provider.dart';
+import '../settings/tool_pages.dart';
 import '../theme/tokens.dart';
 import '../theme/uniform_provider.dart';
 import '../widgets/paper.dart';
@@ -75,7 +76,14 @@ class SettingsScreen extends ConsumerWidget {
         ),
         const SectionLabel('Security'),
         const _LockSettings(),
-        const SectionLabel('New pictures'),
+        const SectionLabel('Tools'),
+        TickRow(
+          title: "Show each tool's page first",
+          note: 'Without it, a tool asks for a file or opens the camera at '
+              'once',
+          on: ref.watch(toolPagesProvider),
+          onChanged: ref.read(toolPagesProvider.notifier).select,
+        ),
         PaperRow(
           title: 'Picture format',
           note: 'What Convert starts with',

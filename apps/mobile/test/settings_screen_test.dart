@@ -10,6 +10,7 @@ import 'package:paperwarden/screens/privacy_policy_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
 import 'package:paperwarden/settings/app_storage.dart';
 import 'package:paperwarden/settings/picture_format.dart';
+import 'package:paperwarden/settings/tool_pages.dart';
 import 'package:paperwarden/settings/settings_backend.dart';
 import 'package:paperwarden/theme/text_size_provider.dart';
 import 'package:paperwarden/theme/theme_mode_provider.dart';
@@ -150,6 +151,14 @@ void main() {
     expect(scale(), TextSize.larger.factor);
     expect(settings.values[textSizeKey], 'larger');
     expect(TextSize.larger.over(const TextScaler.linear(2)).scale(10), 20);
+  });
+
+  testWidgets("the tools' pages can be turned off", (tester) async {
+    final settings = MemorySettings();
+    await _openSettings(tester, [settingsProvider.overrideWithValue(settings)]);
+    await revealAndTap(tester, find.text("Show each tool's page first"));
+    expect(settings.values[toolPagesKey], 'off');
+    expect(isTicked(tester, "Show each tool's page first"), isFalse);
   });
 
   testWidgets('the default picture format is kept', (tester) async {

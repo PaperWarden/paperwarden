@@ -78,6 +78,9 @@ Future<void> _pump(
   HistoryRepository repository, {
   ThemeData? theme,
 }) async {
+  // Tall enough for the whole of Settings.
+  tester.view.physicalSize = const Size(2400, 6000);
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     overrides: [historyRepositoryProvider.overrideWithValue(repository)],
     child: MaterialApp(
