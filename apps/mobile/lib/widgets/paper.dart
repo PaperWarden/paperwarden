@@ -962,8 +962,15 @@ class PageChoice extends StatelessWidget {
   }
 }
 
-/// Shows a message at the bottom, in place of the one before it.
+/// Shows a message at the bottom, in place of the one before it. It goes away
+/// by itself, later the more there is to read.
 void say(BuildContext context, String message, {SnackBarAction? action}) =>
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(message), action: action));
+      ..showSnackBar(SnackBar(
+        content: Text(message),
+        action: action,
+        duration: Duration(seconds: 4 + message.length ~/ 40),
+        // Flutter would leave one with a button there for good.
+        persist: false,
+      ));

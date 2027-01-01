@@ -257,6 +257,8 @@ class _OrganizeScreenState extends ConsumerState<OrganizeScreen>
     final file = _file;
     if (file == null || _order.isEmpty) return;
     final order = Uint32List.fromList(_order);
+    // Its Undo is for the pages, not for what is made of them.
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
     final cancel = ViewerCancel();
     setState(() => _phase = _Working(cancel));
     _Phase next;

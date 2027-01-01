@@ -252,7 +252,16 @@ void main() {
     expect(find.text('2 pages'), findsOneWidget);
     expect(canPress(tester, 'Make new PDF'), isFalse);
 
-    // So does the message that says it is gone.
+    // The message that says it is gone goes away by itself.
+    await actOnPage(tester, 1, 'Remove');
+    expect(find.byType(SnackBarAction), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBarAction), findsNothing);
+    await tester.tap(find.byTooltip('Undo'));
+    await tester.pumpAndSettle();
+
+    // Its button brings the page back too.
     await actOnPage(tester, 1, 'Remove');
     await tester.tap(find.widgetWithText(SnackBarAction, 'Undo'));
     await tester.pumpAndSettle();
