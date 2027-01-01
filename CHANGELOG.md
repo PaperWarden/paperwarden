@@ -5,6 +5,19 @@ All notable changes are documented here. What each release does, in short, is in
 
 ## Unreleased
 
+- New look on every screen: each is a sheet of paper whose bottom edge is a
+  warden's jacket. The app has two places, Papers and Tools, with Scan between
+  them, and works with text at twice the size, in day and night.
+- Six uniforms (navy, khaki, forest, burgundy, charcoal and copper) colour the
+  app, and its icon on the home screen with it.
+- Put on guard: blacks out words, removes hidden details and adds a password
+  in one go, and makes one protected copy. The list remembers what was done.
+- Papers shows the first page of each listed document. The pages are drawn
+  again each time and never saved; a paper on guard shows a blank one.
+- Hidden details and batches leave out comments unless told otherwise. Links
+  stay.
+- Adding and removing a password are one tool.
+
 ## 0.1.0
 
 The first public test version, for Android. Below is everything since the
