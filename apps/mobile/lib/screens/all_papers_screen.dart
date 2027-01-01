@@ -91,15 +91,16 @@ class _AllPapersScreenState extends ConsumerState<AllPapersScreen> {
               textInputAction: TextInputAction.search,
               onChanged: (_) => setState(() {}),
               decoration: InputDecoration(
+                constraints: const BoxConstraints(minHeight: tapTarget),
                 hintText: 'Search papers',
                 filled: true,
                 fillColor: palette.background,
-                prefixIcon: Icon(Icons.search, color: palette.text),
+                prefixIcon: Icon(Icons.search, size: 24, color: palette.text),
                 suffixIcon: _search.text.isEmpty
                     ? null
                     : IconButton(
                         tooltip: 'Clear search',
-                        icon: Icon(Icons.close, color: palette.text),
+                        icon: Icon(Icons.close, size: 24, color: palette.text),
                         onPressed: _clear,
                       ),
                 enabledBorder: const OutlineInputBorder(

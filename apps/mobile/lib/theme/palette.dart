@@ -34,6 +34,9 @@ abstract final class Cloth {
 
   static const paper = Color(0xFFFFFFFF);
   static const paperFold = Color(0xFFC8D2E1);
+
+  /// What a signature is drawn on.
+  static const pad = Color(0xFFE9EDF3);
 }
 
 /// Colour roles for one uniform and one brightness.

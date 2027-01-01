@@ -61,7 +61,11 @@ class _UniformScreenState extends ConsumerState<UniformScreen> {
                     child: OverflowBox(
                       alignment: Alignment.topCenter,
                       maxHeight: double.infinity,
-                      child: DressedPage(width: 150, jacket: true),
+                      child: DressedPage(
+                        width: 150,
+                        jacket: true,
+                        badge: false,
+                      ),
                     ),
                   ),
                 ),
@@ -138,26 +142,28 @@ class _Strip extends StatelessWidget {
                         constraints: const BoxConstraints(minHeight: 50),
                         padding: const EdgeInsets.only(left: 28, right: 24),
                         alignment: Alignment.centerLeft,
-                        child: Wrap(
-                          alignment: WrapAlignment.spaceBetween,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: [
-                            Text(
-                              uniform.label,
-                              style: text.titleMedium
-                                  ?.copyWith(color: Colors.white),
-                            ),
-                            if (chosen) ...[
-                              const SizedBox(width: Space.sm),
-                              ExcludeSemantics(
-                                child: Text(
-                                  'Chosen',
-                                  style: text.labelLarge
-                                      ?.copyWith(color: Colors.white),
-                                ),
+                        // "Chosen" goes under the name in very large text.
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: Wrap(
+                            alignment: WrapAlignment.spaceBetween,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Text(
+                                uniform.label,
+                                style: text.titleMedium
+                                    ?.copyWith(color: Colors.white),
                               ),
+                              if (chosen)
+                                ExcludeSemantics(
+                                  child: Text(
+                                    'Chosen',
+                                    style: text.bodySmall
+                                        ?.copyWith(color: Colors.white),
+                                  ),
+                                ),
                             ],
-                          ],
+                          ),
                         ),
                       ),
                     ),

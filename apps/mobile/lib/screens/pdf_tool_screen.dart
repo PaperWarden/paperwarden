@@ -552,6 +552,7 @@ class _PdfToolScreenState extends ConsumerState<PdfToolScreen> with PicksFile {
               PasswordField(
                 controller: _password,
                 label: 'Password',
+                wrong: _mistake != null,
                 onSubmitted: (_) => _run(),
               ),
               if (_mistake != null) Mistake(_mistake!),

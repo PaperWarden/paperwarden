@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../theme/app_theme.dart';
 import '../theme/palette.dart';
 import 'paper.dart';
 
@@ -11,6 +12,7 @@ class PasswordField extends StatefulWidget {
     required this.label,
     this.enabled = true,
     this.autofocus = false,
+    this.wrong = false,
     this.onChanged,
     this.onSubmitted,
   });
@@ -19,6 +21,9 @@ class PasswordField extends StatefulWidget {
   final String label;
   final bool enabled;
   final bool autofocus;
+
+  /// Edged in red. What is wrong is said under it, in a [Mistake].
+  final bool wrong;
   final ValueChanged<String>? onChanged;
   final ValueChanged<String>? onSubmitted;
 
@@ -47,7 +52,15 @@ class _PasswordFieldState extends State<PasswordField> {
             onSubmitted: widget.onSubmitted,
             decoration: InputDecoration(
               labelText: widget.label,
-              contentPadding: const EdgeInsets.fromLTRB(14, 7, 72, 7),
+              contentPadding: const EdgeInsets.fromLTRB(14, 10, 72, 9),
+              enabledBorder: _edge(context),
+              focusedBorder: _edge(context),
+              floatingLabelStyle: widget.wrong
+                  ? Theme.of(context)
+                      .inputDecorationTheme
+                      .labelStyle
+                      ?.copyWith(color: context.palette.danger)
+                  : null,
             ),
           ),
           Padding(
@@ -66,6 +79,11 @@ class _PasswordFieldState extends State<PasswordField> {
           ),
         ],
       );
+
+  /// Null leaves the edge to the theme.
+  InputBorder? _edge(BuildContext context) => widget.wrong
+      ? BoxBorderSide(BorderSide(color: context.palette.danger, width: 3))
+      : null;
 
   void _toggle() => setState(() => _shown = !_shown);
 }
@@ -98,32 +116,36 @@ class NewPassword extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([password, again]),
-        builder: (context, _) => Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            JoinedFields(
-              children: [
-                PasswordField(
-                  controller: password,
-                  label: 'Password',
-                  autofocus: autofocus,
-                ),
-                PasswordField(
-                  controller: again,
-                  label: 'Type it again',
-                  onSubmitted: (_) => onSubmitted?.call(),
-                ),
-              ],
-            ),
-            // Not while the rest of it is still being typed.
-            if (again.text.isNotEmpty && !password.text.startsWith(again.text))
-              const Mistake(passwordsDiffer),
-            const Remark(
-              'Write it down.',
-              'PaperWarden does not keep this password. If you lose it, the '
-                  'copy cannot be opened.',
-            ),
-          ],
-        ),
+        builder: (context, _) {
+          // Not while the rest of it is still being typed.
+          final differ =
+              again.text.isNotEmpty && !password.text.startsWith(again.text);
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              JoinedFields(
+                children: [
+                  PasswordField(
+                    controller: password,
+                    label: 'Password',
+                    autofocus: autofocus,
+                  ),
+                  PasswordField(
+                    controller: again,
+                    label: 'Type it again',
+                    wrong: differ,
+                    onSubmitted: (_) => onSubmitted?.call(),
+                  ),
+                ],
+              ),
+              if (differ) const Mistake(passwordsDiffer),
+              const Remark(
+                'Write it down.',
+                'PaperWarden does not keep this password. If you lose it, the '
+                    'copy cannot be opened.',
+              ),
+            ],
+          );
+        },
       );
 }

@@ -218,25 +218,29 @@ class _LockScreenState extends ConsumerState<LockScreen> {
                     left: Space.xl,
                     right: Space.xl,
                     top: 660 * y,
-                    child: Column(
-                      children: [
-                        ExcludeSemantics(
-                          child: Text(
-                            'Touch the badge to unlock',
-                            textAlign: TextAlign.center,
-                            style: text.titleMedium?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
+                    // Both must fit under the badge.
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.5,
+                      child: Column(
+                        children: [
+                          ExcludeSemantics(
+                            child: Text(
+                              'Touch the badge to unlock',
+                              textAlign: TextAlign.center,
+                              style: text.titleMedium?.copyWith(
+                                color: Colors.white,
+                              ),
                             ),
                           ),
-                        ),
-                        LinkButton(
-                          'Use PIN',
-                          color: Colors.white,
-                          alignment: Alignment.center,
-                          onPressed: () => setState(() => _pin = true),
-                        ),
-                      ],
+                          const SizedBox(height: Space.lg),
+                          LinkButton(
+                            'Use PIN',
+                            color: Colors.white,
+                            alignment: Alignment.center,
+                            onPressed: () => setState(() => _pin = true),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ],

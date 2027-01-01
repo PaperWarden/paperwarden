@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
 import 'jacket.dart';
+import 'paper.dart';
 import 'shapes.dart';
 
 /// Status- and navigation-bar icons that can be read on the field and the
@@ -21,6 +22,11 @@ SystemUiOverlayStyle overlayStyle(Palette palette, {required bool jacket}) {
         night || jacket ? Brightness.light : Brightness.dark,
   );
 }
+
+/// Titles are large already, so they grow less than the text under them, and
+/// their longest words still fit on one line.
+TextScaler titleScaler(BuildContext context, double most) =>
+    MediaQuery.textScalerOf(context).clamp(maxScaleFactor: most);
 
 /// Back, or a cross where what is on screen would be given up.
 enum Leading { back, close, none }
@@ -128,6 +134,10 @@ class SheetScreen extends StatelessWidget {
                             if (back != null) back,
                             const Spacer(),
                             ...actions,
+                            // A word stands clear of the fold; an icon has
+                            // room around it already.
+                            if (actions.lastOrNull is LinkButton)
+                              const SizedBox(width: Space.lg),
                           ],
                         ),
                       )
@@ -149,7 +159,11 @@ class SheetScreen extends StatelessWidget {
                               ),
                               child: Semantics(
                                 header: true,
-                                child: Text(title, style: text.headlineLarge),
+                                child: Text(
+                                  title,
+                                  textScaler: titleScaler(context, 1.6),
+                                  style: text.headlineLarge,
+                                ),
                               ),
                             ),
                           ),
@@ -265,6 +279,7 @@ class DeskScreen extends StatelessWidget {
                                   header: true,
                                   child: Text(
                                     title!,
+                                    textScaler: titleScaler(context, 1.4),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
                                     style: text.titleLarge
@@ -336,7 +351,8 @@ class StageScreen extends StatelessWidget {
                 child: OverflowBox(
                   alignment: Alignment.topCenter,
                   maxHeight: double.infinity,
-                  child: page,
+                  // Its own width, not the desk's.
+                  child: Center(heightFactor: 1, child: page),
                 ),
               ),
             ),
@@ -384,6 +400,7 @@ Future<T?> showPaperSheet<T>(
   required List<Widget> Function(BuildContext sheet) children,
   Widget Function(BuildContext sheet)? jacket,
   bool rule = true,
+  bool large = false,
 }) =>
     showModalBottomSheet<T>(
       context: context,
@@ -427,7 +444,11 @@ Future<T?> showPaperSheet<T>(
                           child: Semantics(
                             header: true,
                             namesRoute: true,
-                            child: Text(title, style: text.titleLarge),
+                            child: Text(
+                              title,
+                              style:
+                                  large ? text.headlineLarge : text.titleLarge,
+                            ),
                           ),
                         ),
                         if (note != null)
@@ -463,6 +484,7 @@ Future<bool?> askOnPaper(
       title: title,
       note: message,
       rule: false,
+      large: true,
       children: (_) => const [],
       jacket: (sheet) => JacketBar(
         JacketAction(yes, () => Navigator.of(sheet).pop(true)),

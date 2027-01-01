@@ -158,7 +158,7 @@ abstract final class AppTheme {
       ),
       inputDecorationTheme: InputDecorationThemeData(
         isDense: true,
-        contentPadding: const EdgeInsets.fromLTRB(14, 7, 14, 7),
+        contentPadding: const EdgeInsets.fromLTRB(14, 10, 14, 9),
         constraints: const BoxConstraints(minHeight: 60),
         floatingLabelBehavior: FloatingLabelBehavior.always,
         // A floating label is drawn at three quarters of its size.

@@ -160,9 +160,12 @@ class _PapersScreenState extends ConsumerState<PapersScreen> {
                     alignment: Alignment.topCenter,
                     maxHeight: double.infinity,
                     child: ExcludeSemantics(
-                      child: CustomPaint(
-                        size: Size(264, 377),
-                        painter: BlankPagePainter(),
+                      child: Center(
+                        heightFactor: 1,
+                        child: CustomPaint(
+                          size: Size(264, 377),
+                          painter: BlankPagePainter(),
+                        ),
                       ),
                     ),
                   ),
@@ -359,33 +362,27 @@ class _Hero extends ConsumerWidget {
                     Align(alignment: Alignment.centerLeft, child: page),
                   ],
                 )
-              : Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    page,
-                    const SizedBox(width: Space.xl),
-                    Expanded(
-                      child: SizedBox(
-                        height: height,
+              // As high as the page, or more for a long name.
+              : IntrinsicHeight(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(alignment: Alignment.bottomLeft, child: page),
+                      const SizedBox(width: Space.xl),
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Expanded(
-                              child: ClipRect(
-                                child: OverflowBox(
-                                  alignment: Alignment.topLeft,
-                                  maxHeight: double.infinity,
-                                  child: words,
-                                ),
-                              ),
-                            ),
+                            words,
+                            const SizedBox(height: Space.md),
+                            const Spacer(),
                             buttons,
                             const SizedBox(height: Space.sm),
                           ],
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
         );
       },

@@ -123,7 +123,7 @@ class _PinPadState extends State<PinPad> {
         if (waiting)
           Semantics(liveRegion: true, child: Text('Try again in $_time.'))
         else if (wrong && !_busy)
-          const Mistake('Wrong PIN. Try again.', top: 0)
+          const Mistake('Wrong PIN. Try again.', top: 0, large: true)
         else
           Text(message),
         const SizedBox(height: Space.xl),

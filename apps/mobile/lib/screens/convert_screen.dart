@@ -442,7 +442,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> with PicksFile {
               picking ? null : () => _choose(picture: false),
             ),
             second: JacketAction(
-              'Choose picture',
+              'Use image',
               picking ? null : () => _choose(picture: true),
             ),
           ),

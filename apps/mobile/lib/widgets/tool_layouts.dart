@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -63,20 +65,14 @@ class ToolStart extends StatelessWidget {
         jacket: JacketBar(action, second: second, ground: Colors.transparent),
         fill: Padding(
           padding: const EdgeInsets.only(top: Space.xxxl),
-          child: LimitedBox(
-            maxHeight: 160,
-            child: Stack(
-              children: [
-                Positioned(
-                  left: 10,
-                  right: 10,
-                  top: 0,
-                  child: FittedBox(
-                    fit: BoxFit.fitWidth,
-                    child: drawing.picture(width: 340),
-                  ),
-                ),
-              ],
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(minHeight: 160),
+            child: CustomSingleChildLayout(
+              delegate: _InTheJacket(MediaQuery.viewPaddingOf(context).bottom),
+              child: FittedBox(
+                fit: BoxFit.fitWidth,
+                child: drawing.picture(width: 340),
+              ),
             ),
           ),
         ),
@@ -91,6 +87,33 @@ class ToolStart extends StatelessWidget {
           ...more,
         ],
       );
+}
+
+/// Stands a drawing with its foot behind the jacket, or right under the text
+/// where there is no room for that.
+class _InTheJacket extends SingleChildLayoutDelegate {
+  const _InTheJacket(this.inset);
+
+  /// Of the phone's own bar, under the jacket.
+  final double inset;
+
+  /// How much of the jacket's height is above the drawing's foot.
+  static const _foot = 26.0;
+
+  @override
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tightFor(
+        width: math.min(constraints.maxWidth - 20, 400),
+      );
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => Offset(
+        (size.width - childSize.width) / 2,
+        math.max(0, size.height - inset - _foot - childSize.height),
+      );
+
+  @override
+  bool shouldRelayout(_InTheJacket old) => old.inset != inset;
 }
 
 /// A tool at work: the jacket over the page, what is being done, and Cancel.

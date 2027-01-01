@@ -673,7 +673,7 @@ class SignaturePad extends StatelessWidget {
       label: 'Signature pad. Draw your signature here.',
       child: ColoredBox(
         // Like paper day and night: the ink is dark.
-        color: Cloth.paperFold,
+        color: Cloth.pad,
         child: ClipRect(
           child: ClaimedPointer(
             enabled: enabled,

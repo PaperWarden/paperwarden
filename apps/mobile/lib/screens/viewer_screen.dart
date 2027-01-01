@@ -716,6 +716,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
         PasswordField(
           controller: _password,
           label: 'Password',
+          wrong: locked.wrong && !busy && _password.text.isEmpty,
           autofocus: true,
           enabled: !busy,
           onChanged: (_) => setState(() {}),
@@ -904,6 +905,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
               .titleLarge
               ?.copyWith(color: palette.onField, fontWeight: FontWeight.w400),
           contentPadding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
           border: InputBorder.none,
           enabledBorder: InputBorder.none,
           focusedBorder: InputBorder.none,

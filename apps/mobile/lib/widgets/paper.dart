@@ -625,10 +625,13 @@ class Remark extends StatelessWidget {
 
 /// What went wrong, read out as it appears.
 class Mistake extends StatelessWidget {
-  const Mistake(this.text, {super.key, this.top = 10});
+  const Mistake(this.text, {super.key, this.top = 10, this.large = false});
 
   final String text;
   final double top;
+
+  /// In the size of the sentence it takes the place of.
+  final bool large;
 
   @override
   Widget build(BuildContext context) => Padding(
@@ -637,9 +640,9 @@ class Mistake extends StatelessWidget {
           liveRegion: true,
           child: Text(
             text,
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
+            style: (large
+                    ? Theme.of(context).textTheme.titleMedium
+                    : Theme.of(context).textTheme.titleSmall)
                 ?.copyWith(color: context.palette.danger),
           ),
         ),

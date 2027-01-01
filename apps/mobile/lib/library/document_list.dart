@@ -7,6 +7,7 @@ import '../platform_support.dart';
 import '../screens/guard_screen.dart';
 import '../screens/viewer_screen.dart';
 import '../widgets/jacket.dart';
+import '../theme/palette.dart';
 import '../widgets/paper.dart';
 import '../widgets/screens.dart';
 import 'library.dart';
@@ -190,6 +191,7 @@ class DocumentRow extends ConsumerWidget {
         IconButton(
           tooltip: 'More for $name',
           icon: const Icon(Icons.more_vert),
+          color: context.palette.textSecondary,
           onPressed: () => showPaperMenu(context, ref, document),
         ),
       ],

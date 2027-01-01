@@ -95,6 +95,7 @@ class JacketBar extends StatelessWidget {
           ? main
           : large
               ? Column(
+                  mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     DecoratedBox(

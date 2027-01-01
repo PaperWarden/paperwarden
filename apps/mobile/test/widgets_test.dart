@@ -117,6 +117,27 @@ void main() {
     });
   }
 
+  testWidgets('two jacket buttons take only the height they need',
+      (tester) async {
+    for (final text in [1.0, 2.0]) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.light(),
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(text)),
+            child: Scaffold(
+              bottomNavigationBar: JacketBar(
+                JacketAction('Save to device', () {}),
+                second: JacketAction('View', () {}),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(tester.getSize(find.byType(JacketBar)).height, lessThan(220));
+    }
+  });
+
   testWidgets('the tabs take only the height they need', (tester) async {
     await tester.pumpWidget(MaterialApp(
       theme: AppTheme.light(),
