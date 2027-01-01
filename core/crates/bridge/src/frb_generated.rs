@@ -3760,6 +3760,7 @@ impl SseDecode for crate::api::settings::LibrarySource {
             0 => crate::api::settings::LibrarySource::Opened,
             1 => crate::api::settings::LibrarySource::Made,
             2 => crate::api::settings::LibrarySource::Scanned,
+            3 => crate::api::settings::LibrarySource::Guarded,
             _ => unreachable!("Invalid variant for LibrarySource: {}", inner),
         };
     }
@@ -5366,6 +5367,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::settings::LibrarySource {
             Self::Opened => 0.into_dart(),
             Self::Made => 1.into_dart(),
             Self::Scanned => 2.into_dart(),
+            Self::Guarded => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -6432,6 +6434,7 @@ impl SseEncode for crate::api::settings::LibrarySource {
                 crate::api::settings::LibrarySource::Opened => 0,
                 crate::api::settings::LibrarySource::Made => 1,
                 crate::api::settings::LibrarySource::Scanned => 2,
+                crate::api::settings::LibrarySource::Guarded => 3,
                 _ => {
                     unimplemented!("");
                 }

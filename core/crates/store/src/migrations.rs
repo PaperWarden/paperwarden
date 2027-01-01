@@ -62,6 +62,23 @@ pub(crate) const MIGRATIONS: &[&str] = &[
          folder  TEXT,
          used_at INTEGER NOT NULL
      ) STRICT;",
+    // 5: a document can be one that "Put on guard" made. SQLite cannot change
+    // a CHECK, so the table is made again, with its rows and its next number.
+    "CREATE TABLE documents_5 (
+         id      INTEGER PRIMARY KEY AUTOINCREMENT,
+         address TEXT NOT NULL UNIQUE CHECK (length(address) BETWEEN 1 AND 4096),
+         name    TEXT NOT NULL,
+         source  TEXT NOT NULL
+                 CHECK (source IN ('opened', 'made', 'scanned', 'guarded')),
+         folder  TEXT,
+         used_at INTEGER NOT NULL
+     ) STRICT;
+     INSERT INTO sqlite_sequence (name, seq)
+         SELECT 'documents_5', seq FROM sqlite_sequence WHERE name = 'documents';
+     INSERT INTO documents_5 (id, address, name, source, folder, used_at)
+         SELECT id, address, name, source, folder, used_at FROM documents;
+     DROP TABLE documents;
+     ALTER TABLE documents_5 RENAME TO documents;",
 ];
 
 /// The schema version stored in the database.
@@ -144,6 +161,43 @@ mod tests {
             )
             .expect("setting survives");
         assert_eq!(theme, "dark");
+    }
+
+    #[test]
+    fn version_four_database_keeps_its_documents_and_numbers() {
+        let mut connection = Connection::open_in_memory().expect("open");
+        migrate(&mut connection, &MIGRATIONS[..4]).expect("migrate to 4");
+        connection
+            .execute_batch(
+                "INSERT INTO documents (address, name, source, folder, used_at)
+                     VALUES ('a', 'A.pdf', 'scanned', 'Home', 7), ('b', 'B.pdf', 'made', NULL, 8);
+                 DELETE FROM documents WHERE address = 'b';",
+            )
+            .expect("insert");
+
+        migrate(&mut connection, MIGRATIONS).expect("migrate to latest");
+        connection
+            .execute(
+                "INSERT INTO documents (address, name, source, used_at)
+                     VALUES ('c', 'C.pdf', 'guarded', 9)",
+                [],
+            )
+            .expect("a guarded document");
+        let rows: Vec<(i64, String, Option<String>)> = connection
+            .prepare("SELECT id, source, folder FROM documents ORDER BY id")
+            .expect("prepare")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .expect("query")
+            .collect::<rusqlite::Result<_>>()
+            .expect("rows");
+        assert_eq!(
+            rows,
+            [
+                (1, "scanned".to_owned(), Some("Home".to_owned())),
+                // Number 2 was B's, and is not used again.
+                (3, "guarded".to_owned(), None),
+            ]
+        );
     }
 
     #[test]

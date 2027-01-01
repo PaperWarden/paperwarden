@@ -456,6 +456,9 @@ enum LibrarySource {
 
   /// The scanner made it.
   scanned,
+
+  /// "Put on guard" made it: a protected copy.
+  guarded,
   ;
 }
 

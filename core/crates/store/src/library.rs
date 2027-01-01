@@ -31,6 +31,8 @@ pub enum DocumentSource {
     Made,
     /// The scanner made it and the user saved it.
     Scanned,
+    /// "Put on guard" made it, a protected copy, and the user saved it.
+    Guarded,
 }
 
 impl DocumentSource {
@@ -39,6 +41,7 @@ impl DocumentSource {
             Self::Opened => "opened",
             Self::Made => "made",
             Self::Scanned => "scanned",
+            Self::Guarded => "guarded",
         }
     }
 
@@ -46,6 +49,7 @@ impl DocumentSource {
         match value {
             "made" => Self::Made,
             "scanned" => Self::Scanned,
+            "guarded" => Self::Guarded,
             _ => Self::Opened,
         }
     }
@@ -121,7 +125,8 @@ impl Store {
     }
 
     /// Remembers a document, or that a known one was used again; its folder
-    /// and source then stay. Returns the addresses no longer remembered:
+    /// and source then stay. Only a file saved over a known one can make it
+    /// guarded, or no longer guarded. Returns the addresses no longer remembered:
     /// `address` itself if remembering is off.
     ///
     /// # Errors
@@ -150,7 +155,15 @@ impl Store {
         let transaction = self.connection.transaction()?;
         transaction.execute(
             "INSERT INTO documents (address, name, source, used_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (address) DO UPDATE SET name = excluded.name, used_at = excluded.used_at",
+             ON CONFLICT (address) DO UPDATE SET
+                 name = excluded.name,
+                 used_at = excluded.used_at,
+                 source = CASE
+                     WHEN excluded.source <> 'opened'
+                          AND 'guarded' IN (source, excluded.source)
+                     THEN excluded.source
+                     ELSE source
+                 END",
             params![address, name, source.as_str(), now],
         )?;
         let dropped = {
@@ -263,7 +276,7 @@ impl Store {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use DocumentSource::{Made, Opened, Scanned};
+    use DocumentSource::{Guarded, Made, Opened, Scanned};
 
     /// A store whose user has turned remembering on.
     fn store() -> Store {
@@ -298,6 +311,21 @@ mod tests {
             (first.source, first.folder.as_deref()),
             (Opened, Some("Work"))
         );
+    }
+
+    #[test]
+    fn guarded_follows_what_was_saved_last() {
+        let mut store = store();
+        let source = |store: &Store| store.documents().unwrap()[0].source;
+        store.remember_document("a", "A.pdf", Made, 1).unwrap();
+        store.remember_document("a", "A.pdf", Guarded, 2).unwrap();
+        assert_eq!(source(&store), Guarded);
+        // Opening it says nothing new about it.
+        store.remember_document("a", "A.pdf", Opened, 3).unwrap();
+        assert_eq!(source(&store), Guarded);
+        // An unprotected file saved over it is not on guard.
+        store.remember_document("a", "A.pdf", Made, 4).unwrap();
+        assert_eq!(source(&store), Made);
     }
 
     #[test]

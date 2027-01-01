@@ -108,6 +108,8 @@ pub enum LibrarySource {
     Made,
     /// The scanner made it.
     Scanned,
+    /// "Put on guard" made it: a protected copy.
+    Guarded,
 }
 
 /// A batch's steps, saved to run again.
@@ -473,6 +475,7 @@ impl SettingsStore {
                     DocumentSource::Opened => LibrarySource::Opened,
                     DocumentSource::Made => LibrarySource::Made,
                     DocumentSource::Scanned => LibrarySource::Scanned,
+                    DocumentSource::Guarded => LibrarySource::Guarded,
                 },
                 folder: document.folder,
                 used_at: document.used_at,
@@ -497,6 +500,7 @@ impl SettingsStore {
             LibrarySource::Opened => DocumentSource::Opened,
             LibrarySource::Made => DocumentSource::Made,
             LibrarySource::Scanned => DocumentSource::Scanned,
+            LibrarySource::Guarded => DocumentSource::Guarded,
         };
         self.lock()?
             .store
