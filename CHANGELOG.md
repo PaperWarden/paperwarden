@@ -1,9 +1,20 @@
 # Changelog
 
-All notable changes will be documented here after the first release baseline.
+All notable changes are documented here. What each release does, in short, is in
+`docs/project/releases/`.
 
 ## Unreleased
 
+## 0.1.0
+
+The first public test version, for Android. Below is everything since the
+project began.
+
+- Releases are built and checked by `scripts/release_android.py`, and signed in
+  a separate step that no build or CI job takes part in
+  (`docs/project/RELEASE_CHECKLIST.md`).
+- Fixed: a PDF cut off before its end could not be compressed, and Repair gave
+  back a copy that was still damaged.
 - On iPhone, the tools that cannot run there yet are shown dimmed with "Not
   on iPhone yet", on Home and in Tools, instead of failing after a file is
   chosen (ADR-0010). Security check still opens. The viewer does not offer

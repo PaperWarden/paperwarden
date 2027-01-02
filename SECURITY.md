@@ -2,13 +2,17 @@
 
 ## Project status and reporting
 
-PaperWarden is pre-alpha and is not yet ready to accept untrusted production use.
-Do not open public issues containing exploit details, private documents, personal
-data, live credentials, or malicious samples. Use GitHub private vulnerability
-reporting when it is enabled for the repository.
+PaperWarden is an early test version. Do not open public issues containing exploit
+details, private documents, personal data, live credentials, or malicious samples.
 
-Supported release versions and a dedicated security contact will be published
-before the first public test release.
+Report a vulnerability privately with
+[GitHub private vulnerability reporting](https://github.com/PaperWarden/paperwarden/security/advisories/new).
+Only the maintainers can read it.
+
+## Supported versions
+
+Only the newest release gets security fixes. Until 1.0 there are no fixes for
+older ones: update to the newest.
 
 ## System and scope
 

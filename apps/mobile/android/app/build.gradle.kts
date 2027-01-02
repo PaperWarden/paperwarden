@@ -21,7 +21,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "dev.paperwarden.paperwarden"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -37,8 +36,9 @@ android {
 
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
+            // Only so that `flutter run --release` works. A published APK is
+            // signed again afterwards by scripts/release_android.py, so no
+            // build ever sees the release key or its password.
             signingConfig = signingConfigs.getByName("debug")
         }
     }
@@ -50,11 +50,14 @@ android {
 // every Android process already maps the system's own libpdfium.so, and a
 // distinct name means only this build can be loaded. An ABI whose library was
 // not fetched is left out; CI fetches all three and checks the APK carries each.
+// So is one this build does not target (`flutter build --target-platform`): a
+// device would install the APK for that ABI and find no app in it.
+val targetPlatforms = (findProperty("target-platform") as String?)?.split(",")
 val pdfiumPlatforms = mapOf(
     "arm64-v8a" to "android-arm64",
     "armeabi-v7a" to "android-arm",
     "x86_64" to "android-x64",
-)
+).filterValues { targetPlatforms == null || it in targetPlatforms }
 val pdfiumJniLibs: File = layout.buildDirectory.dir("pdfium/jniLibs").get().asFile
 val stagePdfium by tasks.registering(Sync::class) {
     pdfiumPlatforms.forEach { (abi, platform) ->
