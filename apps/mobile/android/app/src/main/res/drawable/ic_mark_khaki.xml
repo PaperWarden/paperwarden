@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The mark in khaki: a page in a warden's jacket (lib/widgets/shapes.dart). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="159.75"
+    android:viewportHeight="159.75">
+    <group android:translateX="31.875" android:translateY="31.875">
+        <path android:pathData="M22,8H62L76,22V86Q76,88 74,88H22Q20,88 20,86V10Q20,8 22,8z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M62,8V20Q62,22 64,22H76z" android:fillColor="#C8D2E1" />
+        <path android:pathData="M36,16H54M34,24H62M38,32H58" android:strokeColor="#9AA9BF" android:strokeWidth="3" />
+        <path android:pathData="M20,24L48,60V88H22Q20,88 20,86z" android:fillColor="#473C20" />
+        <path android:pathData="M20,24L48,60L42,68L26,48L31,43L20,36z" android:fillColor="#74663A" />
+        <path android:pathData="M76,24L48,60V88H74Q76,88 76,86z" android:fillColor="#473C20" />
+        <path android:pathData="M76,24L48,60L54,68L70,48L65,43L76,36z" android:fillColor="#74663A" />
+        <path android:pathData="M47.7,60h0.6v28h-0.6z" android:fillColor="#473C20" />
+        <path android:pathData="M46,74a2,2 0 1,0 4,0a2,2 0 1,0 -4,0z" android:fillColor="#F2B92F" />
+        <path android:pathData="M46,82a2,2 0 1,0 4,0a2,2 0 1,0 -4,0z" android:fillColor="#F2B92F" />
+        <path android:pathData="M65,67L71,69.2V74.6Q71,79 65,81.5Q59,79 59,74.6V69.2z" android:fillColor="#F2B92F" />
+        <path android:pathData="M62.2,72.4H67.8M62.2,75.6H65.8" android:strokeColor="#473C20" android:strokeWidth="1.5" />
+    </group>
+</vector>

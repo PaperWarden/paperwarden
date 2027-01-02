@@ -31,7 +31,8 @@ pub use backup::{
 };
 
 pub use library::{
-    Document, DocumentSource, MAX_ADDRESS_BYTES, MAX_DOCUMENTS, MAX_IN_FOLDERS, MAX_NAME_CHARS,
+    Document, DocumentSource, Protection, MAX_ADDRESS_BYTES, MAX_DOCUMENTS, MAX_IN_FOLDERS,
+    MAX_NAME_CHARS,
 };
 pub use lock::{LockSettings, PinCheck, FREE_TRIES, MAX_PIN_DIGITS, MIN_PIN_DIGITS};
 
@@ -232,10 +233,12 @@ impl Store {
                 connection
                     .pragma_update_and_check(None, "journal_mode", "WAL", |row| row.get(0))?;
         }
-        Ok(Self {
+        let store = Self {
             connection,
             file_backed,
-        })
+        };
+        store.keep_library_choice()?;
+        Ok(store)
     }
 
     /// The schema version of the open database.

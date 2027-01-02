@@ -1,4 +1,4 @@
-// The open-source notices of the native code in the app (#7,
+// The open-source notices of the native code and the font in the app (#7,
 // THIRD_PARTY_LICENSES.md). Dart and Flutter packages register their own
 // licences; native libraries do not, so their texts ship as assets and are
 // added here, to show in Flutter's licence page.
@@ -38,6 +38,7 @@ const nativeLicenses = <String, List<String>>{
   // Tesseract and its English model (tessdata_fast) are both Apache-2.0.
   'Tesseract OCR and its English model': ['tesseract-LICENSE.txt'],
   'Leptonica (Tesseract)': ['leptonica-license.txt'],
+  'Schibsted Grotesk (font)': ['schibsted-grotesk-OFL.txt'],
 };
 
 /// Credits the licences require to appear as written.

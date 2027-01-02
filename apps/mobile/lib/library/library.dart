@@ -15,6 +15,18 @@ export '../src/rust/api/settings.dart' show LibraryDocument, LibrarySource;
 /// The channel to `KeptFiles.kt`.
 const libraryChannel = MethodChannel('dev.paperwarden/library');
 
+/// What "Put on guard" did to a copy.
+typedef Protection = ({int blackedOut, bool cleaned, bool locked});
+
+/// A file's name as the app shows it. Everything in the library is a PDF, so
+/// the ending says nothing.
+String paperName(String name) {
+  final short = name.toLowerCase().endsWith('.pdf')
+      ? name.substring(0, name.length - 4).trim()
+      : name;
+  return short.isEmpty ? name : short;
+}
+
 abstract interface class LibraryBackend {
   Future<bool> enabled();
 
@@ -27,7 +39,12 @@ abstract interface class LibraryBackend {
   /// Remembers the file the user picked or saved last, as [name] if the
   /// system gives none. Does nothing if remembering is off or the file's
   /// provider offers no lasting access.
-  Future<void> rememberLast(String name, LibrarySource source);
+  /// [done] is what was done to a guarded copy.
+  Future<void> rememberLast(
+    String name,
+    LibrarySource source, {
+    Protection? done,
+  });
 
   /// Notes that [document] was opened again.
   Future<void> used(LibraryDocument document);
@@ -55,13 +72,24 @@ class StoreLibrary implements LibraryBackend {
   Future<List<LibraryDocument>> documents() => _store.library_();
 
   @override
-  Future<void> rememberLast(String name, LibrarySource source) async {
+  Future<void> rememberLast(
+    String name,
+    LibrarySource source, {
+    Protection? done,
+  }) async {
     if (!await _store.libraryEnabled()) return;
     final kept =
         await libraryChannel.invokeMapMethod<String, String?>('keepLast');
     final address = kept?['address'];
     if (address == null) return;
     await _remember(address, kept?['name'] ?? name, source);
+    if (done == null) return;
+    await _store.noteProtection(
+      address: address,
+      blackedOut: done.blackedOut,
+      cleaned: done.cleaned,
+      locked: done.locked,
+    );
   }
 
   @override
@@ -159,9 +187,14 @@ class LibraryNotifier extends AsyncNotifier<LibraryState> {
       _change((backend) => backend.setEnabled(enabled));
 
   /// Remembering is a convenience: failing at it is never an error to show.
-  Future<void> rememberLast(String name, LibrarySource source) async {
+  Future<void> rememberLast(
+    String name,
+    LibrarySource source, {
+    Protection? done,
+  }) async {
     try {
-      await _change((backend) => backend.rememberLast(name, source));
+      await _change(
+          (backend) => backend.rememberLast(name, source, done: done));
     } on Object {
       // Not remembered.
     }
@@ -189,11 +222,15 @@ void noteSaved(
   String tool,
   String name, {
   LibrarySource source = LibrarySource.made,
+  Protection? done,
   bool pdf = true,
 }) {
   if (!ref.context.mounted) return;
   ref.read(historyProvider.notifier).recordSaved(tool, name).ignore();
   if (pdf) {
-    ref.read(libraryProvider.notifier).rememberLast(name, source).ignore();
+    ref
+        .read(libraryProvider.notifier)
+        .rememberLast(name, source, done: done)
+        .ignore();
   }
 }

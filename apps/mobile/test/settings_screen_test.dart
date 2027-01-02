@@ -10,8 +10,13 @@ import 'package:paperwarden/screens/privacy_policy_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
 import 'package:paperwarden/settings/app_storage.dart';
 import 'package:paperwarden/settings/picture_format.dart';
+import 'package:paperwarden/settings/tool_pages.dart';
 import 'package:paperwarden/settings/settings_backend.dart';
-import 'package:paperwarden/widgets/grouped_list.dart';
+import 'package:paperwarden/theme/text_size_provider.dart';
+import 'package:paperwarden/theme/theme_mode_provider.dart';
+import 'package:paperwarden/widgets/paper.dart';
+
+import 'jacket_helpers.dart';
 
 Future<void> _openSettings(
   WidgetTester tester, [
@@ -20,11 +25,7 @@ Future<void> _openSettings(
   await tester.pumpWidget(
     ProviderScope(overrides: overrides, child: const PaperWardenApp()),
   );
-  await tester.tap(find.descendant(
-    of: find.byType(NavigationBar),
-    matching: find.text('Settings'),
-  ));
-  await tester.pumpAndSettle();
+  await openSettings(tester);
 }
 
 Finder _inSettings(Finder finder) =>
@@ -32,7 +33,7 @@ Finder _inSettings(Finder finder) =>
 
 /// Scrolls the lazily built Settings list until the row exists and shows.
 Future<Finder> _reveal(WidgetTester tester, String title) async {
-  final row = _inSettings(find.widgetWithText(ListRow, title));
+  final row = _inSettings(find.widgetWithText(PaperRow, title));
   await tester.scrollUntilVisible(
     row,
     200,
@@ -55,9 +56,10 @@ void main() {
   testWidgets('states that documents are processed locally', (tester) async {
     await _openSettings(tester);
 
-    expect(find.text('Local-only processing'), findsOneWidget);
+    await reveal(tester, find.textContaining('has no internet access'));
+    expect(find.textContaining('has no internet access'), findsOneWidget);
     expect(
-      find.text('PaperWarden does not upload your documents.'),
+      find.textContaining('never uploads your documents'),
       findsOneWidget,
     );
   });
@@ -74,11 +76,12 @@ void main() {
     expect(_inSettings(find.text('Dark')), findsOneWidget);
 
     await _tapRow(tester, 'Theme');
-    await tester.tap(find.text('System'));
+    await tester.tap(find.text(ThemeMode.system.label).last);
     await tester.pumpAndSettle();
 
     expect(_brightness(tester), Brightness.light);
-    expect(_inSettings(find.text('System')), findsOneWidget);
+    final row = await _reveal(tester, 'Theme');
+    expect(tester.widget<PaperRow>(row).link, ThemeMode.system.label);
   });
 
   test('the shown version matches pubspec.yaml', () {
@@ -92,9 +95,9 @@ void main() {
 
   testWidgets('shows the app version', (tester) async {
     await _openSettings(tester);
-    final row = await _reveal(tester, 'Version');
+    await _reveal(tester, 'Version $appVersion');
 
-    expect(tester.widget<ListRow>(row).value, appVersion);
+    expect(find.text('Version $appVersion'), findsOneWidget);
   });
 
   test('the bundled privacy policy matches PRIVACY.md', () {
@@ -107,7 +110,7 @@ void main() {
   testWidgets('opens the privacy policy offline', (tester) async {
     await _openSettings(tester);
 
-    await _tapRow(tester, 'Privacy policy');
+    await revealAndTap(tester, _inSettings(find.text('Privacy')));
 
     expect(find.byType(PrivacyPolicyScreen), findsOneWidget);
     expect(find.text('Commitments'), findsOneWidget);
@@ -117,25 +120,51 @@ void main() {
     );
   });
 
-  testWidgets('nothing in Settings is coming soon', (tester) async {
+  testWidgets('everything in Settings can be used', (tester) async {
     await _openSettings(tester);
     for (final title in [
-      'App Lock',
-      'Default picture format',
+      'Theme',
+      'Text size',
+      'Picture format',
       'Storage used',
-      'Clear cache',
-      'Version',
+      'Temporary files',
+      'Version $appVersion',
     ]) {
       final row = await _reveal(tester, title);
-      expect(tester.widget<ListRow>(row).comingSoon, isFalse, reason: title);
+      expect(tester.widget<PaperRow>(row).off, isNull, reason: title);
     }
-    expect(find.text('Coming soon'), findsNothing);
+    expect(find.textContaining('soon'), findsNothing);
+  });
+
+  testWidgets('larger text applies at once, and a larger phone setting wins',
+      (tester) async {
+    final settings = MemorySettings();
+    await _openSettings(tester, [settingsProvider.overrideWithValue(settings)]);
+    double scale() =>
+        MediaQuery.textScalerOf(tester.element(find.byType(SettingsScreen)))
+            .scale(10) /
+        10;
+    expect(scale(), 1);
+    await _tapRow(tester, 'Text size');
+    await tester.tap(find.text(TextSize.larger.label));
+    await tester.pumpAndSettle();
+    expect(scale(), TextSize.larger.factor);
+    expect(settings.values[textSizeKey], 'larger');
+    expect(TextSize.larger.over(const TextScaler.linear(2)).scale(10), 20);
+  });
+
+  testWidgets("the tools' pages can be turned off", (tester) async {
+    final settings = MemorySettings();
+    await _openSettings(tester, [settingsProvider.overrideWithValue(settings)]);
+    await revealAndTap(tester, find.text("Show each tool's page first"));
+    expect(settings.values[toolPagesKey], 'off');
+    expect(isTicked(tester, "Show each tool's page first"), isFalse);
   });
 
   testWidgets('the default picture format is kept', (tester) async {
     final settings = MemorySettings();
     await _openSettings(tester, [settingsProvider.overrideWithValue(settings)]);
-    await _tapRow(tester, 'Default picture format');
+    await _tapRow(tester, 'Picture format');
     await tester.tap(find.text('JPEG'));
     await tester.pumpAndSettle();
     expect(settings.values[pictureFormatKey], 'jpeg');
@@ -147,11 +176,11 @@ void main() {
     final storage = _FakeStorage();
     await _openSettings(
         tester, [appStorageProvider.overrideWithValue(storage)]);
-    await _reveal(tester, 'Clear cache');
+    await _reveal(tester, 'Temporary files');
     expect(_inSettings(find.text('3 KB')), findsOneWidget);
     expect(_inSettings(find.text('2 KB')), findsOneWidget);
 
-    await _tapRow(tester, 'Clear cache');
+    await _tapRow(tester, 'Temporary files');
     expect(find.text('Temporary files removed'), findsOneWidget);
     expect(storage.temporary, 0);
     expect(_inSettings(find.text('1 KB')), findsOneWidget);

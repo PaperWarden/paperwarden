@@ -15,7 +15,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use flutter_rust_bridge::frb;
 use paperwarden_store::{
     parse_backup, Backup, BackupError, Change, DocumentSource, HistoryOutcome, JobRecord, PinCheck,
-    Store, StoreError,
+    Protection, Store, StoreError,
 };
 
 use super::probe::{BridgeError, BridgeErrorKind};
@@ -108,6 +108,8 @@ pub enum LibrarySource {
     Made,
     /// The scanner made it.
     Scanned,
+    /// "Put on guard" made it: a protected copy.
+    Guarded,
 }
 
 /// A batch's steps, saved to run again.
@@ -135,6 +137,12 @@ pub struct LibraryDocument {
     pub folder: Option<String>,
     /// When it was last used, in seconds since the Unix epoch.
     pub used_at: i64,
+    /// If it is guarded, how many places were blacked out.
+    pub blacked_out: u32,
+    /// If it is guarded, whether its hidden details were removed.
+    pub cleaned: bool,
+    /// If it is guarded, whether it asks for a password.
+    pub locked: bool,
 }
 
 /// Now, in seconds since the Unix epoch.
@@ -473,9 +481,13 @@ impl SettingsStore {
                     DocumentSource::Opened => LibrarySource::Opened,
                     DocumentSource::Made => LibrarySource::Made,
                     DocumentSource::Scanned => LibrarySource::Scanned,
+                    DocumentSource::Guarded => LibrarySource::Guarded,
                 },
                 folder: document.folder,
                 used_at: document.used_at,
+                blacked_out: document.protection.blacked_out,
+                cleaned: document.protection.cleaned,
+                locked: document.protection.locked,
             })
             .collect())
     }
@@ -497,10 +509,38 @@ impl SettingsStore {
             LibrarySource::Opened => DocumentSource::Opened,
             LibrarySource::Made => DocumentSource::Made,
             LibrarySource::Scanned => DocumentSource::Scanned,
+            LibrarySource::Guarded => DocumentSource::Guarded,
         };
         self.lock()?
             .store
             .remember_document(&address, &name, source, now())
+            .map_err(store_error)
+    }
+
+    /// Notes what was done to the guarded copy at `address`: how many places
+    /// were blacked out, whether hidden details were removed, and whether it
+    /// asks for a password.
+    ///
+    /// # Errors
+    ///
+    /// [`BridgeErrorKind::Storage`] on a database error.
+    pub fn note_protection(
+        &self,
+        address: String,
+        blacked_out: u32,
+        cleaned: bool,
+        locked: bool,
+    ) -> Result<(), BridgeError> {
+        self.lock()?
+            .store
+            .note_protection(
+                &address,
+                Protection {
+                    blacked_out,
+                    cleaned,
+                    locked,
+                },
+            )
             .map_err(store_error)
     }
 

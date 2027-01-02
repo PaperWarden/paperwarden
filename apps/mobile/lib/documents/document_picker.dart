@@ -40,6 +40,11 @@ sealed class PickResult {
 final class PickedPdf extends PickResult {
   PickedPdf._(this._copy, {required this.size, this.name});
 
+  /// A file another screen holds and releases itself: a tool opened from a
+  /// document works on that document's private copy.
+  PickedPdf.borrowed(String path, {required int size, String? name})
+      : this._(_Borrowed(path), size: size, name: name);
+
   final PrivateCopy _copy;
 
   /// The private copy. Only this is passed to the core; the original is
@@ -130,7 +135,7 @@ class DocumentPicker {
   Future<PickResult> openKept(String address) =>
       _withCopy('openKept', address: address);
 
-  /// Shows the system picker for several PDFs and copies at most [limit] of
+  /// Shows the system picker for several files and copies at most [limit] of
   /// them into app-private storage, each like [pick] does. Nothing is chosen
   /// if the user cancels.
   Future<PickedSeveral> pickSeveral(int limit) async {
@@ -148,6 +153,7 @@ class DocumentPicker {
         {
           'destinations': [for (final copy in copies) copy.destination],
           'maxBytes': copies.first.maxBytes,
+          'mimeTypes': types,
         },
       );
       if (answer?['result'] == 'cancelled') return const PickedSeveral();
@@ -276,6 +282,22 @@ class DocumentPicker {
 
   static Future<int> _recoverInCore(String pickedDir) =>
       rust.recoverPickedCopies(pickedDir: pickedDir);
+}
+
+class _Borrowed implements PrivateCopy {
+  const _Borrowed(this.destination);
+
+  @override
+  final String destination;
+
+  @override
+  int get maxBytes => 0;
+
+  @override
+  Future<int> verify() => throw UnsupportedError('already checked');
+
+  @override
+  void close() {}
 }
 
 class _RustCopy implements PrivateCopy {

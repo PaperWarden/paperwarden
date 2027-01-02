@@ -1,59 +1,40 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/privacy_backend.dart';
 import '../documents/viewer_backend.dart';
-import '../library/library.dart';
+import '../library/library.dart' show paperName;
 import '../src/rust/api/document.dart';
 import '../src/rust/api/probe.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
-import '../widgets/document_notices.dart';
-import '../widgets/tool_status.dart';
-import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
-import 'viewer_screen.dart';
+import '../widgets/file_picking.dart';
+import '../widgets/first_page.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
 
-/// The core the Privacy tool uses. Tests override it.
+/// The core that Hidden details uses. Tests override it.
 final privacyBackendProvider = Provider<PrivacyBackend>(
   (ref) => CorePrivacyBackend(),
 );
 
 /// What a clean copy can leave out, as the user chooses it.
 enum PrivacyPart {
-  metadata(
-    'Properties and metadata',
-    'Who made it, with what app and when',
-    Icons.badge_outlined,
-  ),
-  comments(
-    'Comments and markups',
-    'Notes and highlights, with the names of who made them',
-    Icons.comment_outlined,
-  ),
-  attachments(
-    'Attached files',
-    'Files stored inside the document',
-    Icons.attach_file,
-  ),
-  active(
-    'Scripts and actions',
-    'Things that could run or open by themselves',
-    Icons.code,
-  ),
-  links(
-    'Links to websites',
-    'The text stays; it just stops being a link',
-    Icons.link,
-  );
+  metadata('Properties', 'Who made it, with what app'),
+  comments('Comments', 'Notes, with their authors'),
+  attachments('Attached files', 'Stored inside the document'),
+  active('Scripts and actions', 'Things that could run by themselves'),
+  links('Links to websites', 'The text stays');
 
-  const PrivacyPart(this.title, this.subtitle, this.icon);
+  const PrivacyPart(this.title, this.subtitle);
 
   final String title;
   final String subtitle;
-  final IconData icon;
 }
 
 /// Hidden data that is metadata.
@@ -88,10 +69,10 @@ List<PrivacyPart> foundParts(PdfInspection inspection) => [
     ];
 
 /// What a clean copy leaves out unless the user says otherwise: everything
-/// but comments and links, which are often what the document is for.
+/// but links, which are often what the document is for.
 Set<PrivacyPart> defaultParts(Iterable<PrivacyPart> found) => {
       for (final part in found)
-        if (part != PrivacyPart.comments && part != PrivacyPart.links) part,
+        if (part != PrivacyPart.links) part,
     };
 
 /// The transform's choice for [parts].
@@ -128,7 +109,11 @@ const signedMessage = 'This PDF is digitally signed. A clean copy is a new '
 
 const nothingFoundTitle = 'Nothing hidden found';
 const nothingFoundMessage = 'This PDF has no properties, comments, '
-    'attachments, scripts or earlier versions. There is nothing to clean.';
+    'attached files, scripts or earlier versions. There is nothing to clean.';
+
+/// Shown when the copy could not be looked at again.
+const uncheckedTitle = "PaperWarden couldn't check the copy,";
+const uncheckedMessage = "so it can't say what it removed.";
 
 const inspectingTitle = 'Looking inside…';
 const cleaningTitle = 'Making a clean copy…';
@@ -148,15 +133,15 @@ String privacyFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.refused =>
         "This file isn't a PDF PaperWarden can open, is protected by a "
             'password, or is too large. If it has a password, remove it '
-            'first with Remove password.',
+            'first with the Password tool.',
       BridgeErrorKind.unreadable => "PaperWarden couldn't read this file.",
       BridgeErrorKind.timedOut => 'This took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device for the copy.",
+        "There isn't enough space on this phone for the copy.",
       _ => 'Something went wrong. Your file was not changed.',
     };
 
-/// The Privacy tool (roadmap phase 7): shows what a PDF carries besides its
+/// Hidden details (roadmap phase 7): shows what a PDF carries besides its
 /// pages, then makes a copy without what the user chooses.
 ///
 /// The check is PaperWarden's pre-check, in the app; the copy is qpdf in
@@ -207,11 +192,9 @@ final class _Failed extends _Phase {
   final _Phase back;
 }
 
-class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
+class _PrivacyScreenState extends ConsumerState<PrivacyScreen> with PicksFile {
   _Phase _phase = const _Choosing();
   PickedPdf? _file;
-  var _picking = false;
-  var _saving = false;
   var _chosen = <PrivacyPart>{};
 
   /// Read once: `dispose` still needs it, and `ref` is gone by then.
@@ -242,29 +225,13 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     }
   }
 
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   Future<void> _pick() async {
-    setState(() => _picking = true);
-    final result = await ref.read(documentPickerProvider).pick();
-    if (!mounted) {
-      if (result is PickedPdf) result.release();
-      return;
-    }
-    setState(() => _picking = false);
-    switch (result) {
-      case PickedPdf():
-        _leave(_phase);
-        _file?.release();
-        _file = result;
-        await _inspect(result);
-      case PickCancelled():
-        break;
-      case PickFailed(:final reason):
-        _show(pickFailureMessage(reason));
-    }
+    final file = await pickFile();
+    if (file == null) return;
+    _leave(_phase);
+    _file?.release();
+    _file = file;
+    await _inspect(file);
   }
 
   Future<void> _inspect(PickedPdf file) async {
@@ -312,442 +279,178 @@ class _PrivacyScreenState extends ConsumerState<PrivacyScreen> {
     setState(() => _phase = next);
   }
 
-  Future<void> _save(ResultPdf result) async {
-    setState(() => _saving = true);
-    String? message;
-    try {
-      if (await _backend.save(result, cleanFileName(_file?.name))) {
-        message = savedMessage;
-        noteSaved(ref, 'Privacy', cleanFileName(_file?.name));
-      }
-    } on PlatformException {
-      message = saveFailedMessage;
-    }
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (message != null) _show(message);
-  }
-
-  void _view(ResultPdf result) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ViewerScreen(
-            path: result.path,
-            name: cleanFileName(_file?.name),
-          ),
-        ),
-      );
-
   void _go(_Phase phase) {
     _leave(_phase);
     setState(() => _phase = phase);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: const Text('Privacy')),
-      body: SafeArea(
-        child: switch (phase) {
-          _Choosing() => _choosing(context),
-          _Working(:final title, :final cancel) => ToolStatus(
-              busy: true,
-              title: title,
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: cancel.cancel,
-                child: const Text('Cancel'),
-              ),
-            ),
-          _Report(:final inspection) => _report(context, inspection),
-          _Done() => _done(context, phase),
-          _Failed(:final title, :final kind, :final back) => ToolStatus(
-              icon: Icons.error_outline,
-              title: title,
-              body: privacyFailureReason(kind),
-              action: OutlinedButton(
-                onPressed: () => _go(back),
-                child: const Text('Back'),
-              ),
-            ),
-        },
-      ),
-    );
-  }
-
-  Widget _buttons(List<Widget> buttons) => Padding(
-        padding: const EdgeInsets.all(Space.lg),
-        child: Row(
-          children: [
-            for (final (index, button) in buttons.indexed) ...[
-              if (index > 0) const SizedBox(width: Space.md),
-              Expanded(child: button),
-            ],
-          ],
-        ),
-      );
-
-  Widget _chooseButton({required String label}) => OutlinedButton.icon(
-        onPressed: _picking ? null : _pick,
-        icon: const Icon(Icons.folder_open),
-        label: Text(label),
-      );
-
-  Widget _choosing(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              Text(
-                'Choose a PDF to see what it carries besides its pages: who '
-                'made it, comments, attached files, scripts and earlier '
-                'versions. Then make a clean copy without them; the original '
-                'is not changed.',
-                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-              ),
-              const SizedBox(height: Space.xl),
-              Icon(Icons.privacy_tip_outlined,
-                  size: 48, color: palette.textSecondary),
-            ],
+  Widget build(BuildContext context) => switch (_phase) {
+        _Choosing() => ToolStart(
+            title: 'Hidden details',
+            message:
+                'See who made a PDF, its comments, attached files, scripts '
+                'and earlier versions. Then make a copy without them.',
+            drawing: ToolDrawing.hiddenDetails,
+            action: JacketAction('Choose PDF', picking ? null : _pick),
           ),
-        ),
-        _buttons([_chooseButton(label: 'Choose PDF')]),
-      ],
-    );
-  }
-
-  Widget _fileTitle(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final file = _file;
-    if (file == null) return const SizedBox.shrink();
-    return Card(
-      color: palette.surface,
-      margin: EdgeInsets.zero,
-      child: ListTile(
-        leading: const Icon(Icons.picture_as_pdf_outlined),
-        title: Text(file.name ?? 'PDF',
-            maxLines: 2, overflow: TextOverflow.ellipsis),
-        subtitle: Text(
-          formatSize(file.size),
-          style: text.bodySmall?.copyWith(color: palette.textSecondary),
-        ),
-      ),
-    );
-  }
+        _Working(:final title, :final cancel) => ToolWorking(
+            tool: 'Hidden details',
+            status: title,
+            path: _file?.path,
+            onCancel: cancel.cancel,
+          ),
+        _Report(:final inspection) => _report(context, inspection),
+        final _Done done => _done(done),
+        _Failed(:final title, :final kind, :final back) => ToolStart(
+            title: title,
+            message: privacyFailureReason(kind),
+            drawing: ToolDrawing.hiddenDetails,
+            failed: true,
+            action: JacketAction('Back', () => _go(back)),
+          ),
+      };
 
   Widget _report(BuildContext context, PdfInspection inspection) {
+    final file = _file!;
     final refusal = inspection.refusal;
     final found = foundParts(inspection);
     final versions = earlierVersionsMessage(inspection.earlierVersions);
-    final signed = inspection.hidden.contains(PdfHiddenData.signature);
-    final nothing = found.isEmpty && versions == null;
-    final canClean = _chosen.isNotEmpty || versions != null;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              _fileTitle(context),
-              const SizedBox(height: Space.lg),
-              if (refusal != null)
-                DocumentRefusal(refusal)
-              else if (nothing)
-                _nothingFound(context)
-              else ...[
-                Semantics(
-                  header: true,
-                  liveRegion: true,
-                  child: Text(
-                    'Found in this PDF',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                ),
-                const SizedBox(height: Space.xs),
-                Text(
-                  'Turn on what to leave out of the clean copy.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
-                      ?.copyWith(color: context.palette.textSecondary),
-                ),
-                const SizedBox(height: Space.md),
-                for (final part in found) ...[
-                  _partCard(context, part, inspection),
-                  const SizedBox(height: Space.sm),
-                ],
-                if (versions != null) ...[
-                  const SizedBox(height: Space.sm),
-                  _note(context, Icons.history, versions),
-                ],
-                if (signed) ...[
-                  const SizedBox(height: Space.sm),
-                  _note(context, Icons.draw_outlined, signedMessage),
-                ],
-              ],
-            ],
-          ),
+    final row = FileRow(
+      path: file.path,
+      name: paperName(file.name ?? 'PDF'),
+      size: formatSize(file.size),
+      onChange: picking ? null : _pick,
+    );
+    if (refusal != null || (found.isEmpty && versions == null)) {
+      return SheetScreen(
+        title: refusal == null ? nothingFoundTitle : refusedTitle,
+        jacket: JacketBar(
+          JacketAction('Check another PDF', picking ? null : _pick),
         ),
-        _buttons([
-          _chooseButton(label: 'Change'),
-          if (refusal == null && !nothing)
-            FilledButton.icon(
-              onPressed: canClean ? () => _clean(inspection) : null,
-              icon: const Icon(Icons.cleaning_services_outlined),
-              label: const Text('Make clean copy'),
+        children: [
+          row,
+          const SizedBox(height: Space.xl),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              refusal == null ? nothingFoundMessage : refusalReason(refusal),
             ),
-        ]),
-      ],
-    );
-  }
-
-  Widget _nothingFound(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return Column(
-      children: [
-        const SizedBox(height: Space.lg),
-        ExcludeSemantics(
-          child: Icon(Icons.verified_user_outlined,
-              size: 40, color: palette.accent),
-        ),
-        const SizedBox(height: Space.md),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            nothingFoundTitle,
-            textAlign: TextAlign.center,
-            style: text.titleMedium?.copyWith(color: palette.text),
           ),
+        ],
+      );
+    }
+    return SheetScreen(
+      title: 'Hidden details',
+      jacket: JacketBar(
+        JacketAction(
+          'Make clean copy',
+          _chosen.isNotEmpty || versions != null
+              ? () => _clean(inspection)
+              : null,
         ),
-        const SizedBox(height: Space.sm),
-        Text(
-          nothingFoundMessage,
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
+      ),
+      children: [
+        row,
+        const SectionLabel('Leave out of the clean copy'),
+        for (final part in found) _part(context, part, inspection),
+        if (versions != null) Remark('Earlier versions.', versions),
+        if (inspection.hidden.contains(PdfHiddenData.signature))
+          const Remark('Signed.', signedMessage),
       ],
     );
   }
 
-  Widget _partCard(
+  /// A part to leave out, with what was found of it.
+  Widget _part(
     BuildContext context,
     PrivacyPart part,
     PdfInspection inspection,
   ) {
     final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final small = text.bodySmall?.copyWith(color: palette.textSecondary);
-    final details = <Widget>[
+    final details = [
       if (part == PrivacyPart.metadata) ...[
         for (final property in inspection.properties)
-          Text.rich(
-            TextSpan(children: [
-              TextSpan(
-                text: '${property.name}: ',
-                style: const TextStyle(fontWeight: FontWeight.w600),
-              ),
-              TextSpan(text: property.value ?? '(cannot be shown)'),
-            ]),
-            style: small,
-          ),
+          '${property.name}: ${property.value ?? '(cannot be shown)'}',
         for (final kind in inspection.hidden)
-          if (hiddenItem(kind).isNotEmpty)
-            Text('• ${hiddenItem(kind)}', style: small),
+          if (hiddenItem(kind).isNotEmpty) hiddenItem(kind),
       ],
       if (part == PrivacyPart.active)
         for (final notice in inspection.active)
-          if (_active.contains(notice))
-            Text('• ${notRunItem(notice)}', style: small),
+          if (_active.contains(notice)) notRunItem(notice),
     ];
-    final on = _chosen.contains(part);
-    return Card(
-      color: palette.surface,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: Space.xs),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            SwitchListTile(
-              secondary: Icon(part.icon),
-              title: Text(part.title),
-              subtitle: Text(part.subtitle),
-              value: on,
-              onChanged: (value) => setState(() {
-                if (value) {
-                  _chosen.add(part);
-                } else {
-                  _chosen.remove(part);
-                }
-              }),
-            ),
-            if (details.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(72, 0, Space.lg, Space.sm),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (final detail in details) ...[
-                      detail,
-                      const SizedBox(height: 2),
-                    ],
-                  ],
-                ),
-              ),
-          ],
-        ),
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        border: Border(bottom: BorderSide(color: palette.line)),
       ),
-    );
-  }
-
-  Widget _note(BuildContext context, IconData icon, String message) {
-    final palette = context.palette;
-    return Card(
-      color: palette.surface,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(Space.md),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            ExcludeSemantics(child: Icon(icon, color: palette.warning)),
-            const SizedBox(width: Space.md),
-            Expanded(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TickRow(
+            title: part.title,
+            note: part.subtitle,
+            on: _chosen.contains(part),
+            onChanged: (on) => setState(
+              () => on ? _chosen.add(part) : _chosen.remove(part),
+            ),
+            line: false,
+          ),
+          if (details.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(left: 42, bottom: Space.md),
               child: Text(
-                message,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: palette.textSecondary),
+                details.join('\n'),
+                style: Theme.of(context).textTheme.bodySmall,
               ),
             ),
-          ],
-        ),
+        ],
       ),
     );
   }
 
-  Widget _done(BuildContext context, _Done done) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
+  Widget _done(_Done done) {
     final after = done.after;
-    final left = after == null ? null : foundParts(after);
-    final removed = [
-      for (final part in foundParts(done.before))
-        if (left != null && !left.contains(part) && done.chosen.contains(part))
-          part.title,
-      if (done.before.earlierVersions > 0 &&
-          after != null &&
-          after.earlierVersions == 0)
-        'Earlier versions',
-    ];
-    final kept = [
-      if (left != null)
-        for (final part in left)
-          if (!done.chosen.contains(part)) part.title,
-    ];
+    final left = after == null ? const <PrivacyPart>[] : foundParts(after);
     // What was chosen but is still there: shown, never hidden.
     final failed = [
-      if (left != null)
-        for (final part in left)
-          if (done.chosen.contains(part)) part.title,
+      for (final part in left)
+        if (done.chosen.contains(part)) part.title,
     ];
-    final body = text.bodyMedium?.copyWith(color: palette.textSecondary);
-    return ListView(
-      padding: const EdgeInsets.all(Space.lg),
-      children: [
-        Icon(Icons.check_circle_outline, size: 48, color: palette.accent),
-        const SizedBox(height: Space.md),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            'Your clean copy is ready',
-            textAlign: TextAlign.center,
-            style: text.titleLarge?.copyWith(color: palette.text),
-          ),
-        ),
-        const SizedBox(height: Space.xs),
-        Text(
-          '${formatSize(done.result.bytes)}. Save it to keep it: it is '
-          'deleted when you leave this screen.',
-          textAlign: TextAlign.center,
-          style: body,
-        ),
-        const SizedBox(height: Space.lg),
-        if (after == null)
-          _note(context, Icons.help_outline,
-              "PaperWarden couldn't check the copy, so it can't say what it removed.")
-        else ...[
-          if (removed.isNotEmpty) _summary(context, 'Removed', removed),
-          if (kept.isNotEmpty) ...[
-            const SizedBox(height: Space.sm),
-            _summary(context, 'Kept, as you chose', kept),
-          ],
-          if (failed.isNotEmpty) ...[
-            const SizedBox(height: Space.sm),
-            _note(
-              context,
-              Icons.warning_amber_outlined,
-              "Some of what you chose couldn't be removed: "
-              '${failed.join(', ')}. Check the copy before you share it.',
+    return ToolDone(
+      tool: 'Hidden details',
+      title: 'Your clean copy is ready',
+      result: done.result,
+      name: cleanFileName(_file?.name),
+      save: _backend.save,
+      noteAs: 'Privacy',
+      facts: [
+        if (after != null) ...[
+          for (final part in foundParts(done.before))
+            (
+              part.title,
+              !left.contains(part)
+                  ? 'Removed'
+                  : done.chosen.contains(part)
+                      ? 'Still there'
+                      : 'Kept',
             ),
-          ],
+          if (done.before.earlierVersions > 0)
+            (
+              'Earlier versions',
+              after.earlierVersions == 0 ? 'Removed' : 'Still there',
+            ),
         ],
-        const SizedBox(height: Space.xl),
-        FilledButton.icon(
-          onPressed: _saving ? null : () => _save(done.result),
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save to device'),
-        ),
-        const SizedBox(height: Space.sm),
-        OutlinedButton.icon(
-          onPressed: () => _view(done.result),
-          icon: const Icon(Icons.visibility_outlined),
-          label: const Text('View'),
-        ),
-        const SizedBox(height: Space.sm),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: () => _go(_Report(done.before)),
-          child: const Text('Back'),
-        ),
       ],
-    );
-  }
-
-  Widget _summary(BuildContext context, String title, List<String> items) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return MergeSemantics(
-      child: Card(
-        color: palette.surface,
-        margin: EdgeInsets.zero,
-        child: Padding(
-          padding: const EdgeInsets.all(Space.md),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title,
-                  style: text.titleSmall?.copyWith(color: palette.text)),
-              const SizedBox(height: Space.xs),
-              for (final item in items)
-                Text('• $item',
-                    style: text.bodyMedium
-                        ?.copyWith(color: palette.textSecondary)),
-            ],
+      more: [
+        if (after == null)
+          const Remark(uncheckedTitle, uncheckedMessage)
+        else if (failed.isNotEmpty)
+          Remark(
+            "Some of it couldn't be removed:",
+            '${failed.join(', ')}. Check the copy before you share it.',
           ),
-        ),
-      ),
+      ],
+      onBack: () => _go(_Report(done.before)),
     );
   }
 }

@@ -42,7 +42,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -706450545;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 425629931;
 
 // Section: executor
 
@@ -1014,6 +1014,65 @@ fn wire__crate__api__settings__SettingsStore_move_document_impl(
                         &*api_that_guard,
                         api_id,
                         api_folder,
+                    )?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__settings__SettingsStore_note_protection_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "SettingsStore_note_protection",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that = <RustOpaqueMoi<
+                flutter_rust_bridge::for_generated::RustAutoOpaqueInner<SettingsStore>,
+            >>::sse_decode(&mut deserializer);
+            let api_address = <String>::sse_decode(&mut deserializer);
+            let api_blacked_out = <u32>::sse_decode(&mut deserializer);
+            let api_cleaned = <bool>::sse_decode(&mut deserializer);
+            let api_locked = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::probe::BridgeError>((move || {
+                    let mut api_that_guard = None;
+                    let decode_indices_ =
+                        flutter_rust_bridge::for_generated::lockable_compute_decode_order(vec![
+                            flutter_rust_bridge::for_generated::LockableOrderInfo::new(
+                                &api_that, 0, false,
+                            ),
+                        ]);
+                    for i in decode_indices_ {
+                        match i {
+                            0 => api_that_guard = Some(api_that.lockable_decode_sync_ref()),
+                            _ => unreachable!(),
+                        }
+                    }
+                    let api_that_guard = api_that_guard.unwrap();
+                    let output_ok = crate::api::settings::SettingsStore::note_protection(
+                        &*api_that_guard,
+                        api_address,
+                        api_blacked_out,
+                        api_cleaned,
+                        api_locked,
                     )?;
                     std::result::Result::Ok(output_ok)
                 })())
@@ -3741,6 +3800,9 @@ impl SseDecode for crate::api::settings::LibraryDocument {
         let mut var_source = <crate::api::settings::LibrarySource>::sse_decode(deserializer);
         let mut var_folder = <Option<String>>::sse_decode(deserializer);
         let mut var_usedAt = <i64>::sse_decode(deserializer);
+        let mut var_blackedOut = <u32>::sse_decode(deserializer);
+        let mut var_cleaned = <bool>::sse_decode(deserializer);
+        let mut var_locked = <bool>::sse_decode(deserializer);
         return crate::api::settings::LibraryDocument {
             id: var_id,
             address: var_address,
@@ -3748,6 +3810,9 @@ impl SseDecode for crate::api::settings::LibraryDocument {
             source: var_source,
             folder: var_folder,
             used_at: var_usedAt,
+            blacked_out: var_blackedOut,
+            cleaned: var_cleaned,
+            locked: var_locked,
         };
     }
 }
@@ -3760,6 +3825,7 @@ impl SseDecode for crate::api::settings::LibrarySource {
             0 => crate::api::settings::LibrarySource::Opened,
             1 => crate::api::settings::LibrarySource::Made,
             2 => crate::api::settings::LibrarySource::Scanned,
+            3 => crate::api::settings::LibrarySource::Guarded,
             _ => unreachable!("Invalid variant for LibrarySource: {}", inner),
         };
     }
@@ -4618,109 +4684,115 @@ fn pde_ffi_dispatcher_primary_impl(
             rust_vec_len,
             data_len,
         ),
-        22 => wire__crate__api__settings__SettingsStore_preview_backup_impl(
+        21 => wire__crate__api__settings__SettingsStore_note_protection_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        23 => wire__crate__api__settings__SettingsStore_record_saved_impl(
+        23 => wire__crate__api__settings__SettingsStore_preview_backup_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        24 => wire__crate__api__settings__SettingsStore_remember_document_impl(
+        24 => wire__crate__api__settings__SettingsStore_record_saved_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        25 => wire__crate__api__settings__SettingsStore_remove_pin_impl(
+        25 => wire__crate__api__settings__SettingsStore_remember_document_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        27 => wire__crate__api__settings__SettingsStore_save_workflow_impl(
+        26 => wire__crate__api__settings__SettingsStore_remove_pin_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        28 => wire__crate__api__settings__SettingsStore_set_history_enabled_impl(
+        28 => wire__crate__api__settings__SettingsStore_save_workflow_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        29 => wire__crate__api__settings__SettingsStore_set_history_file_names_impl(
+        29 => wire__crate__api__settings__SettingsStore_set_history_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        30 => wire__crate__api__settings__SettingsStore_set_library_enabled_impl(
+        30 => wire__crate__api__settings__SettingsStore_set_history_file_names_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        31 => wire__crate__api__settings__SettingsStore_set_lock_biometric_impl(
+        31 => wire__crate__api__settings__SettingsStore_set_library_enabled_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        32 => wire__crate__api__settings__SettingsStore_set_pin_impl(
+        32 => wire__crate__api__settings__SettingsStore_set_lock_biometric_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        35 => wire__crate__api__settings__SettingsStore_workflows_impl(
+        33 => wire__crate__api__settings__SettingsStore_set_pin_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        36 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
-        37 => wire__crate__api__convert__convert_image_impl(port, ptr, rust_vec_len, data_len),
-        39 => wire__crate__api__find__find_in_pdf_impl(port, ptr, rust_vec_len, data_len),
-        41 => wire__crate__api__inspect__inspect_file_impl(port, ptr, rust_vec_len, data_len),
-        42 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
-        43 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
-        44 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
-        45 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
-        46 => {
+        36 => wire__crate__api__settings__SettingsStore_workflows_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
+        37 => wire__crate__api__document__check_pdf_impl(port, ptr, rust_vec_len, data_len),
+        38 => wire__crate__api__convert__convert_image_impl(port, ptr, rust_vec_len, data_len),
+        40 => wire__crate__api__find__find_in_pdf_impl(port, ptr, rust_vec_len, data_len),
+        42 => wire__crate__api__inspect__inspect_file_impl(port, ptr, rust_vec_len, data_len),
+        43 => wire__crate__api__document__inspect_pdf_impl(port, ptr, rust_vec_len, data_len),
+        44 => wire__crate__api__transform__merge_pdfs_impl(port, ptr, rust_vec_len, data_len),
+        45 => wire__crate__api__settings__open_settings_impl(port, ptr, rust_vec_len, data_len),
+        46 => wire__crate__api__convert__page_picture_impl(port, ptr, rust_vec_len, data_len),
+        47 => {
             wire__crate__api__transform__pdf_clean_default_impl(port, ptr, rust_vec_len, data_len)
         }
-        47 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
-        48 => wire__crate__api__transform__pdf_redaction_default_impl(
+        48 => wire__crate__api__transform__pdf_ink_default_impl(port, ptr, rust_vec_len, data_len),
+        49 => wire__crate__api__transform__pdf_redaction_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        49 => wire__crate__api__transform__pdf_signature_default_impl(
+        50 => wire__crate__api__transform__pdf_signature_default_impl(
             port,
             ptr,
             rust_vec_len,
             data_len,
         ),
-        50 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
-        51 => wire__crate__api__form__read_form_impl(port, ptr, rust_vec_len, data_len),
-        52 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
-        53 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
-        54 => {
+        51 => wire__crate__api__picked__prepare_picked_copy_impl(port, ptr, rust_vec_len, data_len),
+        52 => wire__crate__api__form__read_form_impl(port, ptr, rust_vec_len, data_len),
+        53 => wire__crate__api__ocr__recognize_image_impl(port, ptr, rust_vec_len, data_len),
+        54 => wire__crate__api__render__recover_jobs_impl(port, ptr, rust_vec_len, data_len),
+        55 => {
             wire__crate__api__picked__recover_picked_copies_impl(port, ptr, rust_vec_len, data_len)
         }
-        55 => wire__crate__api__render__render_in_process_impl(port, ptr, rust_vec_len, data_len),
-        56 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
-        57 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
-        58 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
-        59 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
-        60 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
+        56 => wire__crate__api__render__render_in_process_impl(port, ptr, rust_vec_len, data_len),
+        57 => wire__crate__api__render__render_pdf_impl(port, ptr, rust_vec_len, data_len),
+        58 => wire__crate__api__probe__run_probe_job_impl(port, ptr, rust_vec_len, data_len),
+        59 => wire__crate__api__scan__scan_mode_code_impl(port, ptr, rust_vec_len, data_len),
+        60 => wire__crate__api__scan__scan_photo_impl(port, ptr, rust_vec_len, data_len),
+        61 => wire__crate__api__transform__transform_pdf_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -4742,15 +4814,15 @@ fn pde_ffi_dispatcher_sync_impl(
         19 => {
             wire__crate__api__settings__SettingsStore_lock_prefs_impl(ptr, rust_vec_len, data_len)
         }
-        21 => wire__crate__api__settings__SettingsStore_pin_wait_impl(ptr, rust_vec_len, data_len),
-        26 => {
+        22 => wire__crate__api__settings__SettingsStore_pin_wait_impl(ptr, rust_vec_len, data_len),
+        27 => {
             wire__crate__api__settings__SettingsStore_remove_value_impl(ptr, rust_vec_len, data_len)
         }
-        33 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
-        34 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
-        38 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
-        40 => wire__crate__api__form__form_text_drawable_impl(ptr, rust_vec_len, data_len),
-        61 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
+        34 => wire__crate__api__settings__SettingsStore_set_value_impl(ptr, rust_vec_len, data_len),
+        35 => wire__crate__api__settings__SettingsStore_value_impl(ptr, rust_vec_len, data_len),
+        39 => wire__crate__api__probe__core_version_impl(ptr, rust_vec_len, data_len),
+        41 => wire__crate__api__form__form_text_drawable_impl(ptr, rust_vec_len, data_len),
+        62 => wire__crate__api__probe__validate_job_id_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -5344,6 +5416,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::settings::LibraryDocument {
             self.source.into_into_dart().into_dart(),
             self.folder.into_into_dart().into_dart(),
             self.used_at.into_into_dart().into_dart(),
+            self.blacked_out.into_into_dart().into_dart(),
+            self.cleaned.into_into_dart().into_dart(),
+            self.locked.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -5366,6 +5441,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::settings::LibrarySource {
             Self::Opened => 0.into_dart(),
             Self::Made => 1.into_dart(),
             Self::Scanned => 2.into_dart(),
+            Self::Guarded => 3.into_dart(),
             _ => unreachable!(),
         }
     }
@@ -6421,6 +6497,9 @@ impl SseEncode for crate::api::settings::LibraryDocument {
         <crate::api::settings::LibrarySource>::sse_encode(self.source, serializer);
         <Option<String>>::sse_encode(self.folder, serializer);
         <i64>::sse_encode(self.used_at, serializer);
+        <u32>::sse_encode(self.blacked_out, serializer);
+        <bool>::sse_encode(self.cleaned, serializer);
+        <bool>::sse_encode(self.locked, serializer);
     }
 }
 
@@ -6432,6 +6511,7 @@ impl SseEncode for crate::api::settings::LibrarySource {
                 crate::api::settings::LibrarySource::Opened => 0,
                 crate::api::settings::LibrarySource::Made => 1,
                 crate::api::settings::LibrarySource::Scanned => 2,
+                crate::api::settings::LibrarySource::Guarded => 3,
                 _ => {
                     unimplemented!("");
                 }

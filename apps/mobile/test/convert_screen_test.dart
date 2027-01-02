@@ -2,13 +2,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/convert_backend.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
 import 'package:paperwarden/history/history.dart';
 import 'package:paperwarden/screens/convert_screen.dart';
-import 'package:paperwarden/screens/images_to_pdf_screen.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/ocr_screen.dart' show imagePickerProvider;
 import 'package:paperwarden/screens/viewer_screen.dart'
     show documentPickerProvider;
@@ -16,6 +15,7 @@ import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 
 import 'history_settings_test.dart' show FakeHistory;
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -206,37 +206,38 @@ void main() {
   testWidgets('offers what it can convert, and says what it cannot',
       (tester) async {
     await show(tester, _FakeBackend());
-    for (final kind in ConvertKind.values) {
-      expect(find.text(kind.title), findsOneWidget);
-    }
-    expect(find.text('Pictures to PDF'), findsOneWidget);
+    expect(canPress(tester, 'Choose PDF'), isTrue);
+    expect(canPress(tester, 'Use an image instead'), isTrue);
     expect(find.text(officeMessage), findsOneWidget);
-    await tester.tap(find.text('Pictures to PDF'));
-    await tester.pumpAndSettle();
-    expect(find.byType(ImagesToPdfScreen), findsOneWidget);
+    await press(tester, 'Choose PDF');
+    for (final into in ConvertInto.values) {
+      expect(find.text(into.title), findsOneWidget);
+    }
   });
 
   testWidgets('every page becomes a picture, saved in a folder',
       (tester) async {
     final backend = _FakeBackend(pages: 3);
     await show(tester, backend);
-    await tester.tap(find.text('PDF to pictures'));
-    await tester.pumpAndSettle();
-    expect(find.text('Lease.pdf'), findsOneWidget);
-    await tester.tap(find.text('JPEG'));
+    await press(tester, 'Choose PDF');
+    expect(find.text('Lease'), findsOneWidget);
+    await tester.tap(find.text('JPEG pictures'));
     await tester.tap(find.text('Large'));
     await tester.pump();
     expect(find.text(PageSize.large.description), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Convert');
 
     expect(backend.drawn, [
       for (var page = 1; page <= 3; page++)
         (page, PageSize.large.pixels, PictureFormat.jpeg),
     ]);
-    expect(find.text('Your 3 pictures are ready'), findsOneWidget);
-    await tester.tap(find.text('Save to a folder'));
-    await tester.pumpAndSettle();
+    expect(find.text('Your pictures are ready'), findsOneWidget);
+    expect(factOf(tester, 'Pictures'), '3 JPEG');
+    // Back deletes them.
+    await revealAndTap(tester, find.text('Back'));
+    expect(backend.discarded, hasLength(3));
+    await press(tester, 'Convert');
+    await press(tester, 'Save to a folder');
     expect(backend.savedAll.single.$1, [
       'Lease - page 01.jpg',
       'Lease - page 02.jpg',
@@ -245,12 +246,9 @@ void main() {
     expect(backend.savedAll.single.$2, 'image/jpeg');
     expect(find.text('Saved 3 pictures'), findsOneWidget);
 
-    // Back deletes them; so does leaving.
-    await tester.tap(find.widgetWithText(TextButton, 'Back'));
-    await tester.pumpAndSettle();
-    expect(backend.discarded, hasLength(3));
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    // So does leaving.
+    await goBack(tester);
+    expect(backend.discarded, hasLength(6));
     expect(copy.closed, 1);
   });
 
@@ -260,15 +258,12 @@ void main() {
       (3, '3 pictures'),
       (1, 'Lease - page 01.png'),
     ]) {
-      final history = FakeHistory();
+      final history = FakeHistory(count: 0);
       await show(tester, _FakeBackend(pages: pages), history: history);
-      await tester.tap(find.text('PDF to pictures'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-      await tester.pumpAndSettle();
+      await press(tester, 'Choose PDF');
+      await press(tester, 'Convert');
       expect(history.saved, isEmpty);
-      await tester.tap(find.text('Save to a folder'));
-      await tester.pumpAndSettle();
+      await press(tester, 'Save to a folder');
       expect(history.saved.single.operation, 'Convert');
       expect(history.saved.single.name, name);
       await tester.pumpWidget(const SizedBox());
@@ -278,12 +273,9 @@ void main() {
   testWidgets('saving that stops part way says how far it got', (tester) async {
     final backend = _FakeBackend(pages: 3)..saveAllAnswer = 1;
     await show(tester, backend);
-    await tester.tap(find.text('PDF to pictures'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Save to a folder'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Choose PDF');
+    await press(tester, 'Convert');
+    await press(tester, 'Save to a folder');
     expect(find.textContaining('Saving stopped after 1 of 3'), findsOneWidget);
   });
 
@@ -292,10 +284,8 @@ void main() {
       ..failWith = BridgeErrorKind.engineFailed
       ..failOnPage = 3;
     await show(tester, backend);
-    await tester.tap(find.text('PDF to pictures'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Choose PDF');
+    await press(tester, 'Convert');
     expect(find.text("Couldn't convert this PDF"), findsOneWidget);
     expect(backend.discarded, hasLength(2));
   });
@@ -303,10 +293,8 @@ void main() {
   testWidgets('a PDF past the page limit is refused', (tester) async {
     final backend = _FakeBackend(pages: maxConvertPages + 1);
     await show(tester, backend);
-    await tester.tap(find.text('PDF to pictures'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Choose PDF');
+    await press(tester, 'Convert');
     expect(find.text(tooManyPagesMessage(maxConvertPages + 1)), findsOneWidget);
     expect(backend.drawn, hasLength(1));
     expect(backend.discarded, hasLength(1));
@@ -316,8 +304,10 @@ void main() {
       (tester) async {
     final backend = _FakeBackend(texts: ['First page', '', 'Third page']);
     await show(tester, backend);
-    await tester.tap(find.text('PDF to text'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Choose PDF');
+    await tester.tap(find.text('Text'));
+    await tester.pump();
+    await press(tester, 'Convert');
     expect(backend.textWritten, 'First page\n\n\n\nThird page');
     expect(find.text('The text is ready'), findsOneWidget);
     expect(find.textContaining('3 pages'), findsOneWidget);
@@ -333,12 +323,10 @@ void main() {
         return null;
       },
     );
-    await tester.tap(find.text('Copy all'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Copy');
     expect(copied, 'First page\n\n\n\nThird page');
 
-    await tester.tap(find.text('Save as text'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save');
     expect(backend.saved, [('Lease.txt', 'text/plain')]);
     expect(find.text(savedMessage), findsOneWidget);
   });
@@ -346,11 +334,13 @@ void main() {
   testWidgets('a PDF without text points to Recognize text', (tester) async {
     final backend = _FakeBackend(texts: ['', '  ']);
     await show(tester, backend);
-    await tester.tap(find.text('PDF to text'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Choose PDF');
+    await tester.tap(find.text('Text'));
+    await tester.pump();
+    await press(tester, 'Convert');
     expect(find.text('No text found'), findsOneWidget);
-    expect(find.text(noTextMessage), findsOneWidget);
-    expect(find.text('Save as text'), findsNothing);
+    expect(find.text(noPageTextMessage), findsOneWidget);
+    expect(jacketButton('Save'), findsNothing);
     expect(backend.textWritten, isNull);
   });
 
@@ -358,32 +348,26 @@ void main() {
       (tester) async {
     final backend = _FakeBackend();
     await show(tester, backend, name: 'Holiday.JPG');
-    await tester.tap(find.text('Picture to PNG or JPEG'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Use an image instead');
     expect(find.text(pictureNote), findsOneWidget);
-    await tester.tap(find.text('1024 px'));
+    await tester.tap(find.text(PictureSize.small.label));
     await tester.pump();
-    await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Convert');
     expect(backend.converted, [(PictureFormat.png, 1024)]);
     expect(find.text('Your PNG is ready'), findsOneWidget);
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(backend.saved, [('Holiday.png', 'image/png')]);
   });
 
   testWidgets('a picture that cannot be read says so', (tester) async {
     final backend = _FakeBackend()..failWith = BridgeErrorKind.refused;
     await show(tester, backend, name: 'x.png');
-    await tester.tap(find.text('Picture to PNG or JPEG'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Convert'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Use an image instead');
+    await press(tester, 'Convert');
     expect(find.text("Couldn't convert this picture"), findsOneWidget);
     expect(find.text(convertFailureReason(BridgeErrorKind.refused)),
         findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Back'));
-    await tester.pumpAndSettle();
-    expect(find.text('PDF to text'), findsOneWidget);
+    await press(tester, 'Back');
+    expect(canPress(tester, 'Convert'), isTrue);
   });
 }

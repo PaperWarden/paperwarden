@@ -2,7 +2,9 @@
 
 **Status:** Accepted  
 **Date:** 2026-12-23  
-**Deciders:** PaperWarden maintainers
+**Deciders:** PaperWarden maintainers  
+**Amended:** 2027-01-01, for the uniform interface: papers on guard, first
+pages in the list, and the names of the screens
 
 ## Context
 
@@ -26,8 +28,19 @@ needs either lasting copies or lasting access to the originals.
 Remember references, never copies.
 
 - **What is kept:** the document's address (`content://` URI), name, source
-  (opened, made here, scanned), folder and time of last use, in the local
-  database (migration 4). No content, thumbnail, size or page count.
+  (opened, made here, scanned, on guard), folder and time of last use, in the
+  local database (migration 4). No content, thumbnail, size or page count.
+- **On guard:** for a copy made with Put on guard, also how many places were
+  blacked out, whether hidden details were removed and whether it has a
+  password (migration 5), so that "What was done" can say so later. Never what
+  was blacked out, and never the password.
+- **First pages:** lists show page 1 of each document. It is drawn from the
+  file each time the app runs, one document at a time, through the same
+  size-limited private copy as opening it, which is deleted at once. The pixels
+  stay in memory, for at most 60 documents, and are never written. The
+  pages of a document on guard are never shown: it has a blank page in a
+  jacket. Only when it is the one used last is it read, for its size and
+  number of pages.
 - **What is remembered:** PDFs the user opens in the viewer or saves from a
   tool. A PDF picked as a tool's input is not.
 - **Access:** a persisted grant for reading only, taken by `KeptFiles.kt` right
@@ -40,17 +53,18 @@ Remember references, never copies.
   folders go first. Dropping an entry gives its grant back.
 - **Folders** are labels in PaperWarden. They do not move files on the device.
 - **Control:** off by default, unlike the job history: the app keeps no list of
-  the PDFs someone opens until they turn on "Remember files" in Settings.
+  the PDFs someone opens until they turn it on, with "List what I open" in
+  Papers or "Remember files" in Settings.
   Turning it off again forgets every entry and gives every grant back. Entries
   never go into a settings backup, and the database is excluded from device
   backups (ADR-0006).
-- **Search** in Files matches names and folders only. The full-text index stays
+- **Search** in All papers matches names and folders only. The full-text index stays
   opt-in and is not part of this decision.
 
 ## Consequences
 
-- Someone using the unlocked phone can see the names of recent documents. App
-  Lock and the Settings switch address that; `THREAT_MODEL.md` says so.
+- Someone using the unlocked phone can see the names and first pages of recent
+  documents, except for those on guard. App Lock and the Settings switch address that; `THREAT_MODEL.md` says so.
 - A document that was moved or deleted no longer opens. The app says so and
   offers to remove the entry.
 - iOS needs security-scoped bookmarks behind the same channel

@@ -74,8 +74,9 @@ App Lock is a courtesy barrier on such a device: it keeps someone holding it
 out of the app and the app out of screenshots, with a bounded number of PIN
 tries. It encrypts nothing, and does not stop anyone who can read the app's
 storage. The list of remembered files (ADR-0009) is off until the user turns
-it on. It shows document names to whoever holds an unlocked device; App Lock
-covers it, and turning it off forgets them.
+it on. It shows document names and first pages, but no page of a document on
+guard, to whoever holds an unlocked device; App Lock covers it, and turning it
+off forgets them.
 
 ## Known unknowns
 

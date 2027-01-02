@@ -7,15 +7,17 @@ import '../documents/document_picker.dart';
 import '../documents/form_backend.dart';
 import '../documents/privacy_backend.dart' show PdfHiddenData, PdfInspection;
 import '../documents/viewer_backend.dart';
-import '../library/library.dart';
+import '../library/library.dart' show paperName;
 import '../src/rust/api/probe.dart';
-import '../theme/palette.dart';
 import '../theme/tokens.dart';
-import '../widgets/document_notices.dart';
-import '../widgets/tool_status.dart';
-import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
+import '../widgets/file_picking.dart';
+import '../widgets/first_page.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
 import 'privacy_screen.dart' show privacyBackendProvider;
-import 'viewer_screen.dart';
 
 const readingFormTitle = 'Looking for form fields…';
 const fillingFormTitle = 'Filling in the form…';
@@ -30,8 +32,9 @@ const formSignedMessage = 'This PDF is digitally signed. A filled-in copy is '
 const lettersMessage = 'Has a letter PaperWarden can\'t write in a form yet. '
     'Latin letters, numbers and common signs work.';
 
-const formDoneMessage = 'Look the copy over before you send it. Totals or '
-    'dates the form works out by itself are not worked out here.';
+const formDoneLead = 'Look it over before you send it.';
+const formDoneMessage = 'Totals or dates the form works out by itself are not '
+    'worked out here.';
 
 /// The name offered when saving: "Report (filled in).pdf".
 String filledFileName(String? picked) {
@@ -48,14 +51,14 @@ String formFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.refused =>
         "This file isn't a PDF PaperWarden can open, is protected by a "
             'password, or is too large. If it has a password, remove it '
-            'first with Remove password.',
+            'first with the Password tool.',
       BridgeErrorKind.invalidInput =>
         'There is too much text to write at once. Fill in part of the form, '
             'save it, then fill in the rest in the saved copy.',
       BridgeErrorKind.unreadable => "PaperWarden couldn't read this file.",
       BridgeErrorKind.timedOut => 'This took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device for the copy.",
+        "There isn't enough space on this phone for the copy.",
       _ => 'Something went wrong. Your file was not changed.',
     };
 
@@ -103,7 +106,7 @@ final class _Failed extends _Phase {
   final _Phase back;
 }
 
-class _FormScreenState extends ConsumerState<FormScreen> {
+class _FormScreenState extends ConsumerState<FormScreen> with PicksFile {
   _Phase _phase = const _Choosing();
   PickedPdf? _file;
   PdfInspection? _inspection;
@@ -112,9 +115,6 @@ class _FormScreenState extends ConsumerState<FormScreen> {
   /// The answers now, by field number; every field has one.
   final _answers = <int, String>{};
   final _texts = <int, TextEditingController>{};
-  var _picking = false;
-  var _saving = false;
-  var _saved = false;
 
   /// Read once: `dispose` still needs it, and `ref` is gone by then.
   late final FormBackend _backend;
@@ -154,10 +154,6 @@ class _FormScreenState extends ConsumerState<FormScreen> {
     }
   }
 
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   Map<int, String> get _changed => {
         for (final field in _fields)
           if (_answers[field.id] != field.value) field.id: _answers[field.id]!,
@@ -172,31 +168,18 @@ class _FormScreenState extends ConsumerState<FormScreen> {
   }
 
   Future<void> _pick() async {
-    setState(() => _picking = true);
-    final result = await ref.read(documentPickerProvider).pick();
-    if (!mounted) {
-      if (result is PickedPdf) result.release();
-      return;
-    }
-    setState(() => _picking = false);
-    switch (result) {
-      case PickedPdf():
-        _leave(_phase);
-        _file?.release();
-        _file = result;
-        await _read(result);
-      case PickCancelled():
-        break;
-      case PickFailed(:final reason):
-        _show(pickFailureMessage(reason));
-    }
+    final file = await pickFile();
+    if (file == null) return;
+    _leave(_phase);
+    _file?.release();
+    _file = file;
+    await _read(file);
   }
 
   Future<void> _read(PickedPdf file) async {
     final cancel = ViewerCancel();
     setState(() {
       _forgetFields();
-      _saved = false;
       _phase = _Working(readingFormTitle, cancel);
     });
     _Phase next;
@@ -251,27 +234,8 @@ class _FormScreenState extends ConsumerState<FormScreen> {
       return;
     }
     setState(() {
-      _saved = false;
       _phase = next;
     });
-  }
-
-  Future<void> _save(ResultPdf result) async {
-    setState(() => _saving = true);
-    String? message;
-    final name = filledFileName(_file?.name);
-    try {
-      if (await _backend.save(result, name)) {
-        message = savedMessage;
-        _saved = true;
-        noteSaved(ref, 'Fill in form', name);
-      }
-    } on PlatformException {
-      message = saveFailedMessage;
-    }
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (message != null) _show(message);
   }
 
   void _go(_Phase phase) {
@@ -279,207 +243,103 @@ class _FormScreenState extends ConsumerState<FormScreen> {
     setState(() => _phase = phase);
   }
 
-  /// Asks before typed answers are lost.
-  Future<void> _close() async {
-    final leave = await showDialog<bool>(
-      context: context,
-      builder: (dialog) => AlertDialog(
-        title: const Text('Leave without saving?'),
-        content: const Text('What you filled in will be lost.'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(false),
-            child: const Text('Stay'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.of(dialog).pop(true),
-            child: const Text('Leave'),
-          ),
-        ],
-      ),
-    );
-    if ((leave ?? false) && mounted) Navigator.of(context).pop();
-  }
-
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return PopScope(
-      canPop: _saved || _changed.isEmpty,
-      onPopInvokedWithResult: (popped, _) {
-        if (!popped) _close();
-      },
-      child: Scaffold(
-        backgroundColor: palette.background,
-        appBar: AppBar(title: const Text('Fill in form')),
-        body: SafeArea(
-          child: switch (phase) {
-            _Choosing() => _choosing(context),
-            _Working(:final title, :final cancel) => ToolStatus(
-                busy: true,
-                title: title,
-                action: TextButton(
-                  style: TextButton.styleFrom(foregroundColor: palette.text),
-                  onPressed: cancel.cancel,
-                  child: const Text('Cancel'),
-                ),
-              ),
-            _Filling() => _filling(context),
-            _Done(:final result) => _done(context, result),
-            _Failed(:final title, :final kind, :final back) => ToolStatus(
-                icon: Icons.error_outline,
-                title: title,
-                body: formFailureReason(kind),
-                action: OutlinedButton(
-                  onPressed: () => _go(back),
-                  child: const Text('Back'),
-                ),
-              ),
-          },
-        ),
-      ),
-    );
-  }
-
-  Widget _buttons(List<Widget> buttons) => Padding(
-        padding: const EdgeInsets.all(Space.lg),
-        child: Row(
-          children: [
-            for (final (index, button) in buttons.indexed) ...[
-              if (index > 0) const SizedBox(width: Space.md),
-              Expanded(child: button),
-            ],
-          ],
-        ),
+  Widget build(BuildContext context) => AsksBeforeLosing(
+        edited: () => _phase is! _Done && _changed.isNotEmpty,
+        message: 'What you filled in will be lost.',
+        child: switch (_phase) {
+          _Choosing() => ToolStart(
+              title: 'Fill in form',
+              message: 'Fill in the fields of a PDF form and save a copy of '
+                  'it.',
+              drawing: ToolDrawing.fillInForm,
+              action: JacketAction('Choose PDF', picking ? null : _pick),
+            ),
+          _Working(:final title, :final cancel) => ToolWorking(
+              tool: 'Fill in form',
+              status: title,
+              path: _file?.path,
+              onCancel: cancel.cancel,
+            ),
+          _Filling() => _filling(context),
+          _Done(:final result) => ToolDone(
+              tool: 'Fill in form',
+              title: 'Your filled copy is ready',
+              result: result,
+              name: filledFileName(_file?.name),
+              save: _backend.save,
+              noteAs: 'Fill in form',
+              more: const [Remark(formDoneLead, formDoneMessage)],
+              onBack: () => _go(const _Filling()),
+              backLabel: 'Change answers',
+            ),
+          _Failed(:final title, :final kind, :final back) => ToolStart(
+              title: title,
+              message: formFailureReason(kind),
+              drawing: ToolDrawing.fillInForm,
+              failed: true,
+              action: JacketAction('Back', () => _go(back)),
+            ),
+        },
       );
-
-  Widget _chooseButton({required String label}) => OutlinedButton.icon(
-        onPressed: _picking ? null : _pick,
-        icon: const Icon(Icons.folder_open),
-        label: Text(label),
-      );
-
-  Widget _choosing(BuildContext context) {
-    final palette = context.palette;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              Text(
-                'Choose a PDF with form fields. Its fields are listed here to '
-                'fill in, and saved in a copy; the original is not changed.',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodyMedium
-                    ?.copyWith(color: palette.textSecondary),
-              ),
-              const SizedBox(height: Space.xl),
-              Icon(Icons.edit_note, size: 48, color: palette.textSecondary),
-            ],
-          ),
-        ),
-        _buttons([_chooseButton(label: 'Choose PDF')]),
-      ],
-    );
-  }
 
   Widget _filling(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
     final refusal = _inspection?.refusal;
     if (refusal != null || _fields.isEmpty) {
-      return Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Expanded(
-            child: refusal != null
-                ? ListView(
-                    padding: const EdgeInsets.all(Space.lg),
-                    children: [DocumentRefusal(refusal)],
-                  )
-                : const ToolStatus(
-                    icon: Icons.edit_off_outlined,
-                    title: noFieldsTitle,
-                    body: noFieldsMessage,
-                  ),
-          ),
-          _buttons([_chooseButton(label: 'Choose another PDF')]),
-        ],
+      return ToolStart(
+        title: refusal == null ? noFieldsTitle : refusedTitle,
+        message: refusal == null ? noFieldsMessage : refusalReason(refusal),
+        drawing: ToolDrawing.fillInForm,
+        failed: true,
+        action: JacketAction('Choose another', picking ? null : _pick),
       );
     }
+    final file = _file!;
     final signed =
         _inspection?.hidden.contains(PdfHiddenData.signature) ?? false;
     final severalPages = _fields.any((field) => field.page != _fields[0].page);
     final ready =
         _changed.isNotEmpty && _fields.every((field) => _error(field) == null);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView.builder(
-            padding: const EdgeInsets.all(Space.lg),
-            itemCount: _fields.length + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      _file?.name ?? 'PDF',
-                      style: text.titleMedium?.copyWith(color: palette.text),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (signed) ...[
-                      const SizedBox(height: Space.sm),
-                      Text(
-                        formSignedMessage,
-                        style: text.bodyMedium
-                            ?.copyWith(color: palette.textSecondary),
-                      ),
-                    ],
-                    const SizedBox(height: Space.lg),
-                  ],
-                );
-              }
-              final at = index - 1;
-              final field = _fields[at];
-              final newPage = severalPages &&
-                  (at == 0 || _fields[at - 1].page != field.page);
-              return Column(
-                key: ValueKey(field.id),
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  if (newPage)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: Space.md),
-                      child: Semantics(
-                        header: true,
-                        child: Text(
-                          'Page ${field.page}',
-                          style: text.labelLarge?.copyWith(color: palette.text),
-                        ),
-                      ),
-                    ),
-                  _field(field, at + 1),
-                  const SizedBox(height: Space.lg),
-                ],
-              );
-            },
-          ),
+    bool box(FormField field) => field.kind != FormFieldKind.check;
+    return SheetScreen(
+      title: 'Fill in form',
+      jacket: JacketBar(
+        JacketAction('Make filled copy', ready ? _fill : null),
+      ),
+      slivers: [
+        SliverList.builder(
+          itemCount: _fields.length,
+          itemBuilder: (context, index) {
+            final field = _fields[index];
+            final before = index == 0 ? null : _fields[index - 1];
+            final newPage =
+                severalPages && (before == null || before.page != field.page);
+            // Boxes under each other share their edges; a tick stands alone.
+            final joined =
+                box(field) && before != null && box(before) && !newPage;
+            final answer = _field(field, index + 1);
+            return Column(
+              key: ValueKey(field.id),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (newPage)
+                  SectionLabel('Page ${field.page}', rule: false)
+                else if (before == null || box(field) && !box(before))
+                  const SizedBox(height: Space.xl),
+                joined ? JoinedFields.under(context, answer) : answer,
+              ],
+            );
+          },
         ),
-        _buttons([
-          _chooseButton(label: 'Change'),
-          FilledButton.icon(
-            onPressed: ready ? _fill : null,
-            icon: const Icon(Icons.edit_note),
-            label: const Text('Fill in'),
-          ),
-        ]),
+      ],
+      children: [
+        FileRow(
+          path: file.path,
+          name: paperName(file.name ?? 'PDF'),
+          size: formatSize(file.size),
+          onChange: picking ? null : _pick,
+        ),
+        if (signed) const Remark('Signed.', formSignedMessage),
       ],
     );
   }
@@ -490,12 +350,10 @@ class _FormScreenState extends ConsumerState<FormScreen> {
     void answer(String value) => setState(() => _answers[field.id] = value);
     final controller = _texts[field.id];
     if (field.kind == FormFieldKind.check) {
-      return CheckboxListTile(
-        contentPadding: EdgeInsets.zero,
-        controlAffinity: ListTileControlAffinity.leading,
-        title: Text(label),
-        value: _answers[field.id]!.isNotEmpty,
-        onChanged: (on) => answer((on ?? false) ? '1' : ''),
+      return TickRow(
+        title: label,
+        on: _answers[field.id]!.isNotEmpty,
+        onChanged: (on) => answer(on ? '1' : ''),
       );
     }
     if (controller == null) {
@@ -503,10 +361,7 @@ class _FormScreenState extends ConsumerState<FormScreen> {
       return DropdownButtonFormField<String>(
         isExpanded: true,
         initialValue: value,
-        decoration: InputDecoration(
-          labelText: label,
-          border: const OutlineInputBorder(),
-        ),
+        decoration: InputDecoration(labelText: label),
         items: [
           const DropdownMenuItem(value: '', child: Text('None')),
           for (final option in {
@@ -539,14 +394,13 @@ class _FormScreenState extends ConsumerState<FormScreen> {
       onChanged: answer,
       decoration: InputDecoration(
         labelText: label,
-        border: const OutlineInputBorder(),
         errorText: _error(field),
         errorMaxLines: 3,
         suffixIcon: field.options.isEmpty
             ? null
             : PopupMenuButton<String>(
                 tooltip: 'Options for $name',
-                icon: const Icon(Icons.arrow_drop_down),
+                icon: const Icon(Icons.expand_more),
                 itemBuilder: (_) => [
                   for (final option in field.options)
                     PopupMenuItem(value: option, child: Text(option)),
@@ -557,53 +411,6 @@ class _FormScreenState extends ConsumerState<FormScreen> {
                 },
               ),
       ),
-    );
-  }
-
-  Widget _done(BuildContext context, ResultPdf result) {
-    final palette = context.palette;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ToolStatus(
-            icon: Icons.check_circle_outline,
-            title: 'Your filled-in copy is ready (${formatSize(result.bytes)})',
-            body: formDoneMessage,
-            action: Wrap(
-              alignment: WrapAlignment.center,
-              spacing: Space.sm,
-              children: [
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: palette.text),
-                  onPressed: () => _go(const _Filling()),
-                  icon: const Icon(Icons.edit_outlined),
-                  label: const Text('Change answers'),
-                ),
-              ],
-            ),
-          ),
-        ),
-        _buttons([
-          OutlinedButton.icon(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ViewerScreen(
-                  path: result.path,
-                  name: filledFileName(_file?.name),
-                ),
-              ),
-            ),
-            icon: const Icon(Icons.visibility_outlined),
-            label: const Text('View'),
-          ),
-          FilledButton.icon(
-            onPressed: _saving ? null : () => _save(result),
-            icon: const Icon(Icons.save_alt),
-            label: const Text('Save'),
-          ),
-        ]),
-      ],
     );
   }
 }

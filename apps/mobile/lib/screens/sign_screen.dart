@@ -1,31 +1,37 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/pdf_tools_backend.dart';
 import '../documents/privacy_backend.dart';
 import '../documents/signature_ink.dart';
 import '../documents/viewer_backend.dart';
-import '../library/library.dart';
 import '../src/rust/api/probe.dart';
 import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
 import '../widgets/claimed_pointer.dart';
-import '../widgets/document_notices.dart';
-import '../widgets/tool_status.dart';
-import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
+import '../widgets/document_pages.dart';
+import '../widgets/file_picking.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
 import 'pdf_tool_screen.dart' show pdfToolsBackendProvider;
 import 'privacy_screen.dart' show privacyBackendProvider;
-import 'viewer_screen.dart';
+import 'viewer_screen.dart' show PageStore, renderBox, viewerBackendProvider;
 
 /// The pen's width on the pad, in logical pixels. The box measured around
 /// the strokes is grown by half of it, so a dot at the edge stays whole.
 const padPen = 3.0;
+
+/// The signature's width, in fractions of the page's.
+const leastSize = 0.1;
+const mostSize = 0.9;
 
 /// The signature on the page, for tests to drag.
 const signatureBoxKey = ValueKey('signature-box');
@@ -45,17 +51,16 @@ String signFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.refused =>
         "This file isn't a PDF PaperWarden can open, is protected by a "
             'password, or is too large. If it has a password, remove it '
-            'first with Remove password.',
+            'first with the Password tool.',
       BridgeErrorKind.unreadable => "PaperWarden couldn't read this file.",
       BridgeErrorKind.timedOut => 'This took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device for the signed copy.",
+        "There isn't enough space on this phone for the signed copy.",
       _ => 'Something went wrong. Your file was not changed.',
     };
 
-const visibleOnlyMessage = 'This adds a picture of your handwriting to the '
-    'page, drawn as lines. It is not a digital signature that proves who '
-    'signed.';
+const visibleOnlyMessage =
+    'This is a picture of your handwriting, not a digital certificate.';
 
 const alreadySignedMessage = 'This PDF is digitally signed. Adding your '
     'signature makes a new file, which is no longer digitally signed.';
@@ -70,7 +75,10 @@ const tooManyStrokesMessage = "That's as much as a signature can hold. Clear "
 /// adds to the page's content as lines. Nothing is decoded, and the drawing
 /// is not kept anywhere once the screen closes.
 class SignScreen extends ConsumerStatefulWidget {
-  const SignScreen({super.key});
+  const SignScreen({super.key, this.file});
+
+  /// The PDF to start with, in place of asking for one.
+  final PickedPdf? file;
 
   @override
   ConsumerState<SignScreen> createState() => _SignScreenState();
@@ -114,13 +122,10 @@ final class _Failed extends _Phase {
   final _Phase back;
 }
 
-class _SignScreenState extends ConsumerState<SignScreen> {
+class _SignScreenState extends ConsumerState<SignScreen> with PicksFile {
   _Phase _phase = const _Choosing();
   PickedPdf? _file;
-  var _picking = false;
-  var _saving = false;
 
-  var _pageCount = 0;
   var _signedAlready = false;
 
   // The drawing.
@@ -128,10 +133,11 @@ class _SignScreenState extends ConsumerState<SignScreen> {
   var _ink = PdfInk.blue;
 
   // The placement.
+  PageStore? _store;
   var _page = 1;
-  PageImage? _pageImage;
-  ViewerCancel? _pageCancel;
-  var _pageFailed = false;
+
+  /// How large [_page] was last shown.
+  Size? _pageSize;
 
   /// Left and top of the signature, as fractions of the page as shown.
   var _left = 0.55;
@@ -153,9 +159,18 @@ class _SignScreenState extends ConsumerState<SignScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final file = widget.file;
+    if (_file != null || file == null) return;
+    _file = file;
+    _open(file);
+  }
+
+  @override
   void dispose() {
     _leave(_phase);
-    _clearPage();
+    _store?.dispose();
     _file?.release();
     super.dispose();
   }
@@ -171,40 +186,15 @@ class _SignScreenState extends ConsumerState<SignScreen> {
     }
   }
 
-  void _clearPage() {
-    _pageCancel?.cancel();
-    _pageCancel = null;
-    _pageImage?.dispose();
-    _pageImage = null;
-    _pageFailed = false;
-  }
-
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   DrawnSignature get _drawn => DrawnSignature(_strokes);
 
   Future<void> _pick() async {
-    setState(() => _picking = true);
-    final result = await ref.read(documentPickerProvider).pick();
-    if (!mounted) {
-      if (result is PickedPdf) result.release();
-      return;
-    }
-    setState(() => _picking = false);
-    switch (result) {
-      case PickedPdf():
-        _leave(_phase);
-        _clearPage();
-        _file?.release();
-        _file = result;
-        await _open(result);
-      case PickCancelled():
-        break;
-      case PickFailed(:final reason):
-        _show(pickFailureMessage(reason));
-    }
+    final file = await pickFile();
+    if (file == null) return;
+    _leave(_phase);
+    _file?.release();
+    _file = file;
+    await _open(file);
   }
 
   /// Draws page 1, which tells how many pages there are, and checks whether
@@ -214,14 +204,20 @@ class _SignScreenState extends ConsumerState<SignScreen> {
     setState(() => _phase = _Loading(cancel));
     _Phase next;
     try {
-      final first = await _render(file, 1, cancel);
+      final store = await PageStore.open(
+        _viewer,
+        file.path,
+        box: renderBox(context),
+        cancel: cancel,
+      );
       if (!mounted || !identical(_file, file) || cancel.isCancelled) {
-        first.dispose();
+        store.dispose();
         return;
       }
-      _pageCount = first.pageCount;
-      _pageImage = first;
+      _store?.dispose();
+      _store = store;
       _page = 1;
+      _pageSize = null;
       _signedAlready = await _isSigned(file, cancel);
       next = _strokes.isEmpty ? const _Drawing() : const _Placing();
     } on BridgeError catch (error) {
@@ -232,7 +228,7 @@ class _SignScreenState extends ConsumerState<SignScreen> {
         const _Choosing(),
       );
     }
-    if (!mounted) return;
+    if (!mounted || cancel.isCancelled) return;
     setState(() => _phase = next);
   }
 
@@ -242,46 +238,6 @@ class _SignScreenState extends ConsumerState<SignScreen> {
       return inspection.hidden.contains(PdfHiddenData.signature);
     } on BridgeError {
       return false;
-    }
-  }
-
-  Future<PageImage> _render(PickedPdf file, int page, ViewerCancel cancel) {
-    final view = MediaQuery.sizeOf(context);
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    return _viewer.render(
-      file.path,
-      page: page - 1,
-      maxWidth: (view.width * ratio).round(),
-      maxHeight: (view.height * 0.6 * ratio).round(),
-      cancel: cancel,
-    );
-  }
-
-  Future<void> _showPage(int page) async {
-    final file = _file;
-    if (file == null) return;
-    _clearPage();
-    final cancel = ViewerCancel();
-    setState(() {
-      _page = page;
-      _pageCancel = cancel;
-    });
-    try {
-      final image = await _render(file, page, cancel);
-      if (!mounted || cancel.isCancelled || _page != page) {
-        image.dispose();
-        return;
-      }
-      setState(() {
-        _pageImage = image;
-        _pageCancel = null;
-      });
-    } on BridgeError {
-      if (!mounted || cancel.isCancelled) return;
-      setState(() {
-        _pageFailed = true;
-        _pageCancel = null;
-      });
     }
   }
 
@@ -299,9 +255,32 @@ class _SignScreenState extends ConsumerState<SignScreen> {
     _top = _top.clamp(0.0, 1 - _heightFor(page).clamp(0.0, 1.0));
   }
 
-  Future<void> _run(Size page) async {
+  /// Puts the middle of the signature at [position] on [page].
+  void _place(int page, Offset position, Size size) => setState(() {
+        _page = page;
+        _pageSize = size;
+        _left = position.dx / size.width - _size / 2;
+        _top = position.dy / size.height - _heightFor(size) / 2;
+        _clamp(size);
+      });
+
+  /// Moves the corner that is at the [right] and the [bottom], or not, by
+  /// [dx]; the opposite one stays.
+  void _resize(Size page, double dx,
+      {required bool right, required bool bottom}) {
+    final from = Rect.fromLTWH(_left, _top, _size, _heightFor(page));
+    final room = right ? 1 - from.left : from.right;
+    _size = (_size + (right ? dx : -dx) / page.width)
+        .clamp(leastSize, math.min(mostSize, room));
+    if (!right) _left = from.right - _size;
+    if (!bottom) _top = from.bottom - _heightFor(page);
+    _clamp(page);
+  }
+
+  Future<void> _run() async {
     final file = _file;
-    if (file == null) return;
+    final page = _pageSize;
+    if (file == null || page == null) return;
     _clamp(page);
     final signature = signatureFor(
       _drawn,
@@ -311,7 +290,7 @@ class _SignScreenState extends ConsumerState<SignScreen> {
       margin: padPen / 2,
     );
     if (signature == null) {
-      _show(tooManyStrokesMessage);
+      say(context, tooManyStrokesMessage);
       return;
     }
     final cancel = ViewerCancel();
@@ -320,17 +299,7 @@ class _SignScreenState extends ConsumerState<SignScreen> {
     try {
       final result = await _backend.transform(
         file.path,
-        PdfTransform(
-          kind: PdfTransformKind.sign,
-          quarterTurns: 0,
-          firstPage: 1,
-          password: '',
-          ownerPassword: '',
-          compressLevel: PdfCompressLevel.balanced,
-          clean: noClean,
-          order: noOrder,
-          signature: signature,
-        ),
+        pdfTransform(PdfTransformKind.sign, signature: signature),
         cancel,
       );
       next = _Done(result);
@@ -350,200 +319,111 @@ class _SignScreenState extends ConsumerState<SignScreen> {
     setState(() => _phase = next);
   }
 
-  Future<void> _save(ResultPdf result) async {
-    setState(() => _saving = true);
-    String? message;
-    try {
-      if (await _backend.save(result, signedFileName(_file?.name))) {
-        message = savedMessage;
-        noteSaved(ref, 'Sign', signedFileName(_file?.name));
-      }
-    } on PlatformException {
-      message = saveFailedMessage;
-    }
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (message != null) _show(message);
-  }
-
-  void _view(ResultPdf result) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ViewerScreen(
-            path: result.path,
-            name: signedFileName(_file?.name),
-          ),
-        ),
-      );
-
   void _go(_Phase phase) {
     _leave(_phase);
     setState(() => _phase = phase);
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: const Text('Sign')),
-      body: SafeArea(
-        child: switch (phase) {
-          _Choosing() => _choosing(context),
-          _Loading(:final cancel) => ToolStatus(
-              busy: true,
-              title: 'Opening…',
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: () {
-                  cancel.cancel();
-                  setState(() => _phase = const _Choosing());
-                },
-                child: const Text('Cancel'),
-              ),
+  Widget build(BuildContext context) => AsksBeforeLosing(
+        edited: () => _phase is! _Done && _strokes.isNotEmpty,
+        message: 'The signature you drew will be lost.',
+        child: switch (_phase) {
+          _Choosing() => ToolStart(
+              title: 'Sign',
+              message: 'Draw your signature with a finger and place it on a '
+                  'page. It is not stored anywhere.',
+              drawing: ToolDrawing.sign,
+              action: JacketAction('Choose PDF', picking ? null : _pick),
+            ),
+          _Loading(:final cancel) => ToolWorking(
+              tool: 'Sign',
+              status: 'Opening…',
+              onCancel: () {
+                cancel.cancel();
+                setState(() => _phase = const _Choosing());
+              },
             ),
           _Drawing() => _drawing(context),
           _Placing() => _placing(context),
-          _Working(:final cancel) => ToolStatus(
-              busy: true,
-              title: 'Signing…',
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: cancel.cancel,
-                child: const Text('Cancel'),
-              ),
+          _Working(:final cancel) => ToolWorking(
+              tool: 'Sign',
+              status: 'Signing…',
+              path: _file?.path,
+              onCancel: cancel.cancel,
             ),
-          _Done(:final result) => _done(context, result),
-          _Failed(:final title, :final message, :final back) => ToolStatus(
-              icon: Icons.error_outline,
+          _Done(:final result) => ToolDone(
+              tool: 'Sign',
+              title: 'Your PDF is signed',
+              result: result,
+              name: signedFileName(_file?.name),
+              save: _backend.save,
+              noteAs: 'Sign',
+              onBack: () => _go(const _Placing()),
+              backLabel: 'Move the signature',
+            ),
+          _Failed(:final title, :final message, :final back) => ToolStart(
               title: title,
-              body: message,
-              action: OutlinedButton(
-                onPressed: () => _go(back),
-                child: const Text('Back'),
-              ),
+              message: message,
+              drawing: ToolDrawing.sign,
+              failed: true,
+              action: JacketAction('Back', () => _go(back)),
             ),
         },
-      ),
-    );
-  }
-
-  Widget _buttons(List<Widget> buttons) => Padding(
-        padding: const EdgeInsets.all(Space.lg),
-        child: Row(
-          children: [
-            for (final (index, button) in buttons.indexed) ...[
-              if (index > 0) const SizedBox(width: Space.md),
-              Expanded(child: button),
-            ],
-          ],
-        ),
-      );
-
-  Widget _choosing(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              Text(
-                'Choose a PDF, draw your signature with your finger and '
-                'place it on a page. The result is a new PDF; the original '
-                'is not changed, and your signature is not kept.',
-                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-              ),
-              const SizedBox(height: Space.xl),
-              Icon(Icons.draw_outlined, size: 48, color: palette.textSecondary),
-            ],
-          ),
-        ),
-        _buttons([
-          OutlinedButton.icon(
-            onPressed: _picking ? null : _pick,
-            icon: const Icon(Icons.folder_open),
-            label: const Text('Choose PDF'),
-          ),
-        ]),
-      ],
-    );
-  }
-
-  Widget _inkChoice() => SegmentedButton<PdfInk>(
-        segments: const [
-          ButtonSegment(value: PdfInk.blue, label: Text('Blue')),
-          ButtonSegment(value: PdfInk.black, label: Text('Black')),
-        ],
-        selected: {_ink},
-        onSelectionChanged: (choice) => setState(() => _ink = choice.single),
       );
 
   Widget _drawing(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
     final full = _strokes.length >= maxSignatureStrokes;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SheetScreen(
+      title: 'Draw your signature',
+      padded: false,
+      actions: [
+        IconButton(
+          tooltip: 'Undo',
+          icon: const Icon(Icons.undo),
+          onPressed:
+              _strokes.isEmpty ? null : () => setState(_strokes.removeLast),
+        ),
+        LinkButton(
+          'Clear',
+          onPressed: _strokes.isEmpty ? null : () => setState(_strokes.clear),
+        ),
+      ],
+      jacket: JacketBar(
+        JacketAction(
+          'Place it',
+          _drawn.isEmpty
+              ? null
+              : () => setState(() => _phase = const _Placing()),
+        ),
+      ),
       children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
+        SizedBox(
+          height: 256,
+          child: SignaturePad(
+            strokes: _strokes,
+            color: _inkColor(_ink),
+            enabled: !full,
+            onChanged: () => setState(() {}),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text('Draw your signature', style: text.titleMedium),
-              const SizedBox(height: Space.xs),
-              Text(
-                visibleOnlyMessage,
-                style: text.bodySmall?.copyWith(color: palette.textSecondary),
+              if (full) const Mistake(tooManyStrokesMessage),
+              const SectionLabel('Ink', rule: false),
+              CellBar(
+                values: const [PdfInk.black, PdfInk.blue],
+                label: (ink) => ink == PdfInk.black ? 'Black' : 'Blue',
+                chosen: _ink,
+                onChosen: (ink) => setState(() => _ink = ink),
               ),
-              const SizedBox(height: Space.md),
-              AspectRatio(
-                aspectRatio: 2,
-                child: SignaturePad(
-                  strokes: _strokes,
-                  color: _inkColor(_ink),
-                  enabled: !full,
-                  onChanged: () => setState(() {}),
-                ),
-              ),
-              if (full) ...[
-                const SizedBox(height: Space.sm),
-                Text(tooManyStrokesMessage, style: text.bodySmall),
-              ],
-              const SizedBox(height: Space.md),
-              Row(
-                children: [
-                  Expanded(child: _inkChoice()),
-                  const SizedBox(width: Space.md),
-                  IconButton(
-                    tooltip: 'Undo',
-                    onPressed: _strokes.isEmpty
-                        ? null
-                        : () => setState(_strokes.removeLast),
-                    icon: const Icon(Icons.undo),
-                  ),
-                  TextButton(
-                    onPressed: _strokes.isEmpty
-                        ? null
-                        : () => setState(_strokes.clear),
-                    child: const Text('Clear'),
-                  ),
-                ],
-              ),
+              const Hint(visibleOnlyMessage),
             ],
           ),
         ),
-        _buttons([
-          FilledButton.icon(
-            onPressed: _drawn.isEmpty
-                ? null
-                : () => setState(() => _phase = const _Placing()),
-            icon: const Icon(Icons.arrow_forward),
-            label: const Text('Place on page'),
-          ),
-        ]),
       ],
     );
   }
@@ -551,205 +431,225 @@ class _SignScreenState extends ConsumerState<SignScreen> {
   Widget _placing(BuildContext context) {
     final palette = context.palette;
     final text = Theme.of(context).textTheme;
-    final image = _pageImage;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
+    final quiet = text.titleSmall?.copyWith(color: palette.onField);
+    return DeskScreen(
+      title: 'Place your signature',
+      actions: [
+        LinkButton(
+          'Redraw',
+          onPressed: () => setState(() => _phase = const _Drawing()),
+        ),
+      ],
+      jacket: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: Space.xl),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minHeight: tapTarget),
+              child: Row(
+                children: [
+                  ExcludeSemantics(child: Text('Size', style: quiet)),
+                  Expanded(
+                    child: Semantics(
+                      label: 'Size of the signature',
+                      child: Slider(
+                        value: _size.clamp(leastSize, mostSize),
+                        min: leastSize,
+                        max: mostSize,
+                        onChanged: (size) => setState(() {
+                          _size = size;
+                          if (_pageSize case final page?) _clamp(page);
+                        }),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          JacketBar(
+            JacketAction('Sign', _run),
+            ground: palette.field,
+          ),
+        ],
+      ),
+      child: DocumentPages(
+        store: _store!,
+        header: Padding(
+          padding:
+              const EdgeInsets.fromLTRB(Space.xl, Space.sm, Space.xl, Space.md),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(
-                'Drag your signature where it goes.',
-                style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-              ),
-              if (_signedAlready) ...[
-                const SizedBox(height: Space.sm),
+              Text('Tap where it goes, or drag it there', style: quiet),
+              if (_signedAlready)
                 Text(alreadySignedMessage, style: text.bodySmall),
-              ],
-              const SizedBox(height: Space.md),
-              Center(
-                child: image == null
-                    ? SizedBox(
-                        height: 240,
-                        child: Center(
-                          child: _pageFailed
-                              ? const Text("This page couldn't be shown.")
-                              : const CircularProgressIndicator(),
-                        ),
-                      )
-                    : _pageWithSignature(context, image),
-              ),
-              const SizedBox(height: Space.sm),
-              Row(
-                children: [
-                  IconButton(
-                    tooltip: 'Previous page',
-                    onPressed: _page > 1 ? () => _showPage(_page - 1) : null,
-                    icon: const Icon(Icons.chevron_left),
-                  ),
-                  Expanded(
-                    child: Text(
-                      'Page $_page of $_pageCount',
-                      textAlign: TextAlign.center,
-                      style: text.titleSmall,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Next page',
-                    onPressed:
-                        _page < _pageCount ? () => _showPage(_page + 1) : null,
-                    icon: const Icon(Icons.chevron_right),
-                  ),
-                ],
-              ),
-              Row(
-                children: [
-                  Text('Size', style: text.bodyMedium),
-                  Expanded(
-                    child: Slider(
-                      value: _size,
-                      min: 0.1,
-                      max: 0.9,
-                      label: 'Signature size',
-                      onChanged: (value) => setState(() => _size = value),
-                    ),
-                  ),
-                ],
-              ),
-              _inkChoice(),
             ],
           ),
         ),
-        _buttons([
-          OutlinedButton.icon(
-            onPressed: () => setState(() => _phase = const _Drawing()),
-            icon: const Icon(Icons.edit_outlined),
-            label: const Text('Redraw'),
-          ),
-          FilledButton.icon(
-            onPressed: image == null
-                ? null
-                : () => _run(Size(
-                      image.image.width.toDouble(),
-                      image.image.height.toDouble(),
-                    )),
-            icon: const Icon(Icons.check),
-            label: const Text('Sign'),
-          ),
-        ]),
-      ],
+        builder: (context, page, size, picture) =>
+            _pageToSign(page + 1, size, picture),
+      ),
     );
   }
 
-  Widget _pageWithSignature(BuildContext context, PageImage image) {
-    final palette = context.palette;
-    return LayoutBuilder(builder: (context, constraints) {
-      final aspect = image.image.width / image.image.height;
-      var width = constraints.maxWidth;
-      var height = width / aspect;
-      final most = MediaQuery.sizeOf(context).height * 0.55;
-      if (height > most) {
-        height = most;
-        width = height * aspect;
-      }
-      final page = Size(width, height);
-      _clamp(page);
-      final box =
-          SignaturePlace(_left, _top, _size, _heightFor(page)).toRect(page);
-      return SizedBox(
-        width: width,
-        height: height,
-        child: Stack(
-          children: [
-            Positioned.fill(
-              child: Semantics(
-                label: 'Page $_page',
-                image: true,
-                child: RawImage(image: image.image, fit: BoxFit.fill),
+  Widget _pageToSign(int page, Size size, Widget picture) {
+    final here = page == _page;
+    if (here) {
+      _pageSize = size;
+      _clamp(size);
+    }
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTapUp: (details) => _place(page, details.localPosition, size),
+      child: Stack(
+        clipBehavior: Clip.none,
+        children: [
+          Positioned.fill(
+            child: Semantics(
+              image: true,
+              button: !here,
+              label: here
+                  ? 'Page $page, with your signature'
+                  : 'Page $page. Tap to put your signature here.',
+              onTap: here
+                  ? null
+                  : () => _place(
+                        page,
+                        Offset(size.width * 0.72, size.height * 0.85),
+                        size,
+                      ),
+              child: picture,
+            ),
+          ),
+          if (here)
+            Positioned.fromRect(
+              rect: SignaturePlace(_left, _top, _size, _heightFor(size))
+                  .toRect(size)
+                  .inflate(_PlacedSignature.reach),
+              child: _PlacedSignature(
+                signature: _drawn,
+                color: _inkColor(_ink),
+                onMove: (delta) => setState(() {
+                  _left += delta.dx / size.width;
+                  _top += delta.dy / size.height;
+                  _clamp(size);
+                }),
+                onResize: (dx, {required right, required bottom}) => setState(
+                  () => _resize(size, dx, right: right, bottom: bottom),
+                ),
               ),
             ),
-            Positioned.fromRect(
-              rect: box,
-              child: Semantics(
-                label: 'Your signature. Drag to move it.',
-                child: ClaimedPointer(
-                  key: signatureBoxKey,
-                  onMove: (delta, _) => setState(() {
-                    _left += delta.dx / width;
-                    _top += delta.dy / height;
-                    _clamp(page);
-                  }),
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      border: Border.all(color: palette.accent, width: 1.5),
-                      color: palette.accent.withAlpha(20),
-                    ),
-                    child: CustomPaint(
-                      painter: _SignaturePainter(
-                        _drawn,
-                        _inkColor(_ink),
-                        fit: true,
+        ],
+      ),
+    );
+  }
+}
+
+/// The signature in its frame, with round handles at the corners. A finger
+/// that lands near a corner resizes it, anywhere else moves it.
+class _PlacedSignature extends StatefulWidget {
+  const _PlacedSignature({
+    required this.signature,
+    required this.color,
+    required this.onMove,
+    required this.onResize,
+  });
+
+  /// How far outside the frame a finger still gets it.
+  static const reach = 20.0;
+
+  final DrawnSignature signature;
+  final Color color;
+  final ValueChanged<Offset> onMove;
+  final void Function(double dx, {required bool right, required bool bottom})
+      onResize;
+
+  @override
+  State<_PlacedSignature> createState() => _PlacedSignatureState();
+}
+
+class _PlacedSignatureState extends State<_PlacedSignature> {
+  /// The corner being dragged: whether it is at the right and the bottom.
+  (bool, bool)? _corner;
+
+  void _down(Offset at, Size size) {
+    final frame = (Offset.zero & size).deflate(_PlacedSignature.reach);
+    final right = at.dx > frame.center.dx;
+    final bottom = at.dy > frame.center.dy;
+    final corner = Offset(
+      right ? frame.right : frame.left,
+      bottom ? frame.bottom : frame.top,
+    );
+    // The middle of a small one must still move it.
+    final near = math.min(28.0, frame.width / 4 + 10);
+    _corner = (at - corner).distance <= near &&
+            (at.dx - frame.center.dx).abs() > frame.width / 4
+        ? (right, bottom)
+        : null;
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+        builder: (context, box) => Semantics(
+          label: 'Your signature. Drag to move it.',
+          child: ClaimedPointer(
+            key: signatureBoxKey,
+            onDown: (at) => _down(at, box.biggest),
+            onMove: (delta, _) => switch (_corner) {
+              (final right, final bottom) =>
+                widget.onResize(delta.dx, right: right, bottom: bottom),
+              null => widget.onMove(delta),
+            },
+            child: Stack(
+              children: [
+                Positioned.fill(
+                  child: Padding(
+                    padding: const EdgeInsets.all(_PlacedSignature.reach),
+                    child: DecoratedBox(
+                      decoration: const BoxDecoration(
+                        border: Border.fromBorderSide(
+                          BorderSide(color: Cloth.ink, width: 2),
+                        ),
+                      ),
+                      child: CustomPaint(
+                        painter: _SignaturePainter(
+                          widget.signature,
+                          widget.color,
+                          fit: true,
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
+                for (final x in const [-1.0, 1.0])
+                  for (final y in const [-1.0, 1.0])
+                    Positioned.fill(
+                      child: Padding(
+                        padding:
+                            const EdgeInsets.all(_PlacedSignature.reach - 6),
+                        child: Align(
+                          alignment: Alignment(x, y),
+                          child: Container(
+                            width: 12,
+                            height: 12,
+                            decoration: const BoxDecoration(
+                              color: Cloth.paper,
+                              shape: BoxShape.circle,
+                              border: Border.fromBorderSide(
+                                BorderSide(color: Cloth.ink, width: 2),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+              ],
             ),
-          ],
-        ),
-      );
-    });
-  }
-
-  Widget _done(BuildContext context, ResultPdf result) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.all(Space.lg),
-      children: [
-        Icon(Icons.check_circle_outline, size: 48, color: palette.accent),
-        const SizedBox(height: Space.md),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            'Your signed PDF is ready',
-            textAlign: TextAlign.center,
-            style: text.titleLarge?.copyWith(color: palette.text),
           ),
         ),
-        const SizedBox(height: Space.xs),
-        Text(
-          '${formatSize(result.bytes)}. Save it to keep it: it is deleted '
-          'when you leave this screen.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
-        if (result.notices.isNotEmpty) ...[
-          const SizedBox(height: Space.lg),
-          DocumentNotices(result.notices),
-        ],
-        const SizedBox(height: Space.xl),
-        FilledButton.icon(
-          onPressed: _saving ? null : () => _save(result),
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save to device'),
-        ),
-        const SizedBox(height: Space.sm),
-        OutlinedButton.icon(
-          onPressed: () => _view(result),
-          icon: const Icon(Icons.visibility_outlined),
-          label: const Text('View'),
-        ),
-        const SizedBox(height: Space.sm),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: () => _go(const _Placing()),
-          child: const Text('Back'),
-        ),
-      ],
-    );
-  }
+      );
 }
 
 Color _inkColor(PdfInk ink) => switch (ink) {
@@ -775,17 +675,12 @@ class SignaturePad extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     return Semantics(
       label: 'Signature pad. Draw your signature here.',
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: const Color(0xFFFFFFFF),
-          border: Border.all(color: palette.textSecondary.withAlpha(90)),
-          borderRadius: BorderRadius.circular(Radii.control),
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(Radii.control),
+      child: ColoredBox(
+        // Like paper day and night: the ink is dark.
+        color: Cloth.pad,
+        child: ClipRect(
           child: ClaimedPointer(
             enabled: enabled,
             // A touch alone is a dot; moving draws the stroke.
@@ -798,9 +693,22 @@ class SignaturePad extends StatelessWidget {
               strokes.last.add(position);
               onChanged();
             },
-            child: CustomPaint(
-              painter: _SignaturePainter(DrawnSignature(strokes), color),
-              child: const SizedBox.expand(),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                const Positioned(
+                  left: Space.xl,
+                  right: Space.xl,
+                  bottom: 55,
+                  child: SizedBox(
+                    height: 1.5,
+                    child: ColoredBox(color: Cloth.inkQuiet),
+                  ),
+                ),
+                CustomPaint(
+                  painter: _SignaturePainter(DrawnSignature(strokes), color),
+                ),
+              ],
             ),
           ),
         ),

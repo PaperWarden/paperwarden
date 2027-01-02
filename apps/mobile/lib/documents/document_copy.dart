@@ -47,8 +47,8 @@ String refusalReason(RefusalReason reason) => switch (reason) {
       RefusalReason.encrypted =>
         "This PDF uses a kind of encryption PaperWarden can't open.",
       RefusalReason.passwordRequired =>
-        "This PDF needs a password. Opening password-protected PDFs isn't "
-            'supported yet.',
+        'This PDF needs a password. Remove it with the Password tool first, '
+            'then try again.',
       RefusalReason.tooLarge =>
         'This file is larger than PaperWarden can open safely.',
       RefusalReason.nestedTooDeeply =>

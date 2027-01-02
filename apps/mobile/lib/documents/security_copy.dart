@@ -267,8 +267,15 @@ String verdictTitle(List<SecurityItem> items) {
   };
 }
 
+/// What the end of [name] claims the file is: "PDF" for "bill.pdf".
+String nameSays(String? name) {
+  final dot = name?.lastIndexOf('.') ?? -1;
+  if (name == null || dot < 1 || dot == name.length - 1) return 'Nothing';
+  final end = name.substring(dot + 1);
+  return end.length > 8 || end.contains(' ') ? 'Nothing' : end.toUpperCase();
+}
+
 /// Shown with every result.
-const notAntivirus =
-    'PaperWarden looks for things that can act on their own or mislead you. '
-    "It is not an antivirus and can't promise a file is safe. If you didn't "
-    'expect this file, ask the sender before you open it.';
+const notAntivirusTitle = 'This is not an antivirus.';
+const notAntivirus = 'It cannot promise a file is safe. If you did not expect '
+    'it, ask the sender.';

@@ -91,8 +91,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Be careful with this file'), findsOneWidget);
     expect(find.textContaining('Word document'), findsOneWidget);
-    expect(find.text('• paperwarden.invalid'), findsOneWidget);
-    expect(find.text(notAntivirus), findsOneWidget);
+    expect(find.text('•  paperwarden.invalid'), findsOneWidget);
+    expect(find.textContaining(notAntivirus), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Loads something from elsewhere')).dy,
       lessThan(tester.getTopLeft(find.text('Has links to websites')).dy),
@@ -104,7 +104,7 @@ void main() {
     await _check(tester, (_, __, ___) async => _found(InspectedKind.text));
     await tester.pumpAndSettle();
     expect(find.text('Nothing suspicious found'), findsOneWidget);
-    expect(find.text(notAntivirus), findsOneWidget);
+    expect(find.textContaining(notAntivirus), findsOneWidget);
   });
 
   testWidgets('a disguised name is not repeated as a disguise', (tester) async {

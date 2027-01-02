@@ -3,11 +3,11 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/pdf_tools_backend.dart';
 import 'package:paperwarden/documents/privacy_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/pdf_tool_screen.dart'
     show pdfToolsBackendProvider;
 import 'package:paperwarden/screens/privacy_screen.dart'
@@ -19,6 +19,8 @@ import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/src/rust/api/transform.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -212,8 +214,10 @@ void main() {
     await tester.pump();
   }
 
-  FilledButton button(WidgetTester tester, String label) =>
-      tester.widget<FilledButton>(find.widgetWithText(FilledButton, label));
+  /// Where the page shown as [page] is on the screen.
+  Finder pagePicture(int page) => find.bySemanticsLabel(
+        RegExp('^Page $page[.,]'),
+      );
 
   test('the signed copy is named after the original', () {
     expect(signedFileName('Lease.pdf'), 'Lease (signed).pdf');
@@ -226,24 +230,24 @@ void main() {
     expect(viewer.drawn, [0]);
     expect(find.text('Draw your signature'), findsOneWidget);
     expect(find.text(visibleOnlyMessage), findsOneWidget);
-    expect(button(tester, 'Place on page').onPressed, isNull);
+    expect(canPress(tester, 'Place it'), isFalse);
 
     await draw(tester);
-    expect(button(tester, 'Place on page').onPressed, isNotNull);
+    expect(canPress(tester, 'Place it'), isTrue);
     await tester.tap(find.text('Black'));
     await tester.pump();
-    await tester.tap(find.text('Place on page'));
-    await tester.pumpAndSettle();
-    expect(find.text('Page 1 of 3'), findsOneWidget);
+    await press(tester, 'Place it');
+    expect(find.bySemanticsLabel(RegExp('^Page 1, with your signature')),
+        findsOneWidget);
     expect(find.text(alreadySignedMessage), findsNothing);
 
     // To page 2, which is drawn, and sign there.
-    await tester.tap(find.byTooltip('Next page'));
+    await tester.tap(pagePicture(2));
     await tester.pumpAndSettle();
-    expect(find.text('Page 2 of 3'), findsOneWidget);
-    expect(viewer.drawn, [0, 1]);
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign'));
-    await tester.pumpAndSettle();
+    expect(find.bySemanticsLabel(RegExp('^Page 2, with your signature')),
+        findsOneWidget);
+    expect(viewer.drawn, containsAll([0, 1]));
+    await press(tester, 'Sign');
 
     final sent = backend.transforms.single;
     expect(sent.kind, PdfTransformKind.sign);
@@ -254,57 +258,84 @@ void main() {
     expect(signature.points.length, signature.strokeLengths.single * 2);
     expect(signature.x + signature.width, lessThanOrEqualTo(65535));
     expect(signature.y + signature.height, lessThanOrEqualTo(65535));
-    expect(find.text('Your signed PDF is ready'), findsOneWidget);
+    expect(find.text('Your PDF is signed'), findsOneWidget);
 
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    // Back to placing deletes the result.
+    await revealAndTap(tester, find.text('Move the signature'));
+    expect(backend.discarded, hasLength(1));
+    await press(tester, 'Sign');
+
+    await press(tester, 'Save to device');
     expect(backend.saved, ['Lease (signed).pdf']);
     expect(find.text(savedMessage), findsOneWidget);
 
-    // Back to placing deletes the result; leaving releases the copy.
-    await tester.tap(find.widgetWithText(TextButton, 'Back'));
-    await tester.pumpAndSettle();
-    expect(backend.discarded, hasLength(1));
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    // Leaving deletes it too, and releases the copy.
+    await goBack(tester);
+    expect(backend.discarded, hasLength(2));
     expect(copy.closed, 1);
   });
 
   testWidgets('dragging moves the signature on the page', (tester) async {
     await show(tester);
     await draw(tester);
-    await tester.tap(find.text('Place on page'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Place it');
     final box = find.byKey(signatureBoxKey);
     await tester.drag(box, const Offset(-2000, -2000));
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Sign');
     final signature = backend.transforms.single.signature!;
     // As far up and left as it goes.
     expect((signature.x, signature.y), (0, 0));
+  });
+
+  testWidgets('a corner resizes it, and the opposite corner stays',
+      (tester) async {
+    await show(tester);
+    await draw(tester);
+    await press(tester, 'Place it');
+    final box = find.byKey(signatureBoxKey);
+    final before = tester.getRect(box);
+    const reach = Offset(20, 20);
+    await tester.dragFrom(before.topLeft + reach, const Offset(40, 0));
+    await tester.pumpAndSettle();
+    final after = tester.getRect(box);
+    expect(after.width, lessThan(before.width));
+    expect(after.right, moreOrLessEquals(before.right, epsilon: 0.5));
+    expect(after.bottom, moreOrLessEquals(before.bottom, epsilon: 0.5));
+  });
+
+  testWidgets('the size can be set without dragging', (tester) async {
+    await show(tester);
+    await draw(tester);
+    await press(tester, 'Place it');
+    final before = tester.getSize(find.byKey(signatureBoxKey)).width;
+    await tester.drag(find.byType(Slider), const Offset(-300, 0));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(find.byKey(signatureBoxKey)).width,
+      lessThan(before),
+    );
   });
 
   testWidgets('a touch is a dot; undo and clear', (tester) async {
     await show(tester);
     await tester.tap(find.byType(SignaturePad));
     await tester.pump();
-    expect(button(tester, 'Place on page').onPressed, isNotNull);
+    expect(canPress(tester, 'Place it'), isTrue);
     await draw(tester);
     await tester.tap(find.byTooltip('Undo'));
     await tester.pump();
-    expect(button(tester, 'Place on page').onPressed, isNotNull);
+    expect(canPress(tester, 'Place it'), isTrue);
     await tester.tap(find.text('Clear'));
     await tester.pump();
-    expect(button(tester, 'Place on page').onPressed, isNull);
+    expect(canPress(tester, 'Place it'), isFalse);
   });
 
   testWidgets('a digitally signed PDF says the copy will not be',
       (tester) async {
     await show(tester, signed: true);
     await draw(tester);
-    await tester.tap(find.text('Place on page'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Place it');
     expect(find.text(alreadySignedMessage), findsOneWidget);
   });
 
@@ -319,15 +350,23 @@ void main() {
     backend.failWith = BridgeErrorKind.timedOut;
     await show(tester);
     await draw(tester);
-    await tester.tap(find.text('Place on page'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(FilledButton, 'Sign'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Place it');
+    await press(tester, 'Sign');
     expect(find.text("Couldn't sign this PDF"), findsOneWidget);
     expect(
         find.text(signFailureReason(BridgeErrorKind.timedOut)), findsOneWidget);
-    await tester.tap(find.widgetWithText(OutlinedButton, 'Back'));
+    await press(tester, 'Back');
+    expect(find.text('Place your signature'), findsOneWidget);
+  });
+
+  testWidgets('leaving asks once something is drawn', (tester) async {
+    await show(tester);
+    await draw(tester);
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('Page 1 of 3'), findsOneWidget);
+    expect(find.text('Leave without saving?'), findsOneWidget);
+    await press(tester, 'Stay');
+    await tester.pumpAndSettle();
+    expect(canPress(tester, 'Place it'), isTrue);
   });
 }

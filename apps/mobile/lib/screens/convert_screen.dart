@@ -3,19 +3,21 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../documents/convert_backend.dart';
-import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
+import '../documents/security_copy.dart' show nameSays;
 import '../documents/viewer_backend.dart';
 import '../library/library.dart';
-import '../src/rust/api/probe.dart';
-import '../theme/palette.dart';
-import '../theme/tokens.dart';
-import '../widgets/tool_status.dart';
-import 'images_to_pdf_screen.dart';
-import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
 import '../settings/picture_format.dart';
-import 'ocr_screen.dart' show imagePickerProvider;
-import 'viewer_screen.dart' show documentPickerProvider;
+import '../src/rust/api/probe.dart';
+import '../theme/tokens.dart';
+import '../widgets/file_picking.dart';
+import '../widgets/first_page.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
+import 'ocr_screen.dart' show copiedMessage, imagePickerProvider, noTextTitle;
 
 final convertBackendProvider =
     Provider<ConvertBackend>((ref) => CoreConvertBackend());
@@ -27,35 +29,26 @@ const maxConvertPages = 500;
 /// How much of the text the screen shows; all of it is saved.
 const textPreviewLength = 4000;
 
-/// What Convert can do (#126).
-enum ConvertKind {
-  pdfToPictures(
-    Icons.photo_library_outlined,
-    'PDF to pictures',
-    'Each page as a PNG or JPEG',
-  ),
-  pdfToText(
-    Icons.notes_outlined,
-    'PDF to text',
-    'The text of every page as a .txt file',
-  ),
-  pictureToPicture(
-    Icons.image_outlined,
-    'Picture to PNG or JPEG',
-    'Change the format or make it smaller',
-  );
+/// What a file is turned into (#126).
+enum ConvertInto {
+  png('PNG pictures', 'Sharpest text', PictureFormat.png),
+  jpeg('JPEG pictures', 'Smaller files', PictureFormat.jpeg),
+  text('Text', 'The words of every page', null);
 
-  const ConvertKind(this.icon, this.title, this.subtitle);
-  final IconData icon;
+  const ConvertInto(this.title, this.note, this.format);
+
   final String title;
-  final String subtitle;
+  final String note;
+
+  /// Null for text.
+  final PictureFormat? format;
 }
 
 /// How large PDF pages are drawn: the longest side in pixels.
 enum PageSize {
-  small(1200, 'Small', 'Up to 1200 pixels: for sharing and screens.'),
-  medium(2000, 'Medium', 'Up to 2000 pixels: sharp on any screen.'),
-  large(3500, 'Large', 'Up to 3500 pixels: about 300 dpi, for printing.');
+  small(1200, 'Small', 'Up to 1200 pixels, to share and for small screens.'),
+  medium(2000, 'Medium', 'Up to 2000 pixels, sharp on any screen.'),
+  large(3500, 'Large', 'Up to 3500 pixels, about 300 dpi, for printing.');
 
   const PageSize(this.pixels, this.label, this.description);
   final int pixels;
@@ -67,7 +60,7 @@ enum PageSize {
 enum PictureSize {
   original(0, 'Original', 'The same size as it is now.'),
   large(2048, '2048 px', 'No side longer than 2048 pixels.'),
-  small(1024, '1024 px', 'No side longer than 1024 pixels: small to send.');
+  small(1024, '1024 px', 'No side longer than 1024 pixels, small to send.');
 
   const PictureSize(this.pixels, this.label, this.description);
   final int pixels;
@@ -76,18 +69,18 @@ enum PictureSize {
 }
 
 const officeMessage = 'Word, Excel and PowerPoint files are not supported '
-    'yet: PaperWarden has no engine for them that runs safely on this '
-    'device without the Internet.';
+    'yet. PaperWarden has nothing that reads them safely on this phone '
+    'without the Internet.';
 
 const pictureNote = 'Location and camera details are removed, and the '
     'picture is turned the right way up. Transparent areas become white.';
 
-const noTextMessage = 'This PDF has no text to read: its pages may be '
-    'scanned pictures. Recognize text can read a photo or a scan.';
+const noPageTextMessage = 'The pages of this PDF may be scanned pictures. '
+    'Read text can read a photo or a scan.';
 
 String tooManyPagesMessage(int pages) => 'This PDF has $pages pages. Convert '
-    'works on up to $maxConvertPages at a time: use Extract pages to split '
-    'it first.';
+    'works on up to $maxConvertPages at a time. Use Extract to split it '
+    'first.';
 
 /// Why a conversion did not finish, in the user's words.
 String convertFailureReason(BridgeErrorKind kind) => switch (kind) {
@@ -97,7 +90,7 @@ String convertFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.unreadable => "PaperWarden couldn't read this file.",
       BridgeErrorKind.timedOut => 'This took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device for the result.",
+        "There isn't enough space on this phone for the result.",
       _ => 'Something went wrong, and nothing was saved. Your file was not '
           'changed.',
     };
@@ -127,7 +120,10 @@ String joinPages(List<String> pages) =>
 /// service. Images to PDF has its own screen; Office formats are not
 /// offered.
 class ConvertScreen extends ConsumerStatefulWidget {
-  const ConvertScreen({super.key});
+  const ConvertScreen({super.key, this.file});
+
+  /// The PDF to start with, in place of asking for one.
+  final PickedPdf? file;
 
   @override
   ConsumerState<ConvertScreen> createState() => _ConvertScreenState();
@@ -146,10 +142,13 @@ final class _Options extends _Phase {
 }
 
 final class _Working extends _Phase {
-  const _Working(this.cancel, this.title, this.body);
+  const _Working(this.cancel, this.title, this.done, this.pages);
   final ViewerCancel cancel;
   final String title;
-  final String body;
+
+  /// How many of [pages] are done; [pages] is null while it isn't known.
+  final int done;
+  final int? pages;
 }
 
 final class _PicturesDone extends _Phase {
@@ -175,14 +174,15 @@ final class _Failed extends _Phase {
   final String message;
 }
 
-class _ConvertScreenState extends ConsumerState<ConvertScreen> {
+class _ConvertScreenState extends ConsumerState<ConvertScreen> with PicksFile {
   _Phase _phase = const _Choosing();
-  ConvertKind _kind = ConvertKind.pdfToPictures;
   PickedPdf? _file;
-  var _picking = false;
+
+  /// Whether [_file] is a picture rather than a PDF.
+  var _isPicture = false;
+  var _into = ConvertInto.png;
   var _saving = false;
 
-  late PictureFormat _format;
   var _pageSize = PageSize.medium;
   var _pictureSize = PictureSize.original;
 
@@ -192,7 +192,13 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
   void initState() {
     super.initState();
     _backend = ref.read(convertBackendProvider);
-    _format = ref.read(pictureFormatProvider);
+    if (ref.read(pictureFormatProvider) == PictureFormat.jpeg) {
+      _into = ConvertInto.jpeg;
+    }
+    if (widget.file case final file?) {
+      _file = file;
+      _phase = const _Options();
+    }
   }
 
   @override
@@ -223,58 +229,42 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
     setState(() => _phase = phase);
   }
 
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   String get _stem => fileStem(_file?.name);
 
-  Future<void> _choose(ConvertKind kind) async {
-    final picker = kind == ConvertKind.pictureToPicture
-        ? ref.read(imagePickerProvider)
-        : ref.read(documentPickerProvider);
-    setState(() => _picking = true);
-    final result = await picker.pick();
-    if (!mounted) {
-      if (result is PickedPdf) result.release();
-      return;
-    }
-    setState(() => _picking = false);
-    switch (result) {
-      case PickedPdf():
-        _file?.release();
-        _file = result;
-        _kind = kind;
-        if (kind == ConvertKind.pdfToText) {
-          await _readText();
-        } else {
-          _go(const _Options());
-        }
-      case PickCancelled():
-        break;
-      case PickFailed(:final reason):
-        _show(pickFailureMessage(reason));
-    }
+  PictureFormat get _format => _into.format ?? PictureFormat.png;
+
+  String get _formatName => _format == PictureFormat.png ? 'PNG' : 'JPEG';
+
+  Future<void> _choose({required bool picture}) async {
+    final file = await pickFile(
+      picker: picture ? ref.read(imagePickerProvider) : null,
+    );
+    if (file == null) return;
+    _file?.release();
+    _file = file;
+    _isPicture = picture;
+    if (picture && _into == ConvertInto.text) _into = ConvertInto.png;
+    _go(const _Options());
   }
 
-  Future<void> _convert() => switch (_kind) {
-        ConvertKind.pdfToPictures => _drawPages(),
-        ConvertKind.pdfToText => _readText(),
-        ConvertKind.pictureToPicture => _convertPicture(),
-      };
+  Future<void> _convert() => _isPicture
+      ? _convertPicture()
+      : _into == ConvertInto.text
+          ? _readText()
+          : _drawPages();
 
-  void _progress(ViewerCancel cancel, String title, String body) {
+  void _progress(ViewerCancel cancel, String title, [int done = 0, int? of]) {
     if (mounted && !cancel.isCancelled) {
-      setState(() => _phase = _Working(cancel, title, body));
+      setState(() => _phase = _Working(cancel, title, done, of));
     }
   }
 
   /// Ends a job: shows [next], or goes back to the options if it was
   /// cancelled. What a cancelled or unmounted job made is deleted.
-  void _finish(ViewerCancel cancel, _Phase next, {required _Phase back}) {
+  void _finish(ViewerCancel cancel, _Phase next) {
     if (!mounted || cancel.isCancelled) {
       _leave(next);
-      if (mounted) setState(() => _phase = back);
+      if (mounted) setState(() => _phase = const _Options());
       return;
     }
     setState(() => _phase = next);
@@ -283,13 +273,19 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
   _Failed _failed(String title, BridgeErrorKind kind) =>
       _Failed(title, convertFailureReason(kind));
 
+  String _drawingTitle(int page, int? pages) =>
+      pages == null ? 'Drawing page $page…' : 'Drawing page $page of $pages…';
+
+  String _readingTitle(int page, int? pages) =>
+      pages == null ? 'Reading page $page…' : 'Reading page $page of $pages…';
+
   Future<void> _drawPages() async {
     final file = _file;
     if (file == null) return;
     final cancel = ViewerCancel();
     final format = _format;
     final size = _pageSize.pixels;
-    _progress(cancel, 'Converting…', 'Page 1');
+    _progress(cancel, _drawingTitle(1, null));
     final pictures = <ResultPdf>[];
     _Phase next;
     try {
@@ -304,7 +300,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
           throw _TooManyPages(pages);
         }
         if (page < pages) {
-          _progress(cancel, 'Converting…', 'Page ${page + 1} of $pages');
+          _progress(cancel, _drawingTitle(page + 1, pages), page, pages);
         }
       }
       next = _PicturesDone(pictures);
@@ -317,14 +313,14 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
           ? const _Options()
           : _failed("Couldn't convert this PDF", error.kind);
     }
-    _finish(cancel, next, back: const _Options());
+    _finish(cancel, next);
   }
 
   Future<void> _readText() async {
     final file = _file;
     if (file == null) return;
     final cancel = ViewerCancel();
-    _progress(cancel, 'Reading the text…', 'Page 1');
+    _progress(cancel, _readingTitle(1, null));
     final texts = <String>[];
     _Phase next;
     try {
@@ -336,7 +332,7 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
         pages = read.pageCount;
         if (pages > maxConvertPages) throw _TooManyPages(pages);
         if (page < pages) {
-          _progress(cancel, 'Reading the text…', 'Page ${page + 1} of $pages');
+          _progress(cancel, _readingTitle(page + 1, pages), page, pages);
         }
       }
       final text = joinPages(texts);
@@ -349,17 +345,17 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
       next = _Failed("Couldn't read this PDF", error.message);
     } on BridgeError catch (error) {
       next = error.kind == BridgeErrorKind.cancelled
-          ? const _Choosing()
+          ? const _Options()
           : _failed("Couldn't read this PDF", error.kind);
     }
-    _finish(cancel, next, back: const _Choosing());
+    _finish(cancel, next);
   }
 
   Future<void> _convertPicture() async {
     final file = _file;
     if (file == null) return;
     final cancel = ViewerCancel();
-    _progress(cancel, 'Converting…', 'Decoded and written again on its own.');
+    _progress(cancel, 'Making the $_formatName…');
     _Phase next;
     try {
       final picture = await _backend.convertImage(
@@ -374,12 +370,12 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
           ? const _Options()
           : _failed("Couldn't convert this picture", error.kind);
     }
-    _finish(cancel, next, back: const _Options());
+    _finish(cancel, next);
   }
 
-  Future<void> _savePictures(List<ResultPdf> pictures) async {
-    setState(() => _saving = true);
+  Future<bool> _savePictures(List<ResultPdf> pictures) async {
     String? message;
+    var done = false;
     try {
       final saved = await _backend.saveAll(
         [
@@ -391,7 +387,8 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
         ],
         mimeTypeOf(_format),
       );
-      if (saved != null) {
+      if (saved != null && mounted) {
+        done = true;
         message = saved == 1 ? 'Saved 1 picture' : 'Saved $saved pictures';
         noteSaved(
           ref,
@@ -404,363 +401,220 @@ class _ConvertScreenState extends ConsumerState<ConvertScreen> {
       }
     } on SaveAllFailed catch (error) {
       message = 'Saving stopped after ${error.saved} of ${pictures.length} '
-          'pictures. Check there is space on the device, then try again.';
+          'pictures. Check there is space on the phone, then try again.';
     } on PlatformException {
       message = saveFailedMessage;
     }
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (message != null) _show(message);
+    if (mounted && message != null) say(context, message);
+    return done;
   }
 
-  Future<void> _saveOne(ResultPdf file, String name, String mimeType) async {
+  Future<bool> _saveOne(ResultPdf file, String name, String mimeType) async {
+    if (_saving) return false;
     setState(() => _saving = true);
     String? message;
+    var done = false;
     try {
-      if (await _backend.save(file, name, mimeType)) {
+      if (await _backend.save(file, name, mimeType) && mounted) {
+        done = true;
         message = savedMessage;
         noteSaved(ref, 'Convert', name, pdf: false);
       }
     } on PlatformException {
       message = saveFailedMessage;
     }
-    if (!mounted) return;
+    if (!mounted) return done;
     setState(() => _saving = false);
-    if (message != null) _show(message);
+    if (message != null) say(context, message);
+    return done;
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: const Text('Convert')),
-      body: SafeArea(
-        child: switch (phase) {
-          _Choosing() => _choosing(context),
-          _Options() => _options(context),
-          _Working(:final cancel, :final title, :final body) => ToolStatus(
-              busy: true,
-              title: title,
-              body: body,
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: cancel.cancel,
-                child: const Text('Cancel'),
-              ),
+  Widget build(BuildContext context) => switch (_phase) {
+        _Choosing() => ToolStart(
+            title: 'Convert',
+            message: 'Turn a PDF into pictures or text, or change a picture to '
+                'PNG or JPEG.',
+            drawing: ToolDrawing.convert,
+            more: const [Hint(officeMessage)],
+            action: JacketAction(
+              'Choose PDF',
+              picking ? null : () => _choose(picture: false),
             ),
-          _PicturesDone(:final pictures) => _picturesDone(context, pictures),
-          _TextDone(:final file, :final text, :final pages) =>
-            _textDone(context, file, text, pages),
-          _PictureDone(:final picture) => _pictureDone(context, picture),
-          _Failed(:final title, :final message) => ToolStatus(
-              icon: Icons.error_outline,
-              title: title,
-              body: message,
-              action: OutlinedButton(
-                onPressed: () => _go(const _Choosing()),
-                child: const Text('Back'),
-              ),
+            second: JacketAction(
+              useImageLabel,
+              picking ? null : () => _choose(picture: true),
             ),
-        },
-      ),
-    );
-  }
-
-  Widget _secondary(BuildContext context, String text) => Text(
-        text,
-        style: Theme.of(context)
-            .textTheme
-            .bodySmall
-            ?.copyWith(color: context.palette.textSecondary),
-      );
-
-  Widget _choosing(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    Widget row(
-            IconData icon, String title, String subtitle, VoidCallback? on) =>
-        Card(
-          margin: const EdgeInsets.only(bottom: Space.sm),
-          child: ListTile(
-            leading: Icon(icon, color: palette.accent),
-            title: Text(title),
-            subtitle: Text(subtitle),
-            trailing: const Icon(Icons.chevron_right),
-            onTap: on,
           ),
-        );
-    return ListView(
-      padding: const EdgeInsets.all(Space.lg),
-      children: [
-        Text(
-          'Choose what to convert. Everything happens on this device, and '
-          'your file is not changed.',
-          style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
-        const SizedBox(height: Space.lg),
-        for (final kind in ConvertKind.values)
-          row(kind.icon, kind.title, kind.subtitle,
-              _picking ? null : () => _choose(kind)),
-        row(
-          Icons.collections_outlined,
-          'Pictures to PDF',
-          'Put photos and pictures in a PDF',
-          () => Navigator.of(context).push(
-            MaterialPageRoute<void>(builder: (_) => const ImagesToPdfScreen()),
+        _Options() => _options(_file!),
+        _Working(:final cancel, :final title, :final done, :final pages) =>
+          ToolWorking(
+            tool: 'Convert',
+            status: title,
+            path: _isPicture ? null : _file?.path,
+            done: done,
+            count: pages,
+            onCancel: cancel.cancel,
           ),
-        ),
-        const SizedBox(height: Space.md),
-        _secondary(context, officeMessage),
-      ],
-    );
-  }
-
-  Widget _formatChoice() => SegmentedButton<PictureFormat>(
-        segments: const [
-          ButtonSegment(value: PictureFormat.png, label: Text('PNG')),
-          ButtonSegment(value: PictureFormat.jpeg, label: Text('JPEG')),
-        ],
-        selected: {_format},
-        onSelectionChanged: (value) => setState(() => _format = value.single),
-      );
-
-  Widget _options(BuildContext context) {
-    final text = Theme.of(context).textTheme;
-    final pages = _kind == ConvertKind.pdfToPictures;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.all(Space.lg),
-            children: [
-              Text(_kind.title, style: text.titleLarge),
-              const SizedBox(height: Space.xs),
-              Text(_file?.name ?? '', style: text.bodyMedium),
-              const SizedBox(height: Space.lg),
-              Text('Format', style: text.titleSmall),
-              const SizedBox(height: Space.sm),
-              _formatChoice(),
-              const SizedBox(height: Space.xs),
-              _secondary(
-                context,
-                _format == PictureFormat.png
-                    ? 'PNG keeps every pixel. Best for text and drawings.'
-                    : 'JPEG is smaller. Best for photos.',
-              ),
-              const SizedBox(height: Space.lg),
-              Text('Size', style: text.titleSmall),
-              const SizedBox(height: Space.sm),
-              if (pages) ...[
-                SegmentedButton<PageSize>(
-                  segments: [
-                    for (final size in PageSize.values)
-                      ButtonSegment(value: size, label: Text(size.label)),
-                  ],
-                  selected: {_pageSize},
-                  onSelectionChanged: (value) =>
-                      setState(() => _pageSize = value.single),
-                ),
-                const SizedBox(height: Space.xs),
-                _secondary(context, _pageSize.description),
-                const SizedBox(height: Space.lg),
-                _secondary(
-                  context,
-                  'Every page becomes its own picture, saved together in a '
-                  'folder you choose.',
-                ),
-              ] else ...[
-                SegmentedButton<PictureSize>(
-                  segments: [
-                    for (final size in PictureSize.values)
-                      ButtonSegment(value: size, label: Text(size.label)),
-                  ],
-                  selected: {_pictureSize},
-                  onSelectionChanged: (value) =>
-                      setState(() => _pictureSize = value.single),
-                ),
-                const SizedBox(height: Space.xs),
-                _secondary(context, _pictureSize.description),
-                const SizedBox(height: Space.lg),
-                _secondary(context, pictureNote),
-              ],
+        _PicturesDone(:final pictures) => _picturesDone(pictures),
+        _TextDone(:final file, :final text, :final pages) =>
+          _textDone(file, text, pages),
+        _PictureDone(:final picture) => FilesDone(
+            tool: 'Convert',
+            title: 'Your $_formatName is ready',
+            drawing: ToolDrawing.convert,
+            facts: [
+              ('Was', formatSize(_file?.size ?? 0)),
+              ('Now', formatSize(picture.bytes)),
             ],
+            saveLabel: 'Save to device',
+            save: () => _saveOne(
+              picture,
+              '$_stem.${extensionOf(_format)}',
+              mimeTypeOf(_format),
+            ),
+            onBack: () => _go(const _Options()),
           ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(Space.lg),
-          child: Row(
-            children: [
-              Expanded(
-                child: OutlinedButton(
-                  onPressed: _picking ? null : () => _choose(_kind),
-                  child: const Text('Choose another'),
-                ),
-              ),
-              const SizedBox(width: Space.md),
-              Expanded(
-                child: FilledButton.icon(
-                  onPressed: _convert,
-                  icon: const Icon(Icons.sync),
-                  label: const Text('Convert'),
-                ),
-              ),
-            ],
+        _Failed(:final title, :final message) => ToolStart(
+            title: title,
+            message: message,
+            drawing: ToolDrawing.convert,
+            failed: true,
+            action: JacketAction('Back', () => _go(const _Options())),
           ),
-        ),
-      ],
-    );
-  }
+      };
 
-  Widget _done(
-    BuildContext context, {
-    required String title,
-    required String body,
-    List<Widget> extra = const [],
-    required List<Widget> actions,
-    required _Phase back,
-  }) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return ListView(
-      padding: const EdgeInsets.all(Space.lg),
+  Widget _options(PickedPdf file) {
+    final change = picking ? null : () => _choose(picture: _isPicture);
+    return SheetScreen(
+      title: 'Convert',
+      jacket: JacketBar(JacketAction('Convert', _convert)),
       children: [
-        Icon(Icons.check_circle_outline, size: 48, color: palette.accent),
-        const SizedBox(height: Space.md),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            title,
-            textAlign: TextAlign.center,
-            style: text.titleLarge?.copyWith(color: palette.text),
+        if (_isPicture)
+          PaperRow(
+            page: true,
+            leading: const PageSlot(),
+            title: file.name ?? 'Picture',
+            maxLines: 2,
+            note: [
+              if (file.name != null) nameSays(file.name),
+              formatSize(file.size),
+            ].join(' · '),
+            link: 'Change',
+            onTap: change,
+          )
+        else
+          FileRow(
+            path: file.path,
+            name: paperName(file.name ?? 'PDF'),
+            size: formatSize(file.size),
+            onChange: change,
           ),
-        ),
-        const SizedBox(height: Space.xs),
-        Text(
-          body,
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
-        ...extra,
-        const SizedBox(height: Space.xl),
-        for (final action in actions) ...[
-          action,
-          const SizedBox(height: Space.sm),
-        ],
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: () => _go(back),
-          child: const Text('Back'),
-        ),
+        const SectionLabel('Turn it into'),
+        for (final into in ConvertInto.values)
+          if (!_isPicture || into != ConvertInto.text)
+            ChoiceRow(
+              title: _isPicture
+                  ? into == ConvertInto.png
+                      ? 'PNG picture'
+                      : 'JPEG picture'
+                  : into.title,
+              note: _isPicture
+                  ? into == ConvertInto.png
+                      ? 'Keeps every pixel'
+                      : 'A smaller file, best for photos'
+                  : into.note,
+              chosen: _into == into,
+              onTap: () => setState(() => _into = into),
+            ),
+        if (_isPicture) ...[
+          const SectionLabel('Picture size', rule: false),
+          CellBar(
+            values: PictureSize.values,
+            label: (size) => size.label,
+            chosen: _pictureSize,
+            onChosen: (size) => setState(() => _pictureSize = size),
+          ),
+          Hint(_pictureSize.description),
+          const Hint(pictureNote),
+        ] else if (_into != ConvertInto.text) ...[
+          const SectionLabel('Picture size', rule: false),
+          CellBar(
+            values: PageSize.values,
+            label: (size) => size.label,
+            chosen: _pageSize,
+            onChosen: (size) => setState(() => _pageSize = size),
+          ),
+          Hint(_pageSize.description),
+        ] else
+          const Hint(
+            'Only the words are taken, page by page. Pictures, tables and '
+            'layout are not.',
+          ),
       ],
     );
   }
 
-  Widget _picturesDone(BuildContext context, List<ResultPdf> pictures) {
+  Widget _picturesDone(List<ResultPdf> pictures) {
     final bytes = pictures.fold<int>(0, (sum, p) => sum + p.bytes);
     final count = pictures.length;
-    return _done(
-      context,
-      title: count == 1
-          ? 'Your picture is ready'
-          : 'Your $count pictures are '
-              'ready',
-      body: '${count == 1 ? '1 page' : '$count pages'} as '
-          '${_format == PictureFormat.png ? 'PNG' : 'JPEG'}, '
-          '${formatSize(bytes)} in all. Save them to keep them: they are '
-          'deleted when you leave this screen.',
-      actions: [
-        FilledButton.icon(
-          onPressed: _saving ? null : () => _savePictures(pictures),
-          icon: const Icon(Icons.create_new_folder_outlined),
-          label: const Text('Save to a folder'),
-        ),
+    return FilesDone(
+      tool: 'Convert',
+      title: count == 1 ? 'Your picture is ready' : 'Your pictures are ready',
+      path: _file?.path,
+      facts: [
+        ('Pictures', '$count $_formatName'),
+        ('Size', formatSize(bytes)),
       ],
-      back: const _Options(),
+      saveLabel: 'Save to a folder',
+      save: () => _savePictures(pictures),
+      onBack: () => _go(const _Options()),
     );
   }
 
-  Widget _textDone(
-    BuildContext context,
-    ResultPdf? file,
-    String text,
-    int pages,
-  ) {
-    final palette = context.palette;
+  Widget _textDone(ResultPdf? file, String text, int pages) {
     if (file == null) {
-      return _done(
-        context,
-        title: 'No text found',
-        body: noTextMessage,
-        actions: const [],
-        back: const _Choosing(),
+      return ToolStart(
+        title: noTextTitle,
+        message: noPageTextMessage,
+        drawing: ToolDrawing.convert,
+        failed: true,
+        action: JacketAction('Back', () => _go(const _Options())),
       );
     }
     final shown = text.length > textPreviewLength
         ? '${text.substring(0, textPreviewLength)}…'
         : text;
-    return _done(
-      context,
+    return SheetScreen(
       title: 'The text is ready',
-      body: '${pages == 1 ? '1 page' : '$pages pages'}, '
-          '${formatSize(file.bytes)}. Pictures, tables and layout are not '
-          'kept: only the words, page by page.',
-      extra: [
-        const SizedBox(height: Space.lg),
-        Container(
-          constraints: const BoxConstraints(maxHeight: 280),
-          padding: const EdgeInsets.all(Space.md),
-          decoration: BoxDecoration(
-            color: palette.surface,
-            borderRadius: BorderRadius.circular(Radii.control),
-            border: Border.all(color: palette.outline),
-          ),
-          child: SingleChildScrollView(child: SelectableText(shown)),
-        ),
-      ],
       actions: [
-        FilledButton.icon(
-          onPressed:
-              _saving ? null : () => _saveOne(file, '$_stem.txt', 'text/plain'),
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save as text'),
-        ),
-        OutlinedButton.icon(
+        LinkButton(
+          'Copy',
           onPressed: () async {
             await Clipboard.setData(ClipboardData(text: text));
-            if (mounted) _show('Copied');
+            if (mounted) say(context, copiedMessage);
           },
-          icon: const Icon(Icons.copy),
-          label: const Text('Copy all'),
         ),
       ],
-      back: const _Choosing(),
-    );
-  }
-
-  Widget _pictureDone(BuildContext context, ResultPdf picture) {
-    final format = _format == PictureFormat.png ? 'PNG' : 'JPEG';
-    return _done(
-      context,
-      title: 'Your $format is ready',
-      body: '${formatSize(picture.bytes)}. Save it to keep it: it is deleted '
-          'when you leave this screen.',
-      actions: [
-        FilledButton.icon(
-          onPressed: _saving
-              ? null
-              : () => _saveOne(
-                    picture,
-                    '$_stem.${extensionOf(_format)}',
-                    mimeTypeOf(_format),
-                  ),
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save to device'),
+      jacket: JacketBar(
+        JacketAction(
+          'Save',
+          _saving ? null : () => _saveOne(file, '$_stem.txt', 'text/plain'),
         ),
+      ),
+      children: [
+        PaperRow(
+          title: '$_stem.txt',
+          note: '${pages == 1 ? '1 page' : '$pages pages'} · '
+              '${formatSize(file.bytes)}',
+          link: 'Change',
+          onTap: () => _go(const _Options()),
+        ),
+        const SizedBox(height: Space.xl),
+        SelectableText(shown, style: Theme.of(context).textTheme.bodyLarge),
+        if (shown.length < text.length)
+          const Remark('This is the beginning.', 'Save and Copy take it all.'),
       ],
-      back: const _Options(),
     );
   }
 }

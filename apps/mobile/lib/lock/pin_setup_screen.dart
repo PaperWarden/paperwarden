@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../theme/palette.dart';
 import 'app_lock.dart';
 import 'pin_pad.dart';
 
@@ -61,33 +60,27 @@ class _PinSetupScreenState extends ConsumerState<PinSetupScreen> {
   @override
   Widget build(BuildContext context) {
     final asksCurrent = widget.task != PinTask.set && _current == null;
-    return Scaffold(
-      backgroundColor: context.palette.background,
-      appBar: AppBar(
-        title: Text(switch (widget.task) {
-          PinTask.set => 'Set a PIN',
-          PinTask.change => 'Change PIN',
-          PinTask.remove => 'Turn off App Lock',
-        }),
-      ),
-      body: SafeArea(
-        child: asksCurrent
-            ? PinPad(
-                key: const ValueKey('current'),
-                title: 'Enter your current PIN',
-                wait: _lock.wait(),
-                onPin: _onCurrent,
-              )
-            : PinPad(
-                key: ValueKey(_first == null ? 'new' : 'again'),
-                title: _first == null ? 'Choose a PIN' : 'Enter it again',
-                message: _first == null && _differed
-                    ? "Those didn't match. Choose a PIN again."
-                    : '$minPinDigits to $maxPinDigits digits. There is no way '
-                        'to get a forgotten PIN back.',
-                onPin: _onNew,
-              ),
-      ),
+    if (asksCurrent) {
+      return PinPad(
+        key: const ValueKey('current'),
+        title: 'Enter your PIN',
+        message: widget.task == PinTask.remove
+            ? 'App Lock is turned off after this'
+            : 'First the one you have now',
+        wait: _lock.wait(),
+        onPin: _onCurrent,
+      );
+    }
+    return PinPad(
+      key: ValueKey(_first == null ? 'new' : 'again'),
+      title: _first == null ? 'Choose a PIN' : 'Enter it again',
+      message: _first == null && _differed
+          ? "Those didn't match. Choose a PIN again."
+          : _first == null
+              ? '$minPinDigits to $maxPinDigits digits. A forgotten PIN '
+                  'cannot be recovered.'
+              : 'The same PIN, to be sure of it',
+      onPin: _onNew,
     );
   }
 }

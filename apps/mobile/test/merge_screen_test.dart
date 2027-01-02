@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/first_page.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/merge_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
@@ -12,6 +15,8 @@ import 'package:paperwarden/screens/viewer_screen.dart';
 import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -53,9 +58,25 @@ class _QueuePicker extends DocumentPicker {
 
   final List<PickResult> results;
 
+  /// How many are chosen each time.
+  int most = 1;
+
   @override
   Future<PickResult> pick() async =>
       results.isEmpty ? const PickCancelled() : results.removeAt(0);
+
+  /// As many as are left in the queue, up to [most].
+  @override
+  Future<PickedSeveral> pickSeveral(int limit) async {
+    final taken = <PickResult>[];
+    while (taken.length < math.min(limit, most) && results.isNotEmpty) {
+      taken.add(results.removeAt(0));
+    }
+    return PickedSeveral(
+      files: taken.whereType<PickedPdf>().toList(),
+      failures: [for (final one in taken.whereType<PickFailed>()) one.reason],
+    );
+  }
 }
 
 class _FakeBackend implements MergeBackend {
@@ -122,12 +143,17 @@ void main() {
   late List<_FakeCopy> copies;
   late _FakeBackend backend;
 
-  Future<void> show(WidgetTester tester, List<PickResult> results) async {
+  Future<void> show(
+    WidgetTester tester,
+    List<PickResult> results, {
+    int most = 1,
+  }) async {
     await tester.pumpWidget(ProviderScope(
       overrides: [
         mergeBackendProvider.overrideWithValue(backend),
         viewerBackendProvider.overrideWithValue(_NoViewer()),
-        documentPickerProvider.overrideWithValue(_QueuePicker(results)),
+        documentPickerProvider
+            .overrideWithValue(_QueuePicker(results)..most = most),
       ],
       child: MaterialApp(
         theme: AppTheme.light(),
@@ -156,17 +182,14 @@ void main() {
 
   Future<void> addFiles(WidgetTester tester, int count) async {
     for (var i = 0; i < count; i++) {
-      await tester.tap(find.text('Add PDF'));
+      // The first is asked for on the start screen.
+      final first = jacketButton('Choose PDFs');
+      await tester.tap(
+        first.evaluate().isNotEmpty ? first : find.text('Add PDFs'),
+      );
       await tester.pumpAndSettle();
     }
   }
-
-  FilledButton mergeButton(WidgetTester tester) => tester.widget<FilledButton>(
-        find.ancestor(
-          of: find.text('Merge'),
-          matching: find.byWidgetPredicate((w) => w is FilledButton),
-        ),
-      );
 
   setUp(() {
     copies = [
@@ -176,25 +199,32 @@ void main() {
     backend = _FakeBackend();
   });
 
+  testWidgets('several PDFs are added at once', (tester) async {
+    await show(tester, await twoFiles(), most: 2);
+    await addFiles(tester, 1);
+    expect(find.text('January'), findsOneWidget);
+    expect(find.text('February'), findsOneWidget);
+    expect(canPress(tester, 'Merge 2 PDFs'), isTrue);
+  });
+
   testWidgets('merging needs two files, then runs in the order shown',
       (tester) async {
     await show(tester, await twoFiles());
-    expect(mergeButton(tester).onPressed, isNull);
+    expect(jacketButton('Merge'), findsNothing);
 
     await addFiles(tester, 1);
-    expect(find.text('January.pdf'), findsOneWidget);
-    expect(mergeButton(tester).onPressed, isNull);
+    expect(find.text('January'), findsOneWidget);
+    expect(canPress(tester, 'Merge'), isFalse);
 
     await addFiles(tester, 1);
-    expect(find.text('February.pdf'), findsOneWidget);
-    expect(find.text('2 KB'), findsNWidgets(2));
-    expect(mergeButton(tester).onPressed, isNotNull);
+    expect(find.text('February'), findsOneWidget);
+    expect(find.textContaining('2 KB'), findsNWidgets(2));
+    expect(canPress(tester, 'Merge 2 PDFs'), isTrue);
 
-    await tester.tap(find.text('Merge'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Merge 2 PDFs');
 
     expect(backend.merged, [copies[0].destination, copies[1].destination]);
-    expect(find.text('Merged 2 PDFs'), findsOneWidget);
+    expect(find.text('Your PDFs are one'), findsOneWidget);
     expect(find.textContaining('3.0 MB'), findsOneWidget);
     // What the job found is shown as the viewer shows it.
     expect(find.text('This file was damaged'), findsOneWidget);
@@ -204,18 +234,14 @@ void main() {
       (tester) async {
     await show(tester, await twoFiles());
     await addFiles(tester, 2);
-    await tester.tap(find.text('Merge'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Merge 2 PDFs');
 
-    await tester.ensureVisible(find.text('Save to device'));
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(backend.saved, [mergedFileName]);
     expect(find.text(savedMessage), findsOneWidget);
     expect(backend.discarded, isEmpty);
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await goBack(tester);
     expect(find.byType(MergeScreen), findsNothing);
     expect(backend.discarded, hasLength(1));
     expect(copies.map((copy) => copy.closed), [1, 1]);
@@ -225,31 +251,50 @@ void main() {
       (tester) async {
     await show(tester, await twoFiles());
     await addFiles(tester, 2);
-    await tester.tap(find.text('Merge'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Merge 2 PDFs');
 
     backend.saveAnswer = false;
-    await tester.ensureVisible(find.text('Save to device'));
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(find.byType(SnackBar), findsNothing);
 
     backend.saveAnswer = PlatformException(code: 'failed');
-    await tester.ensureVisible(find.text('Save to device'));
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(find.text(saveFailedMessage), findsOneWidget);
+  });
+
+  testWidgets('leaving with an unsaved result asks, and can save it',
+      (tester) async {
+    await show(tester, await twoFiles());
+    await addFiles(tester, 2);
+    await press(tester, 'Merge 2 PDFs');
+
+    backend.saveAnswer = false;
+    await goBack(tester, answer: 'Save first');
+    expect(find.byType(MergeScreen), findsOneWidget, reason: 'not saved');
+    backend.saveAnswer = true;
+    await goBack(tester, answer: 'Save first');
+    expect(find.byType(MergeScreen), findsNothing);
+    expect(backend.saved, hasLength(2));
+    expect(backend.discarded, hasLength(1));
+  });
+
+  testWidgets('a PDF can be moved without dragging', (tester) async {
+    await show(tester, await twoFiles());
+    await addFiles(tester, 2);
+    await tester.tap(find.byTooltip('Move February'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Move up'));
+    await tester.pumpAndSettle();
+    await press(tester, 'Merge 2 PDFs');
+    expect(backend.merged, [copies[1].destination, copies[0].destination]);
   });
 
   testWidgets('View opens the merged file in the viewer', (tester) async {
     await show(tester, await twoFiles());
     await addFiles(tester, 2);
-    await tester.tap(find.text('Merge'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Merge 2 PDFs');
 
-    await tester.ensureVisible(find.text('View'));
-    await tester.tap(find.text('View'));
-    await tester.pumpAndSettle();
+    await press(tester, 'View');
     final viewer = tester.widget<ViewerScreen>(find.byType(ViewerScreen));
     expect(viewer.path, '/private/merged/merged-1.pdf');
     expect(viewer.name, mergedFileName);
@@ -259,14 +304,14 @@ void main() {
     await show(tester, await twoFiles());
     await addFiles(tester, 2);
 
-    await tester.tap(find.byTooltip('Remove').first);
+    await tester.tap(find.byTooltip('Remove January'));
     await tester.pumpAndSettle();
 
-    expect(find.text('January.pdf'), findsNothing);
-    expect(find.text('February.pdf'), findsOneWidget);
+    expect(find.text('January'), findsNothing);
+    expect(find.text('February'), findsOneWidget);
     expect(copies[0].closed, 1);
     expect(copies[1].closed, 0);
-    expect(mergeButton(tester).onPressed, isNull);
+    expect(canPress(tester, 'Merge'), isFalse);
   });
 
   testWidgets('a refused file says what to do and keeps the list',
@@ -274,17 +319,15 @@ void main() {
     backend.failWith = BridgeErrorKind.refused;
     await show(tester, await twoFiles());
     await addFiles(tester, 2);
-    await tester.tap(find.text('Merge'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Merge 2 PDFs');
 
     expect(find.text(mergeFailedTitle), findsOneWidget);
     expect(
         find.text(mergeFailureReason(BridgeErrorKind.refused)), findsOneWidget);
 
-    await tester.tap(find.text('Back to files'));
-    await tester.pumpAndSettle();
-    expect(find.text('January.pdf'), findsOneWidget);
-    expect(find.text('February.pdf'), findsOneWidget);
+    await press(tester, 'Back to the PDFs');
+    expect(find.text('January'), findsOneWidget);
+    expect(find.text('February'), findsOneWidget);
     expect(copies.map((copy) => copy.closed), [0, 0]);
   });
 
@@ -292,14 +335,14 @@ void main() {
     backend.hold = Completer<void>();
     await show(tester, await twoFiles());
     await addFiles(tester, 2);
-    await tester.tap(find.text('Merge'));
+    await tester.tap(jacketButton('Merge 2 PDFs'));
     await tester.pump();
 
     expect(find.text(mergingTitle(2)), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
 
-    expect(find.text('January.pdf'), findsOneWidget);
+    expect(find.text('January'), findsOneWidget);
     expect(find.text(mergeFailedTitle), findsNothing);
   });
 
@@ -308,7 +351,7 @@ void main() {
     await addFiles(tester, 1);
 
     expect(find.byType(SnackBar), findsOneWidget);
-    expect(find.byType(Card), findsNothing);
+    expect(find.byType(FileRow), findsNothing);
   });
 
   test('sizes read naturally', () {

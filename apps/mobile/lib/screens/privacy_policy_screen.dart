@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
+import '../widgets/screens.dart';
 
 /// Shows the privacy policy bundled with the app, so it reads offline.
 ///
@@ -27,27 +28,22 @@ class _PrivacyPolicyScreenState extends State<PrivacyPolicyScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text('Privacy policy')),
-      body: FutureBuilder<String>(
+  Widget build(BuildContext context) => FutureBuilder<String>(
         future: _markdown,
         builder: (context, snapshot) {
           final markdown = snapshot.data;
-          if (markdown == null) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          return SafeArea(
-            top: false,
-            child: ListView(
-              padding: const EdgeInsets.all(Space.xl),
-              children: _render(context, markdown),
-            ),
+          return SheetScreen(
+            title: 'Privacy policy',
+            children: [
+              if (markdown != null) ..._render(context, _untitled(markdown)),
+            ],
           );
         },
-      ),
-    );
-  }
+      );
+
+  /// The screen has its title already.
+  static String _untitled(String markdown) =>
+      markdown.trim().replaceFirst(RegExp(r'^# .*\n'), '');
 
   /// Renders the headings, bullets and paragraphs `PRIVACY.md` uses.
   static List<Widget> _render(BuildContext context, String markdown) {

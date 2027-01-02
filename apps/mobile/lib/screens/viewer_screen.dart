@@ -11,20 +11,34 @@ import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/viewer_backend.dart';
 import '../documents/find_backend.dart';
+import '../documents/pdf_tools_backend.dart';
+import '../library/document_list.dart' show paperListRows;
 import '../library/library.dart';
 import '../src/rust/api/document.dart';
 import '../src/rust/api/find.dart';
 import '../src/rust/api/probe.dart';
+import '../src/rust/api/transform.dart';
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
 import '../widgets/document_notices.dart';
+import '../widgets/document_pages.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/password_field.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_layouts.dart' show formatSize;
+import 'convert_screen.dart';
+import 'guard_screen.dart';
+import 'organize_screen.dart';
+import 'pdf_tool_screen.dart' show pdfToolsBackendProvider;
+import 'sign_screen.dart';
 
 /// The core the viewer uses. Tests override it.
 final viewerBackendProvider = Provider<ViewerBackend>(
   (ref) => CoreViewerBackend(),
 );
 
-/// The picker the Files tab uses. Tests override it.
+/// The picker that opens PDFs. Tests override it.
 final documentPickerProvider = Provider<DocumentPicker>(
   (ref) => DocumentPicker(),
 );
@@ -44,12 +58,12 @@ const zoomStep = 1.5;
 const maxSharpPixels = 8 * 1024 * 1024;
 
 /// Picks a PDF, shows it, and removes the private copy when the viewer
-/// closes.
-Future<void> openPickedPdf(BuildContext context, WidgetRef ref) async {
+/// closes. True if one was opened.
+Future<bool> openPickedPdf(BuildContext context, WidgetRef ref) async {
   final result = await ref.read(documentPickerProvider).pick();
   if (!context.mounted) {
     if (result is PickedPdf) result.release();
-    return;
+    return false;
   }
   switch (result) {
     case PickedPdf():
@@ -60,18 +74,22 @@ Future<void> openPickedPdf(BuildContext context, WidgetRef ref) async {
       try {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(
-            builder: (_) => ViewerScreen(path: result.path, name: result.name),
+            builder: (_) => ViewerScreen(
+              path: result.path,
+              name: result.name,
+              size: result.size,
+            ),
           ),
         );
       } finally {
         result.release();
       }
+      return true;
     case PickCancelled():
-      break;
+      return false;
     case PickFailed(:final reason):
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(pickFailureMessage(reason))),
-      );
+      say(context, pickFailureMessage(reason));
+      return false;
   }
 }
 
@@ -90,14 +108,34 @@ Future<void> openPickedPdf(BuildContext context, WidgetRef ref) async {
 ///
 /// Find looks for words on every page, in the isolated service too, and marks
 /// them on the pages.
+///
+/// A PDF with a password is opened with it once: the isolated service makes an
+/// unlocked copy in app-private storage, which goes when the viewer closes.
 class ViewerScreen extends ConsumerStatefulWidget {
-  const ViewerScreen({super.key, required this.path, this.name});
+  const ViewerScreen({
+    super.key,
+    required this.path,
+    this.name,
+    this.size,
+    this.document,
+    this.guard = true,
+  });
 
   /// The private copy to show; never the original.
   final String path;
 
   /// The file's name, for the title only.
   final String? name;
+
+  /// Its size in bytes, if that is known.
+  final int? size;
+
+  /// The entry in the library it was opened from.
+  final LibraryDocument? document;
+
+  /// Whether the reader offers to put it on guard and to work on it: not for
+  /// a result that is only looked at.
+  final bool guard;
 
   @override
   ConsumerState<ViewerScreen> createState() => _ViewerScreenState();
@@ -115,6 +153,15 @@ final class _Opening extends _Phase {
 final class _Refused extends _Phase {
   const _Refused(this.reason);
   final RefusalReason reason;
+}
+
+/// It needs a password; [wrong] if the one given was not right.
+final class _Locked extends _Phase {
+  const _Locked({this.wrong = false, this.failed});
+  final bool wrong;
+
+  /// Why it could not be opened, for any other reason.
+  final BridgeErrorKind? failed;
 }
 
 final class _Stopped extends _Phase {
@@ -174,11 +221,20 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
     duration: const Duration(milliseconds: 200),
   );
   VoidCallback? _zoomTick;
+
+  /// The unlocked copy of a PDF with a password.
+  ResultPdf? _unlocked;
+  final _password = TextEditingController();
+  ViewerCancel? _unlocking;
+  late final PdfToolsBackend _tools = ref.read(pdfToolsBackendProvider);
+
+  String get _path => _unlocked?.path ?? widget.path;
+  String get _name => paperName(widget.name ?? 'Document');
   double? _zoomTarget;
 
   /// A page's width at [zoom].
   double _widthAt(double zoom) =>
-      math.max(1, _view!.width - 2 * Space.lg) * zoom;
+      math.max(1, _view!.width - 2 * Space.xl) * zoom;
 
   /// A page's height in the list at [zoom], with the gap below it.
   double _extentAt(double zoom) => _widthAt(zoom) / _aspectRatio + Space.md;
@@ -199,13 +255,15 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
     _phase = _Opening(cancel);
     _Phase next;
     try {
-      final check = await _backend.check(widget.path, cancel);
+      final check = await _backend.check(_path, cancel);
       final refusal = check.refusal;
-      if (refusal != null) {
+      if (refusal == RefusalReason.passwordRequired && hasEngineService) {
+        next = const _Locked();
+      } else if (refusal != null) {
         next = _Refused(refusal);
       } else {
         final first = await _backend.render(
-          widget.path,
+          _path,
           page: 0,
           maxWidth: box.$1,
           maxHeight: box.$2,
@@ -215,7 +273,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
           check.notices,
           PageStore(
             backend: _backend,
-            path: widget.path,
+            path: _path,
             box: box,
             pageCount: first.pageCount,
             first: first,
@@ -241,6 +299,46 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
     }
   }
 
+  /// Opens it with the password typed, which is then forgotten.
+  Future<void> _unlock() async {
+    final password = _password.text;
+    if (password.isEmpty || _unlocking != null) return;
+    final cancel = ViewerCancel();
+    setState(() => _unlocking = cancel);
+    ResultPdf? copy;
+    BridgeErrorKind? failed;
+    try {
+      copy = await _tools.transform(
+        widget.path,
+        pdfTransform(PdfTransformKind.decrypt, password: password),
+        cancel,
+      );
+    } on BridgeError catch (error) {
+      failed = error.kind;
+    }
+    if (!mounted) {
+      if (copy != null) _tools.discard(copy);
+      return;
+    }
+    _password.clear();
+    setState(() {
+      _unlocking = null;
+      _unlocked = copy;
+      if (copy == null) {
+        // The engine says no more than that it could not open it.
+        final wrong = failed == BridgeErrorKind.engineFailed;
+        _phase = _Locked(wrong: wrong, failed: wrong ? null : failed);
+      }
+    });
+    if (copy != null) await _again();
+  }
+
+  Future<void> _again() async {
+    final opening = _open(renderBox(context));
+    setState(() {});
+    await opening;
+  }
+
   Future<void> _find() async {
     final words = _words.text.trim();
     _search?.cancel();
@@ -255,9 +353,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
     PdfFindings? found;
     BridgeErrorKind? failed;
     try {
-      found = await ref
-          .read(findBackendProvider)
-          .find(widget.path, cancel, words: words);
+      found =
+          await ref.read(findBackendProvider).find(_path, cancel, words: words);
     } on BridgeError catch (error) {
       if (error.kind != BridgeErrorKind.cancelled) failed = error.kind;
     }
@@ -314,7 +411,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
     final middle = boxesOf(find).firstOrNull?.center.dx ?? 0.5;
     final side = _side.position;
     _side.animateTo(
-      (Space.lg + middle * _widthAt(_zoom) - side.viewportDimension / 2)
+      (Space.xl + middle * _widthAt(_zoom) - side.viewportDimension / 2)
           .clamp(0, side.maxScrollExtent),
       duration: const Duration(milliseconds: 250),
       curve: Curves.easeOut,
@@ -346,9 +443,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
               ? inPage * ratio
               : height * ratio + inPage - height);
     }
-    final x = Space.lg + (side.pixels + from.dx - Space.lg) * ratio;
+    final x = Space.xl + (side.pixels + from.dx - Space.xl) * ratio;
     final bottom = header + phase.store.pageCount * _extentAt(next);
-    final right = _widthAt(next) + 2 * Space.lg;
+    final right = _widthAt(next) + 2 * Space.xl;
 
     setState(() => _zoom = next);
     for (final (scroll, offset, end) in [
@@ -467,6 +564,8 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
     _side.dispose();
     _search?.cancel();
     _words.dispose();
+    _unlocking?.cancel();
+    _password.dispose();
     switch (_phase) {
       case _Opening(:final cancel):
         cancel.cancel();
@@ -475,6 +574,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
       default:
         break;
     }
+    if (_unlocked case final copy?) _tools.discard(copy);
     _scroll.dispose();
     super.dispose();
   }
@@ -551,94 +651,259 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final phase = _phase;
+    return switch (phase) {
+      _Refused(:final reason) => _sheet(
+          refusedTitle,
+          [refusalReason(reason), refusedFooter],
+        ),
+      _Stopped() => _sheet(
+          cancelledTitle,
+          const [cancelledBody],
+          action: JacketAction('Open it again', _again),
+        ),
+      _Failed(:final kind) => _sheet(failedTitle, [failureReason(kind)]),
+      _Locked() => _lockedView(phase),
+      null || _Opening() || _Open() => _desk(phase),
+    };
+  }
+
+  /// Why there is nothing to read.
+  Widget _sheet(String title, List<String> body, {JacketAction? action}) =>
+      SheetScreen(
+        title: title,
+        jacket: action == null ? null : JacketBar(action),
+        children: [
+          Semantics(
+            liveRegion: true,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final (index, line) in body.indexed)
+                  Padding(
+                    padding: EdgeInsets.only(top: index == 0 ? 0 : Space.md),
+                    child: Text(line),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: Space.xl),
+          const ThickRule(),
+          FactRow('Name', widget.name ?? 'Document'),
+        ],
+      );
+
+  Widget _lockedView(_Locked locked) {
+    final busy = _unlocking != null;
+    final failed = locked.failed;
+    return SheetScreen(
+      title: 'This paper has a password',
+      jacket: JacketBar(
+        JacketAction(
+          busy ? 'Opening…' : 'Open paper',
+          busy || _password.text.isEmpty ? null : _unlock,
+        ),
+      ),
+      children: [
+        PaperRow(
+          page: true,
+          leading: const PageSlot(),
+          title: _name,
+          note: widget.size == null ? null : formatSize(widget.size!),
+          maxLines: 2,
+        ),
+        const SizedBox(height: Space.xl),
+        PasswordField(
+          controller: _password,
+          label: 'Password',
+          wrong: locked.wrong && !busy && _password.text.isEmpty,
+          autofocus: true,
+          enabled: !busy,
+          onChanged: (_) => setState(() {}),
+          onSubmitted: (_) => _unlock(),
+        ),
+        if (!busy && _password.text.isEmpty) ...[
+          if (locked.wrong) const Mistake('That password is not right.'),
+          if (failed != null) Mistake(failureReason(failed)),
+        ],
+        const Hint(
+          'PaperWarden does not keep passwords, so it cannot recover this '
+          'one.',
+        ),
+      ],
+    );
+  }
+
+  Widget _desk(_Phase? phase) {
+    final palette = context.palette;
+    final open = phase is _Open ? phase : null;
+    final canGuard = open != null && widget.guard && hasEngineService;
+    final many = (_found?.finds.length ?? 0) > 1;
+    final found = _found?.finds.length ?? 0;
     return PopScope(
       canPop: !_finding,
       onPopInvokedWithResult: (popped, _) {
         if (!popped) _closeFind();
       },
-      child: Scaffold(
-        backgroundColor: palette.background,
-        appBar: _finding
-            ? AppBar(
-                leading: IconButton(
-                  tooltip: 'Close find',
-                  icon: const Icon(Icons.close),
-                  onPressed: _closeFind,
-                ),
-                title: TextField(
-                  controller: _words,
-                  autofocus: true,
-                  textInputAction: TextInputAction.search,
-                  // Words from a private document must not be learned by the
-                  // keyboard.
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  enableIMEPersonalizedLearning: false,
-                  inputFormatters: [
-                    LengthLimitingTextInputFormatter(maxFindCharacters),
-                  ],
-                  onSubmitted: (_) => _find(),
-                  decoration: const InputDecoration(
-                    hintText: 'Find in this PDF',
-                    border: InputBorder.none,
-                  ),
-                ),
-                actions: [
-                  IconButton(
-                    tooltip: 'Find',
-                    icon: const Icon(Icons.search),
-                    onPressed: () {
-                      FocusScope.of(context).unfocus();
-                      _find();
-                    },
-                  ),
-                ],
+      child: DeskScreen(
+        title: _name,
+        leadingWidget: _finding
+            ? IconButton(
+                tooltip: 'Close find',
+                icon: const Icon(Icons.close),
+                onPressed: _closeFind,
               )
-            : AppBar(
-                title: Text(
-                  widget.name ?? 'Document',
-                  overflow: TextOverflow.ellipsis,
+            : null,
+        titleWidget: _finding ? _findField(palette) : null,
+        actions: [
+          if (_finding)
+            IconButton(
+              tooltip: 'Find',
+              icon: const Icon(Icons.search),
+              onPressed: () {
+                FocusScope.of(context).unfocus();
+                _find();
+              },
+            )
+          else if (open != null) ...[
+            if (hasEngineService)
+              IconButton(
+                tooltip: 'Find in this PDF',
+                icon: const Icon(Icons.search),
+                onPressed: () => setState(() => _finding = true),
+              ),
+            if (_hasMore)
+              IconButton(
+                tooltip: 'More',
+                icon: const Icon(Icons.more_vert),
+                onPressed: () => _more(open),
+              ),
+          ],
+        ],
+        jacket: _finding
+            ? found == 0
+                ? null
+                : _FoundBar(
+                    status: _findStatus,
+                    onPrevious: many ? () => _step(-1) : null,
+                    onNext: many ? () => _step(1) : null,
+                  )
+            : canGuard
+                ? JacketBar(
+                    JacketAction('Put on guard', _guard),
+                    ground: palette.field,
+                  )
+                : null,
+        child: open == null
+            ? Padding(
+                padding: const EdgeInsets.fromLTRB(
+                    Space.xl, Space.sm, Space.xl, Space.xl),
+                child: AspectRatio(
+                  aspectRatio: DressedPage.pageAspect,
+                  child: InPage(
+                    busy: true,
+                    title: openingLabel,
+                    action: phase is _Opening
+                        ? PageButton('Cancel', phase.cancel.cancel)
+                        : null,
+                  ),
                 ),
-                actions: [
-                  if (phase is _Open && hasEngineService)
-                    IconButton(
-                      tooltip: 'Find in this PDF',
-                      icon: const Icon(Icons.search),
-                      onPressed: () => setState(() => _finding = true),
-                    ),
-                ],
-              ),
-        body: SafeArea(
-          child: switch (phase) {
-            null || _Opening() => _Message(
-                busy: true,
-                title: openingLabel,
-                action: phase is _Opening
-                    ? _CancelButton(onPressed: phase.cancel.cancel)
-                    : null,
-              ),
-            _Refused(:final reason) =>
-              _Centered(child: DocumentRefusal(reason)),
-            _Stopped() => const _Message(
-                icon: Icons.stop_circle_outlined,
-                title: cancelledTitle,
-                body: cancelledBody,
-              ),
-            _Failed(:final kind) => _Message(
-                icon: Icons.error_outline,
-                title: failedTitle,
-                body: failureReason(kind),
-              ),
-            _Open() => _pagesView(phase),
-          },
-        ),
+              )
+            : _pagesView(open),
       ),
     );
   }
 
-  /// What the find bar says: how the search went, and which match is shown.
+  void _guard() => openGuard(
+        context,
+        path: _path,
+        name: widget.name ?? 'Document',
+        locked: _unlocked != null,
+      );
+
+  /// The entry as the library has it now; null once it is taken off the list.
+  LibraryDocument? get _document {
+    final id = widget.document?.id;
+    if (id == null) return null;
+    return ref
+        .read(libraryProvider)
+        .value
+        ?.documents
+        .where((document) => document.id == id)
+        .firstOrNull;
+  }
+
+  /// A paper opened with its password is not handed to the other tools: what
+  /// they make would have none.
+  bool get _canWork => widget.guard && hasEngineService && _unlocked == null;
+
+  bool get _hasMore => _canWork || widget.document != null;
+
+  Future<void> _more(_Open open) async {
+    final document = _document;
+    final count = open.store.pageCount;
+    final size = widget.size;
+    PickedPdf file() =>
+        PickedPdf.borrowed(_path, size: size ?? 0, name: widget.name);
+    final next = await showPaperSheet<Future<void> Function()>(
+      context,
+      title: _name,
+      note: [
+        count == 1 ? '1 page' : '$count pages',
+        if (size != null) formatSize(size),
+      ].join(' · '),
+      children: (sheet) {
+        PaperRow tool(String title, Widget Function() screen) => PaperRow(
+              title: title,
+              onTap: () => Navigator.of(sheet).pop(
+                () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(builder: (_) => screen()),
+                ),
+              ),
+            );
+        return [
+          if (_canWork) ...[
+            tool('Sign', () => SignScreen(file: file())),
+            tool('Organize pages', () => OrganizeScreen(file: file())),
+            tool('Convert', () => ConvertScreen(file: file())),
+          ],
+          if (document != null) ...paperListRows(sheet, context, ref, document),
+        ];
+      },
+    );
+    await next?.call();
+  }
+
+  Widget _findField(Palette palette) => TextField(
+        controller: _words,
+        autofocus: true,
+        textInputAction: TextInputAction.search,
+        // Words from a private document must not be learned by the keyboard.
+        autocorrect: false,
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
+        inputFormatters: [LengthLimitingTextInputFormatter(maxFindCharacters)],
+        onSubmitted: (_) => _find(),
+        cursorColor: palette.onField,
+        style: Theme.of(context)
+            .textTheme
+            .titleLarge
+            ?.copyWith(color: palette.onField),
+        decoration: InputDecoration(
+          hintText: 'Find a word',
+          hintStyle: Theme.of(context)
+              .textTheme
+              .titleLarge
+              ?.copyWith(color: palette.onField, fontWeight: FontWeight.w400),
+          contentPadding: EdgeInsets.zero,
+          constraints: const BoxConstraints(),
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+        ),
+      );
+
+  /// How the search went, and which match is shown.
   String get _findStatus {
     final failed = _findFailed;
     final found = _found;
@@ -648,54 +913,91 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
           : 'Something went wrong while searching.';
     }
     if (_search != null) return 'Searching…';
-    if (found == null) return 'Type what to find';
+    if (found == null) return '';
     final count = found.finds.length;
     if (count > 0) {
       return '${_match + 1} of $count${found.more ? '+' : ''}';
     }
     return found.pagesWithoutText == found.pageCount
-        ? 'This PDF has no text to search, as in a scan'
-        : 'Not found';
+        ? 'This PDF has no text to search, as in a scan.'
+        : 'Not found in this PDF.';
   }
 
-  Widget _findBar() {
+  /// Zoom and pages, under the pages.
+  Widget _pageControls(int count) {
     final palette = context.palette;
-    final many = (_found?.finds.length ?? 0) > 1;
-    return Row(
-      children: [
-        IconButton(
-          tooltip: 'Previous match',
-          icon: const Icon(Icons.keyboard_arrow_up),
-          onPressed: many ? () => _step(-1) : null,
+    return IconButtonTheme(
+      data: IconButtonThemeData(
+        style: IconButton.styleFrom(
+          foregroundColor: palette.onField,
+          disabledForegroundColor: palette.onField.withValues(alpha: 0.4),
+          shape: const RoundedRectangleBorder(),
+          minimumSize: const Size.square(tapTarget),
         ),
-        Expanded(
-          child: Semantics(
-            liveRegion: true,
-            child: Text(
-              _findStatus,
-              textAlign: TextAlign.center,
-              style: Theme.of(context)
-                  .textTheme
-                  .labelLarge
-                  ?.copyWith(color: palette.text),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: Space.sm),
+        child: Row(
+          children: [
+            IconButton(
+              tooltip: 'Zoom out',
+              icon: const Icon(Icons.zoom_out),
+              onPressed: _zoom > 1 ? () => _zoomBy(1 / zoomStep) : null,
             ),
-          ),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Previous page',
+              icon: const Icon(Icons.chevron_left),
+              onPressed: _current > 0 ? () => _goTo(_current - 1) : null,
+            ),
+            Flexible(
+              flex: 0,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: Space.xs),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Text(
+                    '${_current + 1} of $count',
+                    semanticsLabel: pageLabel(_current + 1, count),
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context)
+                        .textTheme
+                        .labelLarge
+                        ?.copyWith(color: palette.onField),
+                  ),
+                ),
+              ),
+            ),
+            IconButton(
+              tooltip: 'Next page',
+              icon: const Icon(Icons.chevron_right),
+              onPressed:
+                  _current < count - 1 ? () => _goTo(_current + 1) : null,
+            ),
+            const Spacer(),
+            IconButton(
+              tooltip: 'Zoom in',
+              icon: const Icon(Icons.zoom_in),
+              onPressed: _zoom < maxZoom ? () => _zoomBy(zoomStep) : null,
+            ),
+          ],
         ),
-        IconButton(
-          tooltip: 'Next match',
-          icon: const Icon(Icons.keyboard_arrow_down),
-          onPressed: many ? () => _step(1) : null,
-        ),
-      ],
+      ),
     );
   }
 
   Widget _pagesView(_Open open) {
     final palette = context.palette;
+    final status = _findStatus;
     final store = open.store;
     final count = store.pageCount;
     return Column(
       children: [
+        if (_finding && status.isNotEmpty && (_found?.finds ?? []).isEmpty)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(Space.xl, 0, Space.xl, Space.md),
+            child: Semantics(liveRegion: true, child: Text(status)),
+          ),
         Expanded(
           child: LayoutBuilder(
             builder: (context, constraints) {
@@ -718,10 +1020,18 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
                           key: _header,
                           width: constraints.maxWidth,
                           child: Padding(
-                            padding: const EdgeInsets.all(Space.lg),
+                            padding: EdgeInsets.fromLTRB(
+                              Space.xl,
+                              0,
+                              Space.xl,
+                              open.notices.isEmpty ? Space.sm : Space.lg,
+                            ),
                             child: open.notices.isEmpty
                                 ? const SizedBox.shrink()
-                                : DocumentNotices(open.notices),
+                                : DocumentNotices(
+                                    open.notices,
+                                    color: palette.onField,
+                                  ),
                           ),
                         ),
                       ),
@@ -731,7 +1041,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
                       delegate: SliverChildBuilderDelegate(
                         (context, index) => Padding(
                           padding: const EdgeInsets.fromLTRB(
-                              Space.lg, 0, Space.lg, Space.md),
+                              Space.xl, 0, Space.xl, Space.md),
                           child: _PageTile(
                             key: ValueKey(index),
                             store: store,
@@ -764,7 +1074,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
                   physics:
                       _zoom == 1 ? const NeverScrollableScrollPhysics() : null,
                   child: SizedBox(
-                    width: _widthAt(_zoom) + 2 * Space.lg,
+                    width: _widthAt(_zoom) + 2 * Space.xl,
                     height: constraints.maxHeight,
                     child: pages,
                   ),
@@ -773,59 +1083,9 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
             },
           ),
         ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            color: palette.surface,
-            border: Border(top: BorderSide(color: palette.outline)),
-          ),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: Space.sm),
-            child: _finding
-                ? _findBar()
-                : Row(
-                    children: [
-                      IconButton(
-                        tooltip: 'Zoom out',
-                        icon: const Icon(Icons.zoom_out),
-                        onPressed:
-                            _zoom > 1 ? () => _zoomBy(1 / zoomStep) : null,
-                      ),
-                      IconButton(
-                        tooltip: 'Previous page',
-                        icon: const Icon(Icons.chevron_left),
-                        onPressed:
-                            _current > 0 ? () => _goTo(_current - 1) : null,
-                      ),
-                      Expanded(
-                        child: Semantics(
-                          liveRegion: true,
-                          child: Text(
-                            pageLabel(_current + 1, count),
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
-                                ?.copyWith(color: palette.text),
-                          ),
-                        ),
-                      ),
-                      IconButton(
-                        tooltip: 'Next page',
-                        icon: const Icon(Icons.chevron_right),
-                        onPressed: _current < count - 1
-                            ? () => _goTo(_current + 1)
-                            : null,
-                      ),
-                      IconButton(
-                        tooltip: 'Zoom in',
-                        icon: const Icon(Icons.zoom_in),
-                        onPressed:
-                            _zoom < maxZoom ? () => _zoomBy(zoomStep) : null,
-                      ),
-                    ],
-                  ),
-          ),
-        ),
+        if (!_finding) _pageControls(count),
+        if (!_finding && !(widget.guard && hasEngineService))
+          SizedBox(height: MediaQuery.viewPaddingOf(context).bottom),
       ],
     );
   }
@@ -835,7 +1095,7 @@ class _ViewerScreenState extends ConsumerState<ViewerScreen>
 /// within the core's pixel cap.
 (int, int) renderBox(BuildContext context) {
   final media = MediaQuery.of(context);
-  final width = ((media.size.width - 2 * Space.lg) * media.devicePixelRatio)
+  final width = ((media.size.width - 2 * Space.xl) * media.devicePixelRatio)
       .floor()
       .clamp(1, 4096);
   final height = math.min(4096, maxRenderPixels ~/ width);
@@ -877,6 +1137,30 @@ class PageStore extends ChangeNotifier {
     required PageImage first,
   }) : aspectRatio = first.image.width / first.image.height {
     _images[0] = first;
+  }
+
+  /// Draws page 1 of [path], which tells how many pages there are. Throws
+  /// [BridgeError] if it can't.
+  static Future<PageStore> open(
+    ViewerBackend backend,
+    String path, {
+    required (int, int) box,
+    required ViewerCancel cancel,
+  }) async {
+    final first = await backend.render(
+      path,
+      page: 0,
+      maxWidth: box.$1,
+      maxHeight: box.$2,
+      cancel: cancel,
+    );
+    return PageStore(
+      backend: backend,
+      path: path,
+      box: box,
+      pageCount: first.pageCount,
+      first: first,
+    );
   }
 
   final ViewerBackend backend;
@@ -1082,11 +1366,10 @@ typedef _Mark = ({List<Rect> boxes, bool current});
 
 /// Marks matches on a page shown with [BoxFit.contain].
 class _MarkPainter extends CustomPainter {
-  const _MarkPainter(this.marks, this.page, this.color);
+  const _MarkPainter(this.marks, this.page);
 
   final List<_Mark> marks;
   final Size page;
-  final Color color;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1102,14 +1385,20 @@ class _MarkPainter extends CustomPainter {
           box.width * shown.width,
           box.height * shown.height,
         ).inflate(1);
-        canvas.drawRect(area, Paint()..color = color.withValues(alpha: 0.25));
+        // As a marker pen: the words stay black under it.
+        canvas.drawRect(
+          area,
+          Paint()
+            ..blendMode = BlendMode.multiply
+            ..color = mark.current ? Cloth.badge : const Color(0xFFFBE6B4),
+        );
         if (mark.current) {
           canvas.drawRect(
             area.inflate(1),
             Paint()
               ..style = PaintingStyle.stroke
               ..strokeWidth = 2
-              ..color = color,
+              ..color = Cloth.ink,
           );
         }
       }
@@ -1118,13 +1407,12 @@ class _MarkPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(_MarkPainter old) =>
-      old.marks != marks || old.page != page || old.color != color;
+      old.marks != marks || old.page != page;
 }
 
-/// One page in the list: its image, or what is happening to it. It holds
-/// its own handle to the image, so the store can release a page at any
-/// time without pulling pixels from under the screen.
-class _PageTile extends StatefulWidget {
+/// One page of the scroll, with the matches on it. Screen readers hear its
+/// text.
+class _PageTile extends StatelessWidget {
   const _PageTile({
     super.key,
     required this.store,
@@ -1143,201 +1431,90 @@ class _PageTile extends StatefulWidget {
   final List<_Mark> marks;
 
   @override
-  State<_PageTile> createState() => _PageTileState();
-}
-
-class _PageTileState extends State<_PageTile> {
-  PageImage? _source;
-  ui.Image? _image;
-
-  @override
-  void initState() {
-    super.initState();
-    widget.store.addListener(_changed);
-    _sync();
-  }
-
-  void _sync() {
-    final source = widget.store.image(widget.page);
-    if (identical(source, _source)) return;
-    _image?.dispose();
-    _source = source;
-    _image = source?.image.clone();
-  }
-
-  void _changed() {
-    if (mounted) setState(_sync);
-  }
-
-  @override
-  void dispose() {
-    widget.store.removeListener(_changed);
-    _image?.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final store = widget.store;
-    final page = widget.page;
-    final label = pageLabel(page + 1, store.pageCount);
-    final image = _image;
-    final source = _source;
-    if (image != null && source != null) {
-      return Semantics(
-        container: true,
-        image: true,
-        label: label,
-        value: source.text.isEmpty ? noPageText : source.text,
-        child: ExcludeSemantics(
-          child: GestureDetector(
-            onDoubleTapDown: (details) =>
-                widget.onDoubleTap(details.globalPosition),
-            // Without it, the double tap is not recognized at all.
-            onDoubleTap: () {},
-            child: CustomPaint(
-              foregroundPainter: widget.marks.isEmpty
-                  ? null
-                  : _MarkPainter(
-                      widget.marks,
-                      Size(image.width.toDouble(), image.height.toDouble()),
-                      context.palette.accent,
-                    ),
-              child: RawImage(
-                image: image,
-                fit: BoxFit.contain,
-                width: double.infinity,
-                height: double.infinity,
+  Widget build(BuildContext context) => StorePage(
+        store: store,
+        page: page,
+        builder: (context, image, text) => Semantics(
+          container: true,
+          image: true,
+          label: pageLabel(page + 1, store.pageCount),
+          value: text.isEmpty ? noPageText : text,
+          child: ExcludeSemantics(
+            child: GestureDetector(
+              onDoubleTapDown: (details) => onDoubleTap(details.globalPosition),
+              // Without it, the double tap is not recognized at all.
+              onDoubleTap: () {},
+              child: CustomPaint(
+                foregroundPainter: marks.isEmpty
+                    ? null
+                    : _MarkPainter(
+                        marks,
+                        Size(image.width.toDouble(), image.height.toDouble()),
+                      ),
+                child: RawImage(
+                  image: image,
+                  fit: BoxFit.contain,
+                  width: double.infinity,
+                  height: double.infinity,
+                ),
               ),
             ),
           ),
         ),
       );
-    }
-    final failed = store.isFailed(page);
-    if (failed || store.isStopped(page)) {
-      return _Message(
-        inPage: true,
-        icon: failed ? Icons.error_outline : Icons.stop_circle_outlined,
-        title: failed ? pageFailed : pageCancelled,
-        body: label,
-        action: OutlinedButton(
-          style: OutlinedButton.styleFrom(
-            foregroundColor: context.palette.text,
-            side: BorderSide(color: context.palette.outline),
-          ),
-          onPressed: () => store.retry(page),
-          child: Text(failed ? 'Try again' : 'Show page'),
-        ),
-      );
-    }
-    return _Message(
-      inPage: true,
-      busy: true,
-      title: 'Drawing ${label.toLowerCase()}…',
-      action: store.isRendering(page)
-          ? _CancelButton(onPressed: () => store.stop(page))
-          : null,
-    );
-  }
 }
 
-/// Stops what is in progress. In the text colour, which meets contrast in
-/// both themes.
-class _CancelButton extends StatelessWidget {
-  const _CancelButton({required this.onPressed});
-
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => TextButton(
-        style: TextButton.styleFrom(foregroundColor: context.palette.text),
-        onPressed: onPressed,
-        child: const Text('Cancel'),
-      );
-}
-
-class _Centered extends StatelessWidget {
-  const _Centered({required this.child});
-
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Center(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(Space.lg),
-          child: child,
-        ),
-      );
-}
-
-/// A state with no page: busy, stopped or failed.
-class _Message extends StatelessWidget {
-  const _Message({
-    required this.title,
-    this.body,
-    this.icon,
-    this.busy = false,
-    this.action,
-    this.inPage = false,
+/// Which of the places found is shown, and the way to the others.
+class _FoundBar extends StatelessWidget {
+  const _FoundBar({
+    required this.status,
+    required this.onPrevious,
+    required this.onNext,
   });
 
-  final String title;
-  final String? body;
-  final IconData? icon;
-  final bool busy;
-  final Widget? action;
-
-  /// Shown in place of a page in the list: on a page-coloured placeholder,
-  /// near its top, so it is in view as soon as the page starts to be.
-  final bool inPage;
+  final String status;
+  final VoidCallback? onPrevious;
+  final VoidCallback? onNext;
 
   @override
   Widget build(BuildContext context) {
     final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final content = Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (busy)
-          const CircularProgressIndicator()
-        else if (icon != null)
-          ExcludeSemantics(
-            child: Icon(icon, size: 40, color: palette.textSecondary),
-          ),
-        const SizedBox(height: Space.lg),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            title,
-            textAlign: TextAlign.center,
-            style: text.titleMedium?.copyWith(color: palette.text),
-          ),
+    Widget arrow(String tooltip, IconData icon, VoidCallback? onPressed) =>
+        IconButton(
+          tooltip: tooltip,
+          icon: Icon(icon, size: 28),
+          onPressed: onPressed,
+          color: palette.onField,
+          disabledColor: palette.onField.withValues(alpha: 0.5),
+          constraints: const BoxConstraints.tightFor(width: 56, height: 56),
+        );
+    return Material(
+      color: palette.field,
+      child: Padding(
+        padding: EdgeInsets.fromLTRB(
+          Space.xl,
+          Space.xs,
+          Space.sm,
+          Space.xs + MediaQuery.viewPaddingOf(context).bottom,
         ),
-        if (body != null) ...[
-          const SizedBox(height: Space.sm),
-          Text(
-            body!,
-            textAlign: TextAlign.center,
-            style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-          ),
-        ],
-        if (action != null) ...[
-          const SizedBox(height: Space.lg),
-          action!,
-        ],
-      ],
-    );
-    if (!inPage) return _Centered(child: content);
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: palette.surface,
-        border: Border.all(color: palette.outline),
-      ),
-      child: SingleChildScrollView(
-        padding:
-            const EdgeInsets.fromLTRB(Space.lg, Space.xxxl, Space.lg, Space.lg),
-        child: Center(child: content),
+        child: Row(
+          children: [
+            Expanded(
+              child: Semantics(
+                liveRegion: true,
+                child: Text(
+                  status,
+                  style: Theme.of(context)
+                      .textTheme
+                      .titleMedium
+                      ?.copyWith(color: palette.onField),
+                ),
+              ),
+            ),
+            arrow('Previous', Icons.keyboard_arrow_up, onPrevious),
+            arrow('Next', Icons.keyboard_arrow_down, onNext),
+          ],
+        ),
       ),
     );
   }

@@ -2,13 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:paperwarden/history/history.dart';
+import 'package:paperwarden/screens/history_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
 import 'package:paperwarden/theme/app_theme.dart';
-import 'package:paperwarden/widgets/grouped_list.dart';
+import 'package:paperwarden/widgets/paper.dart';
+
+import 'jacket_helpers.dart';
 
 /// An in-memory stand-in for the core's database, recording every change.
 class FakeHistory implements HistoryRepository {
-  FakeHistory({this.enabled = true, this.fileNames = true, this.count = 3});
+  FakeHistory({this.enabled = true, this.fileNames = true, this.count = 3}) {
+    for (var n = 1; n <= count; n++) {
+      saved.add(HistoryEntry(operation: 'Merge PDFs', name: 'P$n.pdf', at: 0));
+    }
+  }
 
   bool enabled;
   bool fileNames;
@@ -71,6 +78,9 @@ Future<void> _pump(
   HistoryRepository repository, {
   ThemeData? theme,
 }) async {
+  // Tall enough for the whole of Settings.
+  tester.view.physicalSize = const Size(2400, 6000);
+  addTearDown(tester.view.reset);
   await tester.pumpWidget(ProviderScope(
     overrides: [historyRepositoryProvider.overrideWithValue(repository)],
     child: MaterialApp(
@@ -81,7 +91,14 @@ Future<void> _pump(
   await tester.pumpAndSettle();
 }
 
-Finder _row(String title) => find.widgetWithText(ListRow, title);
+Finder _row(String title) => find.byWidgetPredicate(
+      (widget) => switch (widget) {
+        TickRow(title: final name) ||
+        PaperRow(title: final name) =>
+          name == title,
+        _ => false,
+      },
+    );
 
 /// Scrolls the row into view, then taps it.
 Future<void> _tapRow(WidgetTester tester, String title) async {
@@ -91,20 +108,22 @@ Future<void> _tapRow(WidgetTester tester, String title) async {
   await tester.pumpAndSettle();
 }
 
-Switch _switchIn(WidgetTester tester, String title) => tester.widget<Switch>(
-      find.descendant(of: _row(title), matching: find.byType(Switch)),
-    );
+TickRow _tick(WidgetTester tester, String title) =>
+    tester.widget<TickRow>(_row(title));
+
+/// Goes to the list of jobs, where it can be cleared.
+Future<void> _openList(WidgetTester tester) => _tapRow(tester, 'Job history');
 
 void main() {
   testWidgets('shows the current controls and entry count', (tester) async {
     await _pump(tester, FakeHistory(fileNames: false));
 
-    expect(_switchIn(tester, 'Keep job history').value, isTrue);
-    expect(_switchIn(tester, 'Include file names').value, isFalse);
-    expect(find.text('3 entries'), findsOneWidget);
+    expect(_tick(tester, 'Keep job history').on, isTrue);
+    expect(_tick(tester, 'Include file names').on, isFalse);
+    expect(tester.widget<PaperRow>(_row('Job history')).link, 'View');
   });
 
-  testWidgets('turning history off stores it and locks the names switch',
+  testWidgets('turning history off stores it and locks the names',
       (tester) async {
     final history = FakeHistory();
     await _pump(tester, history);
@@ -112,8 +131,8 @@ void main() {
     await _tapRow(tester, 'Keep job history');
 
     expect(history.calls, ['enabled=false']);
-    expect(_switchIn(tester, 'Keep job history').value, isFalse);
-    expect(_switchIn(tester, 'Include file names').onChanged, isNull);
+    expect(_tick(tester, 'Keep job history').on, isFalse);
+    expect(_tick(tester, 'Include file names').onChanged, isNull);
     await _tapRow(tester, 'Include file names');
     expect(history.calls, ['enabled=false'], reason: 'locked while off');
   });
@@ -122,50 +141,50 @@ void main() {
     final history = FakeHistory();
     await _pump(tester, history);
 
-    await tester.tap(find.descendant(
-      of: _row('Include file names'),
-      matching: find.byType(Switch),
-    ));
-    await tester.pumpAndSettle();
+    await _tapRow(tester, 'Include file names');
 
     expect(history.calls, ['fileNames=false']);
-    expect(_switchIn(tester, 'Include file names').value, isFalse);
+    expect(_tick(tester, 'Include file names').on, isFalse);
   });
 
   testWidgets('clearing asks first and can be cancelled', (tester) async {
     final history = FakeHistory();
     await _pump(tester, history);
 
-    await _tapRow(tester, 'Clear history');
-    expect(find.text('Clear job history?'), findsOneWidget);
-    await tester.tap(find.text('Cancel'));
+    await _openList(tester);
+    await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
+    expect(find.text('Clear job history?'), findsOneWidget);
+    await press(tester, 'Cancel');
 
     expect(history.calls, isEmpty);
-    expect(find.text('3 entries'), findsOneWidget);
+    expect(find.text('Merge PDFs'), findsNWidgets(3));
   });
 
   testWidgets('clearing empties the history and says so', (tester) async {
     final history = FakeHistory(count: 1);
     await _pump(tester, history);
-    expect(find.text('1 entry'), findsOneWidget);
-
-    await _tapRow(tester, 'Clear history');
+    await _openList(tester);
+    expect(find.text('P1'), findsOneWidget);
     await tester.tap(find.text('Clear'));
     await tester.pumpAndSettle();
+    await press(tester, 'Clear');
 
     expect(history.calls, ['clear']);
-    expect(find.text('No entries'), findsOneWidget);
+    expect(
+        find.text('What you save with a tool is listed here.'), findsOneWidget);
     expect(find.text('Job history cleared'), findsOneWidget);
+    await goBack(tester);
+    expect(tester.widget<PaperRow>(_row('Job history')).value, 'No entries');
   });
 
-  testWidgets('an empty history cannot be cleared', (tester) async {
+  testWidgets('an empty history has nothing to open or clear', (tester) async {
     final history = FakeHistory(count: 0);
     await _pump(tester, history);
 
-    await _tapRow(tester, 'Clear history');
+    await _openList(tester);
 
-    expect(find.text('Clear job history?'), findsNothing);
+    expect(find.byType(HistoryScreen), findsNothing);
     expect(history.calls, isEmpty);
   });
 
@@ -176,32 +195,32 @@ void main() {
       find.text('History settings are unavailable right now.'),
       findsOneWidget,
     );
-    expect(find.byType(Switch), findsNothing);
+    expect(_row('Keep job history'), findsNothing);
+    expect(_row('Include file names'), findsNothing);
   });
 
-  testWidgets('switch rows announce their state to screen readers',
+  testWidgets('the rows announce their state to screen readers',
       (tester) async {
     final semantics = tester.ensureSemantics();
     await _pump(tester, FakeHistory(fileNames: false));
+    await reveal(tester, _row('Keep job history'));
 
     expect(
-      tester.getSemantics(_row('Keep job history')),
+      tester.getSemantics(find.text('Keep job history')),
       isSemantics(
         isToggled: true,
         hasToggledState: true,
         isEnabled: true,
         hasEnabledState: true,
-        isButton: true,
         isFocusable: true,
         hasTapAction: true,
         hasFocusAction: true,
-        label: 'Keep job history\nRemember which tools you used and when, on '
-            'this device only.',
+        label: 'Keep job history\nWhich tools you used, and when',
       ),
     );
     expect(
-      tester.getSemantics(_row('Include file names')).label,
-      contains('removes names already saved'),
+      tester.getSemantics(find.text('Include file names')).label,
+      contains('also removes names already saved'),
     );
     semantics.dispose();
   });

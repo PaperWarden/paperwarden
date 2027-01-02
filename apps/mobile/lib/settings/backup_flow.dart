@@ -6,10 +6,17 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../documents/convert_backend.dart' show PictureFormat;
 import '../theme/palette.dart';
+import '../theme/text_size_provider.dart';
 import '../theme/theme_mode_provider.dart';
-import '../theme/tokens.dart';
+import '../theme/uniform_provider.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import 'picture_format.dart';
 import 'settings_backend.dart';
+import 'tool_pages.dart';
 
 /// The largest backup file read, in bytes: the core's limit
 /// (`MAX_BACKUP_BYTES`).
@@ -61,17 +68,13 @@ class BackupFiles {
 final backupFilesProvider = Provider<BackupFiles>((ref) => const BackupFiles());
 
 // Wording.
-const exportTitle = 'Export settings';
-const exportSubtitle = 'Settings and saved workflows, to a file you choose';
-const importTitle = 'Import settings';
-const importSubtitle = 'From a PaperWarden settings file';
-const exportedMessage = 'Settings exported';
+const exportedMessage = 'Settings saved';
 const exportFailedMessage = "The settings couldn't be saved.";
 const notStoredMessage =
-    "Settings can't be exported or imported: they aren't stored on this device.";
-const importPreviewTitle = 'Import these settings?';
+    "Settings can't be saved or restored: they aren't stored on this device.";
+const importPreviewTitle = 'Restore these settings?';
 const importNothingMessage = 'These settings match yours already.';
-const importFailedMessage = "The settings couldn't be imported.";
+const importFailedMessage = "The settings couldn't be restored.";
 const importFooter =
     'Nothing is deleted, and nothing in the file is run. Your documents, '
     'history and search index are not part of it.';
@@ -85,7 +88,7 @@ String refusalMessage(BackupRefusal refusal) => switch (refusal) {
             'PaperWarden first.',
       BackupRefusal.invalidEntry =>
         'This settings file has entries PaperWarden does not accept, so '
-            'nothing was imported.',
+            'nothing was restored.',
     };
 
 /// One change, in plain words.
@@ -101,20 +104,26 @@ String changeLine(BackupChange change) => switch (change.kind) {
 
 String _settingName(String key) => switch (key) {
       themeKey => 'Theme',
+      uniformKey => 'Uniform',
+      textSizeKey => 'Text size',
+      pictureFormatKey => 'Picture format',
+      toolPagesKey => "Show each tool's page first",
       _ => key,
     };
 
 String _value(String key, String? value) {
-  if (key == themeKey) {
-    for (final mode in ThemeMode.values) {
-      if (mode.name == value) return mode.label;
-    }
-  }
-  return value ?? '';
+  final known = switch (key) {
+    themeKey => {for (final mode in ThemeMode.values) mode.name: mode.label},
+    uniformKey => {for (final cloth in Uniform.values) cloth.name: cloth.label},
+    textSizeKey => {for (final size in TextSize.values) size.name: size.label},
+    pictureFormatKey => {
+        for (final format in PictureFormat.values) format.name: format.label,
+      },
+    toolPagesKey => const {'on': 'On', 'off': 'Off'},
+    _ => const <String, String>{},
+  };
+  return known[value] ?? value ?? '';
 }
-
-void _say(BuildContext context, String message) => ScaffoldMessenger.of(context)
-    .showSnackBar(SnackBar(content: Text(message)));
 
 /// Exports the settings to a file the user picks.
 Future<void> exportSettings(BuildContext context, WidgetRef ref) async {
@@ -122,17 +131,17 @@ Future<void> exportSettings(BuildContext context, WidgetRef ref) async {
   try {
     bytes = await ref.read(settingsProvider).exportBackup();
   } on UnsupportedError {
-    if (context.mounted) _say(context, notStoredMessage);
+    if (context.mounted) say(context, notStoredMessage);
     return;
   } on Object {
-    if (context.mounted) _say(context, exportFailedMessage);
+    if (context.mounted) say(context, exportFailedMessage);
     return;
   }
   try {
     final saved = await ref.read(backupFilesProvider).save(bytes);
-    if (saved && context.mounted) _say(context, exportedMessage);
+    if (saved && context.mounted) say(context, exportedMessage);
   } on Object {
-    if (context.mounted) _say(context, exportFailedMessage);
+    if (context.mounted) say(context, exportFailedMessage);
   }
 }
 
@@ -144,7 +153,7 @@ Future<void> importSettings(BuildContext context, WidgetRef ref) async {
     bytes = await ref.read(backupFilesProvider).open();
   } on PlatformException catch (error) {
     if (context.mounted) {
-      _say(
+      say(
         context,
         error.code == 'tooLarge'
             ? refusalMessage(BackupRefusal.tooLarge)
@@ -153,7 +162,7 @@ Future<void> importSettings(BuildContext context, WidgetRef ref) async {
     }
     return;
   } on Object {
-    if (context.mounted) _say(context, importFailedMessage);
+    if (context.mounted) say(context, importFailedMessage);
     return;
   }
   if (bytes == null || !context.mounted) return;
@@ -161,78 +170,55 @@ Future<void> importSettings(BuildContext context, WidgetRef ref) async {
   try {
     preview = await settings.previewBackup(bytes);
   } on UnsupportedError {
-    if (context.mounted) _say(context, notStoredMessage);
+    if (context.mounted) say(context, notStoredMessage);
     return;
   } on Object {
-    if (context.mounted) _say(context, importFailedMessage);
+    if (context.mounted) say(context, importFailedMessage);
     return;
   }
   if (!context.mounted) return;
   final refusal = preview.refusal;
   if (refusal != null) {
-    _say(context, refusalMessage(refusal));
+    say(context, refusalMessage(refusal));
     return;
   }
   if (preview.changes.isEmpty) {
-    _say(context, importNothingMessage);
+    say(context, importNothingMessage);
     return;
   }
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (context) => _ImportPreview(changes: preview.changes),
+  final confirmed = await showPaperSheet<bool>(
+    context,
+    title: importPreviewTitle,
+    children: (sheet) => [
+      for (final change in preview.changes)
+        PaperRow(title: changeLine(change), strong: false),
+      const Hint(importFooter),
+      LinkButton(
+        'Cancel',
+        onPressed: () => Navigator.of(sheet).pop(false),
+        alignment: Alignment.centerLeft,
+      ),
+    ],
+    jacket: (sheet) => JacketBar(
+      JacketAction('Restore', () => Navigator.of(sheet).pop(true)),
+    ),
   );
   if (confirmed != true || !context.mounted) return;
   try {
     final changed = await settings.applyBackup();
-    // Everything that reads a setting reads it again.
-    ref.invalidate(themeModeProvider);
+    // Everything that reads a setting reads it again, and the app icon
+    // follows the uniform.
+    ref
+      ..invalidate(themeModeProvider)
+      ..invalidate(textSizeProvider)
+      ..invalidate(pictureFormatProvider)
+      ..invalidate(toolPagesProvider)
+      ..invalidate(uniformProvider);
     if (context.mounted) {
-      _say(context,
-          changed == 1 ? '1 setting imported' : '$changed settings imported');
+      say(context,
+          changed == 1 ? '1 setting restored' : '$changed settings restored');
     }
   } on Object {
-    if (context.mounted) _say(context, importFailedMessage);
-  }
-}
-
-class _ImportPreview extends StatelessWidget {
-  const _ImportPreview({required this.changes});
-
-  final List<BackupChange> changes;
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    return AlertDialog(
-      title: const Text(importPreviewTitle),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            for (final change in changes) ...[
-              Text('•  ${changeLine(change)}',
-                  style: text.bodyMedium?.copyWith(color: palette.text)),
-              const SizedBox(height: Space.xs),
-            ],
-            const SizedBox(height: Space.sm),
-            Text(importFooter,
-                style: text.bodySmall?.copyWith(color: palette.textSecondary)),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: () => Navigator.of(context).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(true),
-          child: const Text('Import'),
-        ),
-      ],
-    );
+    if (context.mounted) say(context, importFailedMessage);
   }
 }

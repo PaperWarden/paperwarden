@@ -1,19 +1,21 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../documents/document_copy.dart';
 import '../documents/document_picker.dart';
 import '../documents/scan_backend.dart';
 import '../documents/viewer_backend.dart';
 import '../library/library.dart';
 import '../src/rust/api/probe.dart';
-import '../theme/palette.dart';
 import '../theme/tokens.dart';
-import '../widgets/tool_status.dart';
-import 'merge_screen.dart' show formatSize, saveFailedMessage, savedMessage;
+import '../widgets/file_picking.dart';
+import '../widgets/jacket.dart';
+import '../widgets/page_grid.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_drawing.dart';
+import '../widgets/tool_layouts.dart';
 import 'ocr_screen.dart' show imagePickerProvider;
-import 'viewer_screen.dart';
+import 'organize_screen.dart' show pagesCount;
 
 /// The core the scan screen uses. Tests override it.
 final scanBackendProvider = Provider<ScanBackend>((ref) => CoreScanBackend());
@@ -23,9 +25,6 @@ const straighteningTitle = 'Straightening the page…';
 
 /// Shown while the pages are combined.
 const combiningTitle = 'Making the PDF…';
-
-/// Shown when no camera app can take the photo.
-const noCameraMessage = 'No camera app is available. Choose an image instead.';
 
 /// Shown when the page limit is reached.
 const pageLimitMessage = 'A scan holds up to $maxScanPages pages.';
@@ -45,7 +44,7 @@ String scanFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.timedOut =>
         'Straightening took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device to scan this page.",
+        "There isn't enough space on this phone to scan this page.",
       _ => "Something went wrong with this photo. Try taking it again.",
     };
 
@@ -54,7 +53,7 @@ String combineFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.timedOut =>
         'Making the PDF took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device to make the PDF.",
+        "There isn't enough space on this phone to make the PDF.",
       _ => "Something went wrong while making the PDF. Try again.",
     };
 
@@ -91,38 +90,26 @@ final class _Working extends _Phase {
 }
 
 final class _Done extends _Phase {
-  const _Done(this.document);
+  const _Done(this.document, this.name);
   final ResultPdf document;
+
+  /// Named once: the screen can stay open past the minute.
+  final String name;
 }
 
-class _Page {
-  _Page(this.pdf);
-  final ResultPdf pdf;
-  PageImage? thumbnail;
-  var thumbnailFailed = false;
-  ViewerCancel? loading;
-
-  void dispose() {
-    loading?.cancel();
-    thumbnail?.dispose();
-  }
-}
-
-class _ScanScreenState extends ConsumerState<ScanScreen> {
+class _ScanScreenState extends ConsumerState<ScanScreen> with PicksFile {
   _Phase _phase = const _Pages();
-  final _pages = <_Page>[];
-  var _adding = false;
-  var _saving = false;
 
-  /// Read once: `dispose` still needs them, and `ref` is gone by then.
+  /// Each page is a PDF of its own until they are put together.
+  final _pages = <ResultPdf>[];
+
+  /// Read once: `dispose` still needs it, and `ref` is gone by then.
   late final ScanBackend _backend;
-  late final ViewerBackend _viewer;
 
   @override
   void initState() {
     super.initState();
     _backend = ref.read(scanBackendProvider);
-    _viewer = ref.read(viewerBackendProvider);
   }
 
   @override
@@ -130,38 +117,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     final phase = _phase;
     if (phase is _Working) phase.cancel.cancel();
     _discardDocument();
-    for (final page in _pages) {
-      page.dispose();
-      _backend.discard(page.pdf);
-    }
+    _pages.forEach(_backend.discard);
     super.dispose();
   }
 
-  void _show(String message) => ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
-
   /// Adds a page from the camera, or from a picked image.
   Future<void> _add({required bool camera}) async {
-    if (_pages.length >= maxScanPages) return _show(pageLimitMessage);
-    setState(() => _adding = true);
-    final picker = ref.read(imagePickerProvider);
-    final result = await (camera ? picker.takePhoto() : picker.pick());
-    if (!mounted) {
-      if (result is PickedPdf) result.release();
-      return;
-    }
-    setState(() => _adding = false);
-    switch (result) {
-      case PickedPdf():
-        await _scan(result);
-      case PickCancelled():
-        break;
-      case PickFailed(:final reason):
-        _show(camera && reason == PickFailure.unavailable
-            ? noCameraMessage
-            : pickFailureMessage(reason));
-    }
+    final photo =
+        await pickFile(picker: ref.read(imagePickerProvider), photo: camera);
+    if (photo != null) await _scan(photo);
   }
 
   Future<void> _scan(PickedPdf photo) async {
@@ -170,17 +134,15 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     try {
       final pdf = await _backend.scan(photo.path, cancel);
       if (!mounted) return _backend.discard(pdf);
-      final page = _Page(pdf);
       setState(() {
-        _pages.add(page);
+        _pages.add(pdf);
         _phase = const _Pages();
       });
-      _loadThumbnail(page);
     } on BridgeError catch (error) {
       if (!mounted) return;
       setState(() => _phase = const _Pages());
       if (error.kind != BridgeErrorKind.cancelled) {
-        _show(scanFailureReason(error.kind));
+        say(context, scanFailureReason(error.kind));
       }
     } finally {
       // The photo is not needed once its page is made.
@@ -188,51 +150,14 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     }
   }
 
-  Future<void> _loadThumbnail(_Page page) async {
-    final cancel = ViewerCancel();
-    page.loading = cancel;
-    final ratio = MediaQuery.devicePixelRatioOf(context);
-    try {
-      final image = await _viewer.render(
-        page.pdf.path,
-        page: 0,
-        maxWidth: (60 * ratio).round(),
-        maxHeight: (80 * ratio).round(),
-        cancel: cancel,
-      );
-      if (!mounted || cancel.isCancelled || !_pages.contains(page)) {
-        image.dispose();
-        return;
-      }
-      setState(() {
-        page.thumbnail = image;
-        page.loading = null;
-      });
-    } on BridgeError {
-      if (!mounted || cancel.isCancelled || !_pages.contains(page)) return;
-      setState(() {
-        page.thumbnailFailed = true;
-        page.loading = null;
-      });
-    }
+  void _remove(int index) {
+    final page = _pages[index];
+    setState(() => _pages.removeAt(index));
+    _backend.discard(page);
   }
 
-  void _remove(_Page page) {
-    setState(() => _pages.remove(page));
-    page.dispose();
-    _backend.discard(page.pdf);
-  }
-
-  void _move(_Page page, int by) {
-    final from = _pages.indexOf(page);
-    final to = from + by;
-    if (from < 0 || to < 0 || to >= _pages.length) return;
-    setState(() {
-      _pages
-        ..removeAt(from)
-        ..insert(to, page);
-    });
-  }
+  void _move(int from, int to) =>
+      setState(() => _pages.insert(to, _pages.removeAt(from)));
 
   Future<void> _makePdf() async {
     final cancel = ViewerCancel();
@@ -240,11 +165,12 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     _Phase next = const _Pages();
     try {
       next = _Done(
-        await _backend.combine([for (final page in _pages) page.pdf], cancel),
+        await _backend.combine([..._pages], cancel),
+        scanFileName(DateTime.now()),
       );
     } on BridgeError catch (error) {
       if (mounted && error.kind != BridgeErrorKind.cancelled) {
-        _show(combineFailureReason(error.kind));
+        say(context, combineFailureReason(error.kind));
       }
     }
     if (!mounted) {
@@ -257,7 +183,7 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
   /// Deletes [document] unless it is one of the pages, which stay until
   /// removed.
   void _discard(ResultPdf document) {
-    if (_pages.any((page) => identical(page.pdf, document))) return;
+    if (_pages.any((page) => identical(page, document))) return;
     _backend.discard(document);
   }
 
@@ -266,309 +192,129 @@ class _ScanScreenState extends ConsumerState<ScanScreen> {
     if (phase is _Done) _discard(phase.document);
   }
 
-  Future<void> _save(ResultPdf document) async {
-    setState(() => _saving = true);
-    String? message;
-    // Named once: the save dialog can stay open past the minute.
-    final name = scanFileName(DateTime.now());
-    try {
-      if (await _backend.save(document, name)) {
-        message = savedMessage;
-        noteSaved(ref, 'Scan', name, source: LibrarySource.scanned);
-      }
-    } on PlatformException {
-      message = saveFailedMessage;
-    }
-    if (!mounted) return;
-    setState(() => _saving = false);
-    if (message != null) _show(message);
-  }
-
-  void _view(ResultPdf document) => Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ViewerScreen(
-            path: document.path,
-            name: scanFileName(DateTime.now()),
-          ),
-        ),
-      );
-
   void _backToPages() {
     _discardDocument();
     setState(() => _phase = const _Pages());
   }
 
-  void _startOver() {
-    _discardDocument();
-    for (final page in _pages) {
-      page.dispose();
-      _backend.discard(page.pdf);
-    }
-    setState(() {
-      _pages.clear();
-      _phase = const _Pages();
-    });
+  Future<void> _askLeave() async {
+    final leave = await askOnPaper(
+      context,
+      title: 'Leave without saving?',
+      message: _pages.length == 1
+          ? 'The page you scanned will be deleted.'
+          : 'The ${_pages.length} pages you scanned will be deleted.',
+      yes: 'Stay',
+      no: 'Leave',
+    );
+    if (leave == false && mounted) Navigator.of(context).pop();
   }
 
   @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final phase = _phase;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: const Text('Scan')),
-      body: SafeArea(
-        child: switch (phase) {
-          _Pages() => _pagesView(context),
-          _Working(:final title, :final cancel) => ToolStatus(
-              busy: true,
-              title: title,
-              action: TextButton(
-                style: TextButton.styleFrom(foregroundColor: palette.text),
-                onPressed: cancel.cancel,
-                child: const Text('Cancel'),
+  Widget build(BuildContext context) => switch (_phase) {
+        _Pages() => _pages.isEmpty
+            ? ToolStart(
+                title: 'Scan',
+                message: 'Photograph each page on a darker surface, in even '
+                    'light. PaperWarden straightens it for you.',
+                drawing: ToolDrawing.scan,
+                action: JacketAction(
+                  'Take photo',
+                  picking ? null : () => _add(camera: true),
+                ),
+                second: JacketAction(
+                  useImageLabel,
+                  picking ? null : () => _add(camera: false),
+                ),
+              )
+            : PopScope(
+                canPop: false,
+                onPopInvokedWithResult: (popped, _) {
+                  if (!popped) _askLeave();
+                },
+                child: _pagesView(context),
               ),
-            ),
-          _Done(:final document) => _done(context, document),
-        },
-      ),
-    );
-  }
+        _Working(:final title, :final cancel) => ToolWorking(
+            tool: 'Scan',
+            status: title,
+            path: _pages.firstOrNull?.path,
+            onCancel: cancel.cancel,
+          ),
+        _Done(:final document, :final name) => ToolDone(
+            tool: 'Scan',
+            title: _pages.length == 1
+                ? 'Your page is a PDF'
+                : 'Your pages are one PDF',
+            result: document,
+            name: name,
+            save: _backend.save,
+            noteAs: 'Scan',
+            source: LibrarySource.scanned,
+            detail: pagesCount(_pages.length),
+            original: false,
+            onBack: _backToPages,
+            backLabel: 'Back to the pages',
+          ),
+      };
 
   Widget _pagesView(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
     final full = _pages.length >= maxScanPages;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: _pages.isEmpty
-              ? ListView(
-                  padding: const EdgeInsets.all(Space.lg),
-                  children: [
-                    Text(
-                      'Take a photo of each page, or choose photos you '
-                      'already have. PaperWarden finds the page, straightens '
-                      'it and evens out the light, on this device, and makes '
-                      'one PDF.',
-                      style: text.bodyMedium
-                          ?.copyWith(color: palette.textSecondary),
-                    ),
-                    const SizedBox(height: Space.md),
-                    Text(
-                      'Best results: the whole page in view, on a darker '
-                      'surface, in even light.',
-                      style: text.bodyMedium
-                          ?.copyWith(color: palette.textSecondary),
-                    ),
-                    const SizedBox(height: Space.xl),
-                    Icon(Icons.photo_camera_outlined,
-                        size: 48, color: palette.textSecondary),
-                  ],
-                )
-              : ListView.separated(
-                  padding: const EdgeInsets.all(Space.lg),
-                  itemCount: _pages.length,
-                  separatorBuilder: (_, __) => const SizedBox(height: Space.sm),
-                  itemBuilder: (context, index) =>
-                      _pageTile(context, _pages[index], index),
-                ),
-        ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(Space.lg, 0, Space.lg, Space.lg),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (full) ...[
-                Text(
-                  pageLimitMessage,
-                  textAlign: TextAlign.center,
-                  style: text.bodySmall?.copyWith(color: palette.textSecondary),
-                ),
-                const SizedBox(height: Space.sm),
-              ],
-              Row(
-                children: [
-                  Expanded(
-                    child: _pages.isEmpty
-                        ? FilledButton.icon(
-                            onPressed: _adding || full
-                                ? null
-                                : () => _add(camera: true),
-                            icon: const Icon(Icons.photo_camera_outlined),
-                            label: const Text('Take photo'),
-                          )
-                        : OutlinedButton.icon(
-                            onPressed: _adding || full
-                                ? null
-                                : () => _add(camera: true),
-                            icon: const Icon(Icons.photo_camera_outlined),
-                            label: const Text('Take photo'),
-                          ),
-                  ),
-                  const SizedBox(width: Space.md),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed:
-                          _adding || full ? null : () => _add(camera: false),
-                      icon: const Icon(Icons.image_outlined),
-                      label: const Text('Choose image'),
-                    ),
-                  ),
-                ],
-              ),
-              if (_pages.isNotEmpty) ...[
-                const SizedBox(height: Space.sm),
-                FilledButton.icon(
-                  onPressed: _makePdf,
-                  icon: const Icon(Icons.picture_as_pdf_outlined),
-                  label: Text(_pages.length == 1
-                      ? 'Make PDF (1 page)'
-                      : 'Make PDF (${_pages.length} pages)'),
-                ),
-              ],
-            ],
-          ),
+    return SheetScreen(
+      title: '${pagesCount(_pages.length)} scanned',
+      actions: [
+        LinkButton(
+          'Add a page',
+          onPressed: picking || full ? null : () => _add(camera: true),
         ),
       ],
-    );
-  }
-
-  Widget _pageTile(BuildContext context, _Page page, int index) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final thumbnail = page.thumbnail;
-    final number = index + 1;
-    return Card(
-      color: palette.surface,
-      margin: EdgeInsets.zero,
-      child: Padding(
-        padding: const EdgeInsets.all(Space.md),
-        child: Row(
-          children: [
-            SizedBox(
-              width: 60,
-              height: 80,
-              child: thumbnail != null
-                  ? ExcludeSemantics(
-                      child: Center(
-                        child: DecoratedBox(
-                          // A white page on a white card: the outline is
-                          // its edge, drawn over the page's own pixels.
-                          position: DecorationPosition.foreground,
-                          decoration: BoxDecoration(
-                            border: Border.all(
-                              color: palette.textSecondary,
-                              width: 0.5,
-                            ),
-                          ),
-                          child: RawImage(
-                            image: thumbnail.image,
-                            scale: MediaQuery.devicePixelRatioOf(context),
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                      ),
-                    )
-                  : page.thumbnailFailed
-                      ? Icon(Icons.error_outline, color: palette.textSecondary)
-                      : const Center(
-                          child: SizedBox.square(
-                            dimension: 24,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        ),
-            ),
-            const SizedBox(width: Space.md),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Page $number',
-                    style: text.titleSmall?.copyWith(color: palette.text),
-                  ),
-                  Text(
-                    formatSize(page.pdf.bytes),
-                    style:
-                        text.bodySmall?.copyWith(color: palette.textSecondary),
-                  ),
-                ],
-              ),
-            ),
-            if (_pages.length > 1) ...[
-              IconButton(
-                tooltip: 'Move page $number up',
-                onPressed: index == 0 ? null : () => _move(page, -1),
-                icon: const Icon(Icons.arrow_upward),
-              ),
-              IconButton(
-                tooltip: 'Move page $number down',
-                onPressed:
-                    index == _pages.length - 1 ? null : () => _move(page, 1),
-                icon: const Icon(Icons.arrow_downward),
-              ),
-            ],
-            IconButton(
-              tooltip: 'Remove page $number',
-              onPressed: () => _remove(page),
-              icon: const Icon(Icons.delete_outline),
-            ),
-          ],
-        ),
+      jacket: JacketBar(
+        JacketAction('Make PDF', _makePdf),
       ),
-    );
-  }
-
-  Widget _done(BuildContext context, ResultPdf document) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
-    final count = _pages.length;
-    return ListView(
-      padding: const EdgeInsets.all(Space.lg),
-      children: [
-        Icon(Icons.check_circle_outline, size: 48, color: palette.accent),
-        const SizedBox(height: Space.md),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            count == 1
-                ? 'Your 1-page PDF is ready'
-                : 'Your $count-page PDF is ready',
-            textAlign: TextAlign.center,
-            style: text.titleLarge?.copyWith(color: palette.text),
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.only(top: Space.sm),
+          sliver: SliverGrid.builder(
+            gridDelegate: pageGridDelegate(context),
+            itemCount: _pages.length,
+            itemBuilder: (context, index) => MovablePage(
+              index: index,
+              onMove: _move,
+              child: PageChoice(
+                label: '${index + 1}',
+                semanticLabel: 'Page ${index + 1}',
+                onTap: () => showPageActions(
+                  context,
+                  index: index,
+                  count: _pages.length,
+                  onMove: _move,
+                  onRemove: _remove,
+                ),
+                child: MadePage(_pages[index].path),
+              ),
+            ),
           ),
         ),
-        const SizedBox(height: Space.xs),
-        Text(
-          '${formatSize(document.bytes)}. Save it to keep it: it is deleted '
-          'when you leave this screen.',
-          textAlign: TextAlign.center,
-          style: text.bodyMedium?.copyWith(color: palette.textSecondary),
-        ),
-        const SizedBox(height: Space.xl),
-        FilledButton.icon(
-          onPressed: _saving ? null : () => _save(document),
-          icon: const Icon(Icons.save_alt),
-          label: const Text('Save to device'),
-        ),
-        const SizedBox(height: Space.sm),
-        OutlinedButton.icon(
-          onPressed: () => _view(document),
-          icon: const Icon(Icons.visibility_outlined),
-          label: const Text('View'),
-        ),
-        const SizedBox(height: Space.sm),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: _backToPages,
-          child: const Text('Back to pages'),
-        ),
-        TextButton(
-          style: TextButton.styleFrom(foregroundColor: palette.text),
-          onPressed: _startOver,
-          child: const Text('Start a new scan'),
+        SliverToBoxAdapter(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Hint(
+                full
+                    ? pageLimitMessage
+                    : _pages.length == 1
+                        ? 'Tap the page to remove it.'
+                        : 'Hold and drag to change the order, or tap a page to '
+                            'move or remove it.',
+                top: Space.xl,
+              ),
+              if (!full)
+                LinkButton(
+                  'Add an image instead',
+                  onPressed: picking ? null : () => _add(camera: false),
+                  alignment: Alignment.centerLeft,
+                ),
+            ],
+          ),
         ),
       ],
     );

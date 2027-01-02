@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
  * a document the user's library remembers (ADR-0009); `openKept` copies such
  * a document again, the same way.
  *
- * `pickPdfs` (Batch) does the same for several files at once: one prepared
+ * `pickPdfs` does the same for several files at once: one prepared
  * destination each, and never more files than destinations.
  *
  * A photo from the camera (#117) takes the same path: the system camera app
@@ -69,15 +69,8 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         if (destination == null || maxBytes == null || maxBytes <= 0 || !isPrepared(destination)) {
             return result.error("invalid", "not a prepared destination", null)
         }
-        // Hints for the picker only; the core checks what the file is.
-        val types = call.argument<List<String>>("mimeTypes") ?: listOf("application/pdf")
-        if (types.isEmpty() || !PICKABLE.containsAll(types)) {
-            return result.error("invalid", "not a type PaperWarden opens", null)
-        }
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType(types.singleOrNull() ?: "*/*")
-        if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+        val intent = openIntent(call)
+            ?: return result.error("invalid", "not a type PaperWarden opens", null)
         pending = Pending(destination, maxBytes, result)
         try {
             activity.startActivityForResult(intent, REQUEST)
@@ -85,6 +78,18 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
             pending = null
             result.error("unavailable", "no document picker", null)
         }
+    }
+
+    /** The picker for the asked types, or null if PaperWarden does not open one. */
+    private fun openIntent(call: MethodCall): Intent? {
+        // Hints for the picker only; the core checks what the file is.
+        val types = call.argument<List<String>>("mimeTypes") ?: listOf("application/pdf")
+        if (types.isEmpty() || !PICKABLE.containsAll(types)) return null
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType(types.singleOrNull() ?: "*/*")
+        if (types.size > 1) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+        return intent
     }
 
     private fun pickSeveral(call: MethodCall, result: MethodChannel.Result) {
@@ -96,10 +101,9 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         ) {
             return result.error("invalid", "not prepared destinations", null)
         }
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT)
-            .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/pdf")
-            .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        val intent = openIntent(call)
+            ?: return result.error("invalid", "not a type PaperWarden opens", null)
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
         pending = Pending(destinations.first(), maxBytes, result, destinations)
         try {
             activity.startActivityForResult(intent, REQUEST)
@@ -119,7 +123,8 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         // Only what the user picked and the library kept, never any other address.
         if (!kept.isKept(uri)) return result.success(mapOf("result" to UNREADABLE))
         copies.execute {
-            val answer = copy(uri, Pending(destination, maxBytes, result))
+            // Already kept, so it is not "the last picked" that is kept next.
+            val answer = copy(uri, Pending(destination, maxBytes, result), remember = false)
             main.post { result.success(answer) }
         }
     }
@@ -227,7 +232,7 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         copies.shutdown()
     }
 
-    private fun copy(uri: Uri, request: Pending): Map<String, Any?> {
+    private fun copy(uri: Uri, request: Pending, remember: Boolean = true): Map<String, Any?> {
         val outcome = try {
             activity.contentResolver.openInputStream(uri)?.use { input ->
                 FileOutputStream(request.destination).use { output ->
@@ -239,7 +244,7 @@ class PdfPicker(private val activity: Activity, private val kept: KeptFiles) {
         } catch (error: SecurityException) {
             UNREADABLE
         }
-        if (outcome == "picked") kept.last = uri
+        if (remember && outcome == "picked") kept.last = uri
         return mapOf("result" to outcome, "name" to kept.displayName(uri))
     }
 

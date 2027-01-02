@@ -3,16 +3,20 @@ import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:paperwarden/widgets/first_page.dart';
+import 'package:paperwarden/widgets/password_field.dart';
+import 'package:paperwarden/widgets/tool_layouts.dart';
 import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/documents/pdf_tools_backend.dart';
 import 'package:paperwarden/documents/viewer_backend.dart';
-import 'package:paperwarden/screens/merge_screen.dart' show savedMessage;
 import 'package:paperwarden/screens/pdf_tool_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart';
 import 'package:paperwarden/src/rust/api/document.dart';
 import 'package:paperwarden/src/rust/api/probe.dart';
 import 'package:paperwarden/src/rust/api/transform.dart';
 import 'package:paperwarden/theme/app_theme.dart';
+
+import 'jacket_helpers.dart';
 
 class _FakeCopy implements PrivateCopy {
   _FakeCopy(this.destination);
@@ -164,9 +168,8 @@ void main() {
     return viewer;
   }
 
-  Finder action(PdfTool tool) => find.widgetWithText(FilledButton, tool.action);
   bool enabled(WidgetTester tester, PdfTool tool) =>
-      tester.widget<FilledButton>(action(tool)).onPressed != null;
+      canPress(tester, tool.action);
 
   test('result names keep the original name', () {
     expect(
@@ -178,20 +181,20 @@ void main() {
 
   testWidgets('rotate: all pages by default, then some pages', (tester) async {
     final viewer = await show(tester, PdfTool.rotate);
-    expect(viewer.renders, 1);
-    expect(find.textContaining('7 pages'), findsOneWidget);
+    expect(viewer.renders, greaterThan(0));
+    expect(find.text('All pages'), findsOneWidget);
     expect(enabled(tester, PdfTool.rotate), isTrue);
 
     await tester.tap(find.text('180°'));
-    await tester.tap(action(PdfTool.rotate));
-    await tester.pumpAndSettle();
+    await press(tester, PdfTool.rotate.action);
     var sent = backend.transforms.single;
     expect(sent.kind, PdfTransformKind.rotate);
     expect(sent.quarterTurns, 2);
     expect((sent.firstPage, sent.lastPage), (1, null));
     expect(find.text(PdfTool.rotate.done), findsOneWidget);
 
-    await tester.tap(find.widgetWithText(TextButton, 'Back'));
+    await tester.ensureVisible(find.text('Back'));
+    await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
     expect(backend.discarded, hasLength(1));
     await tester.tap(find.text('Some pages'));
@@ -203,8 +206,7 @@ void main() {
     expect(enabled(tester, PdfTool.rotate), isFalse);
     await tester.enterText(find.widgetWithText(TextField, 'To page'), '4');
     await tester.pump();
-    await tester.tap(action(PdfTool.rotate));
-    await tester.pumpAndSettle();
+    await press(tester, PdfTool.rotate.action);
     sent = backend.transforms.last;
     expect((sent.firstPage, sent.lastPage), (2, 4));
   });
@@ -220,52 +222,50 @@ void main() {
         '1');
     await tester.enterText(find.widgetWithText(TextField, 'From page'), '3');
     await tester.pump();
-    await tester.tap(action(PdfTool.extract));
-    await tester.pumpAndSettle();
+    await press(tester, 'Extract 5 pages');
     final sent = backend.transforms.single;
     expect(sent.kind, PdfTransformKind.extract);
     expect((sent.firstPage, sent.lastPage), (3, 7));
 
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Save to device');
     expect(backend.saved, ['Report (pages).pdf']);
     expect(find.text(savedMessage), findsOneWidget);
   });
 
-  testWidgets('add password: both fields must match; the copy is not viewed',
+  testWidgets('add password: both fields must match; the copy is not drawn',
       (tester) async {
-    final viewer = await show(tester, PdfTool.protect);
-    expect(viewer.renders, 0, reason: 'no page count is needed');
+    await show(tester, PdfTool.protect);
     expect(enabled(tester, PdfTool.protect), isFalse);
 
     await tester.enterText(find.widgetWithText(TextField, 'Password'), 'pw1');
     await tester.enterText(
-        find.widgetWithText(TextField, 'Confirm password'), 'pw2');
+        find.widgetWithText(TextField, 'Type it again'), 'pw2');
     await tester.pump();
-    expect(find.text("The passwords don't match"), findsOneWidget);
+    expect(find.text(passwordsDiffer), findsOneWidget);
     expect(enabled(tester, PdfTool.protect), isFalse);
 
     await tester.enterText(
-        find.widgetWithText(TextField, 'Confirm password'), 'pw1');
+        find.widgetWithText(TextField, 'Type it again'), 'pw1');
     await tester.pump();
-    await tester.tap(action(PdfTool.protect));
-    await tester.pumpAndSettle();
+    await press(tester, PdfTool.protect.action);
     final sent = backend.transforms.single;
     expect(sent.kind, PdfTransformKind.encrypt);
     expect((sent.password, sent.ownerPassword), ('pw1', 'pw1'));
     expect(find.text(PdfTool.protect.done), findsOneWidget);
-    expect(find.text('View'), findsNothing);
+    expect(find.byType(PagePicture), findsNothing);
   });
 
   testWidgets('remove password: a wrong password says so', (tester) async {
     await show(tester, PdfTool.unlock);
     backend.failWith = BridgeErrorKind.engineFailed;
     await tester.enterText(find.widgetWithText(TextField, 'Password'), 'nope');
-    await tester.tap(action(PdfTool.unlock));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await press(tester, PdfTool.unlock.action);
     expect(backend.transforms.single.kind, PdfTransformKind.decrypt);
-    expect(find.text(toolFailedTitle(PdfTool.unlock)), findsOneWidget);
+    // It can be typed again right there.
     expect(find.textContaining('password may be wrong'), findsOneWidget);
+    expect(enabled(tester, PdfTool.unlock), isTrue);
+    expect(find.text(PdfTool.unlock.done), findsNothing);
   });
 
   testWidgets('a PDF that cannot be drawn cannot be rotated', (tester) async {
@@ -277,24 +277,20 @@ void main() {
   testWidgets('leaving releases the copy and deletes the result',
       (tester) async {
     await show(tester, PdfTool.repair);
-    await tester.tap(action(PdfTool.repair));
-    await tester.pumpAndSettle();
+    await press(tester, PdfTool.repair.action);
     expect(backend.transforms.single.kind, PdfTransformKind.rewrite);
 
-    await tester.pageBack();
-    await tester.pumpAndSettle();
+    await goBack(tester, answer: 'Leave');
     expect(backend.discarded, hasLength(1));
     expect(copy.closed, 1);
   });
 
   test('the compressed summary says how much smaller', () {
-    expect(compressedSummary(4 << 20, 1 << 20),
-        'Was 4.0 MB, now 1.0 MB: 75% smaller.');
-    expect(compressedSummary(100000, 99990),
-        'Was 98 KB, now 98 KB: less than 1% smaller.');
-    expect(compressedSummary(4096, 4096), isNull);
-    expect(compressedSummary(4096, 5000), isNull);
-    expect(compressedSummary(0, 0), isNull);
+    expect(compressedShare(4 << 20, 1 << 20), '75%');
+    expect(compressedShare(100000, 99990), 'Less than 1%');
+    expect(compressedShare(4096, 4096), isNull);
+    expect(compressedShare(4096, 5000), isNull);
+    expect(compressedShare(0, 0), isNull);
   });
 
   testWidgets('compressing sends the chosen size and shows the saving',
@@ -305,17 +301,16 @@ void main() {
 
     await tester.tap(find.text('Smallest'));
     await tester.pumpAndSettle();
-    await tester.tap(action(PdfTool.compress));
-    await tester.pumpAndSettle();
+    await press(tester, PdfTool.compress.action);
     final sent = backend.transforms.single;
     expect(sent.kind, PdfTransformKind.compress);
     expect(sent.compressLevel, PdfCompressLevel.smallest);
 
     expect(find.text(PdfTool.compress.done), findsOneWidget);
-    expect(find.textContaining('Was 4 KB, now 2 KB: 50% smaller.'),
-        findsOneWidget);
-    await tester.tap(find.text('Save to device'));
-    await tester.pumpAndSettle();
+    expect(factOf(tester, 'Was'), '4 KB');
+    expect(factOf(tester, 'Now'), '2 KB');
+    expect(factOf(tester, 'Saved'), '50%');
+    await press(tester, 'Save to device');
     expect(backend.saved, ['Report (compressed).pdf']);
   });
 
@@ -323,16 +318,14 @@ void main() {
       (tester) async {
     backend.resultBytes = 4096;
     await show(tester, PdfTool.compress);
-    await tester.tap(action(PdfTool.compress));
-    await tester.pumpAndSettle();
+    await press(tester, PdfTool.compress.action);
     expect(backend.transforms.single.compressLevel, PdfCompressLevel.balanced);
 
     expect(find.text(notSmallerTitle), findsOneWidget);
     expect(find.text('Save to device'), findsNothing);
     expect(find.text('View'), findsNothing);
-    await tester.tap(find.text('Back'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Back');
     expect(backend.discarded, hasLength(1));
-    expect(action(PdfTool.compress), findsOneWidget);
+    expect(jacketButton(PdfTool.compress.action), findsOneWidget);
   });
 }

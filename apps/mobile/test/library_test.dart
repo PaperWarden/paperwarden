@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -6,21 +9,26 @@ import 'package:paperwarden/documents/document_picker.dart';
 import 'package:paperwarden/history/history.dart';
 import 'package:paperwarden/library/document_list.dart';
 import 'package:paperwarden/library/library.dart';
-import 'package:paperwarden/screens/files_screen.dart';
+import 'package:paperwarden/screens/all_papers_screen.dart';
 import 'package:paperwarden/screens/history_screen.dart';
-import 'package:paperwarden/screens/home_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
+import 'package:paperwarden/screens/tools_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart';
 import 'package:paperwarden/theme/app_theme.dart';
-import 'package:paperwarden/widgets/grouped_list.dart';
+import 'package:paperwarden/screens/papers_screen.dart';
+import 'package:paperwarden/widgets/first_page.dart';
+import 'package:paperwarden/widgets/jacket.dart';
+import 'package:paperwarden/widgets/paper.dart';
 
 import 'history_settings_test.dart' show FakeHistory;
+import 'jacket_helpers.dart';
 
 LibraryDocument _document(
   int id,
   String name, {
   LibrarySource source = LibrarySource.opened,
   String? folder,
+  Protection done = (blackedOut: 0, cleaned: false, locked: false),
 }) =>
     LibraryDocument(
       id: id,
@@ -29,6 +37,9 @@ LibraryDocument _document(
       source: source,
       folder: folder,
       usedAt: 0,
+      blackedOut: done.blackedOut,
+      cleaned: done.cleaned,
+      locked: done.locked,
     );
 
 class FakeLibrary implements LibraryBackend {
@@ -53,8 +64,15 @@ class FakeLibrary implements LibraryBackend {
   Future<List<LibraryDocument>> documents() async => list;
 
   @override
-  Future<void> rememberLast(String name, LibrarySource source) async =>
-      calls.add('remember $name ${source.name}');
+  Future<void> rememberLast(
+    String name,
+    LibrarySource source, {
+    Protection? done,
+  }) async =>
+      calls.add(
+        'remember $name ${source.name}'
+        "${done == null ? '' : ' ${done.blackedOut}'}",
+      );
 
   @override
   Future<void> used(LibraryDocument document) async =>
@@ -134,49 +152,65 @@ Future<void> _menu(WidgetTester tester, String name, String action) async {
 void main() {
   testWidgets('Files lists folders and files, and filters by source',
       (tester) async {
-    await _pump(tester, const FilesScreen(), FakeLibrary(_three));
+    await _pump(tester, const AllPapersScreen(), FakeLibrary(_three));
 
-    expect(find.widgetWithText(ListRow, 'Home'), findsOneWidget);
+    expect(find.textContaining('Home'), findsOneWidget);
     for (final document in _three) {
-      expect(find.text(document.name), findsOneWidget);
+      expect(find.text(paperName(document.name)), findsOneWidget);
     }
 
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Scans'));
+    await tester.tap(find.text('Scans'));
     await tester.pumpAndSettle();
-    expect(find.text('Scan 12.pdf'), findsOneWidget);
-    expect(find.text('Rent contract.pdf'), findsNothing);
+    expect(find.text('Scan 12'), findsOneWidget);
+    expect(find.text('Rent contract'), findsNothing);
+  });
+
+  testWidgets('a paper that is gone says so on Papers', (tester) async {
+    await _pump(
+      tester,
+      const PapersScreen(),
+      FakeLibrary(_three),
+      picker: GonePicker(),
+    );
+    expect(find.text(unreadablePaper), findsOneWidget);
   });
 
   testWidgets('search matches every word in names and folders', (tester) async {
-    await _pump(tester, const FilesScreen(), FakeLibrary(_three));
+    await _pump(tester, const AllPapersScreen(), FakeLibrary(_three));
 
     await tester.enterText(find.byType(TextField), ' home  RENT ');
     await tester.pumpAndSettle();
-    expect(find.text('Results'), findsOneWidget);
-    expect(find.text('Rent contract.pdf'), findsOneWidget);
-    expect(find.text('Signed offer.pdf'), findsNothing);
+    expect(find.text('Rent contract'), findsOneWidget);
+    expect(find.text('Signed offer'), findsNothing);
 
     await tester.enterText(find.byType(TextField), 'nothing like it');
     await tester.pumpAndSettle();
-    expect(find.text('No matching files'), findsOneWidget);
+    expect(
+      find.text('No paper is called “nothing like it”'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Clear search'));
+    await tester.pumpAndSettle();
+    expect(find.byType(DocumentRow), findsNWidgets(3));
   });
 
   testWidgets('a file goes into a new folder, and out again', (tester) async {
     final library = FakeLibrary(_three);
-    await _pump(tester, const FilesScreen(), library);
+    await _pump(tester, const AllPapersScreen(), library);
 
-    await _menu(tester, 'Signed offer.pdf', 'Move to folder');
+    await _menu(tester, 'Signed offer', 'Move to folder');
     expect(find.text('Home').last, findsOneWidget);
     await tester.enterText(find.byType(TextField).last, 'Work');
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(TextButton, 'Move'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Move');
     expect(library.calls, ['move 2 Work']);
-    await tester.tap(find.widgetWithText(ListRow, 'Work'));
+    await tester.tap(find.text('Folders'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(PaperRow, 'Work'));
     await tester.pumpAndSettle();
     expect(find.byType(FolderScreen), findsOneWidget);
 
-    await _menu(tester, 'Signed offer.pdf', 'Take out of Work');
+    await _menu(tester, 'Signed offer', 'Take out of Work');
     expect(library.calls.last, 'move 2 null');
     expect(find.textContaining('This folder is empty'), findsOneWidget);
   });
@@ -184,11 +218,11 @@ void main() {
   testWidgets('a full folder list says so', (tester) async {
     await _pump(
       tester,
-      const FilesScreen(),
+      const AllPapersScreen(),
       FakeLibrary(_three)..full = true,
     );
-    await _menu(tester, 'Signed offer.pdf', 'Move to folder');
-    await tester.tap(find.widgetWithText(ListTile, 'Home').last);
+    await _menu(tester, 'Signed offer', 'Move to folder');
+    await tester.tap(find.widgetWithText(PaperRow, 'Home'));
     await tester.pumpAndSettle();
     expect(find.textContaining("Couldn't move it"), findsOneWidget);
   });
@@ -197,68 +231,165 @@ void main() {
       (tester) async {
     final library = FakeLibrary(_three);
     final picker = GonePicker();
-    await _pump(tester, const FilesScreen(), library, picker: picker);
+    await _pump(tester, const AllPapersScreen(), library, picker: picker);
 
-    await tester.tap(find.text('Scan 12.pdf'));
+    await tester.tap(find.text('Scan 12'));
     await tester.pumpAndSettle();
-    expect(picker.opened, ['content://docs/3']);
+    expect(picker.opened, contains('content://docs/3'));
     expect(find.text("This file can't be opened"), findsOneWidget);
-    await tester.tap(find.text('Remove from list'));
-    await tester.pumpAndSettle();
+    await press(tester, 'Remove from list');
     expect(library.calls, ['forget 3']);
-    expect(find.text('Scan 12.pdf'), findsNothing);
+    expect(find.text('Scan 12'), findsNothing);
   });
 
-  testWidgets('Home shows the last few', (tester) async {
+  testWidgets('Papers shows the last one large and a few before it',
+      (tester) async {
     await _pump(
       tester,
-      const HomeScreen(),
+      const PapersScreen(),
       FakeLibrary([for (var n = 1; n < 9; n++) _document(n, 'File $n.pdf')]),
     );
-    expect(find.text('File $recentOnHome.pdf'), findsOneWidget);
-    expect(find.text('File ${recentOnHome + 1}.pdf'), findsNothing);
+    final pages = [
+      for (final page in tester.widgetList<DressedPage>(
+        find.byType(DressedPage),
+      ))
+        page.width,
+    ];
+    expect(pages, hasLength(recentPapers + 1));
+    expect(pages.first, greaterThan(pages[1] * 2));
+    for (var n = 1; n <= recentPapers + 1; n++) {
+      expect(find.text('File $n'), findsOneWidget);
+    }
+    expect(find.text('File ${recentPapers + 2}'), findsNothing);
+    await tester.tap(find.text('See all'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AllPapersScreen), findsOneWidget);
+    expect(find.text('File 8'), findsOneWidget);
   });
 
-  for (final (name, screen) in const [
-    ('Files', FilesScreen()),
-    ('Home', HomeScreen()),
-  ]) {
-    testWidgets('turned off, $name says so and where to turn it on',
-        (tester) async {
-      await _pump(tester, screen, FakeLibrary([], on: false));
-      expect(find.textContaining('is not remembering files'), findsOneWidget);
-      expect(find.textContaining('You can turn that on in Settings'),
-          findsOneWidget);
-    });
-  }
+  testWidgets('a paper on guard shows what was done, never its page',
+      (tester) async {
+    final picker = GonePicker();
+    await _pump(
+      tester,
+      const PapersScreen(),
+      FakeLibrary([
+        _document(
+          1,
+          'Lease (on guard).pdf',
+          source: LibrarySource.guarded,
+          done: (blackedOut: 2, cleaned: true, locked: false),
+        ),
+      ]),
+      picker: picker,
+    );
+    expect(find.text('On guard'), findsOneWidget);
+    expect(find.text('Put on guard'), findsNothing);
+    expect(tester.widget<DressedPage>(find.byType(DressedPage)).jacket, isTrue);
+    expect(find.byType(PagePicture), findsNothing);
+
+    await tester.tap(find.text('What was done'));
+    await tester.pumpAndSettle();
+    expect(factOf(tester, 'Blacked out'), '2 places');
+    expect(factOf(tester, 'Hidden details'), 'Removed');
+    expect(factOf(tester, 'Password'), 'Off');
+    expect(factOf(tester, 'Your original'), 'Not changed');
+  });
+
+  testWidgets('a new folder is named and filled in one go', (tester) async {
+    final library = FakeLibrary(_three);
+    await _pump(tester, const AllPapersScreen(), library);
+    await tester.tap(find.byTooltip('New folder'));
+    await tester.pumpAndSettle();
+    expect(canPress(tester, 'Make folder'), isFalse);
+    await tester.enterText(find.byType(TextField), 'Taxes');
+    await tester.pumpAndSettle();
+    expect(canPress(tester, 'Make folder'), isFalse, reason: 'nothing in it');
+    await tester.tap(find.text('Signed offer'));
+    await tester.pumpAndSettle();
+    await press(tester, 'Make folder');
+    expect(library.calls, ['move 2 Taxes']);
+  });
+
+  testWidgets('turned off, All papers says so and where to turn it on',
+      (tester) async {
+    await _pump(tester, const AllPapersScreen(), FakeLibrary([], on: false));
+    expect(find.textContaining('is not remembering files'), findsOneWidget);
+    expect(
+      find.textContaining('You can turn that on in Settings'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('turned off, Papers offers to turn it on', (tester) async {
+    final library = FakeLibrary([], on: false);
+    await _pump(tester, const PapersScreen(), library);
+    expect(find.text('No papers yet'), findsOneWidget);
+    await tester.tap(find.text('List what I open'));
+    await tester.pumpAndSettle();
+    expect(library.calls, ['enabled=true']);
+    expect(find.text('List what I open'), findsNothing);
+  });
+
+  testWidgets('where nothing can be listed or scanned, nothing offers to',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final library = FakeLibrary([], on: false);
+      await _pump(tester, const PapersScreen(), library);
+      expect(find.text('List what I open'), findsNothing);
+      expect(find.textContaining('scan a page'), findsNothing);
+      expect(find.textContaining('Scan is not on iPhone yet'), findsOneWidget);
+      await _pump(tester, const ToolsScreen(), library);
+      expect(find.byTooltip('Search papers'), findsNothing);
+      await _pump(tester, const SettingsScreen(), library);
+      expect(find.text('Navy'), findsOneWidget);
+      expect(find.text('Remember files'), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('a second tap on Make folder closes nothing else',
+      (tester) async {
+    await _pump(tester, const AllPapersScreen(), FakeLibrary(_three));
+    unawaited(
+      Navigator.of(tester.element(find.byType(AllPapersScreen))).push(
+        MaterialPageRoute<void>(builder: (_) => const NewFolderScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Taxes');
+    await tester.tap(find.text('Signed offer'));
+    await tester.pumpAndSettle();
+    final make = tester.widget<InkWell>(actionButton('Make folder')).onTap!;
+    make();
+    make();
+    await tester.pumpAndSettle();
+    expect(find.byType(NewFolderScreen), findsNothing);
+    expect(find.byType(AllPapersScreen), findsOneWidget);
+  });
 
   testWidgets('it is turned on in Settings', (tester) async {
     final library = FakeLibrary([], on: false);
     await _pump(tester, const SettingsScreen(), library);
-    final row = find.widgetWithText(ListRow, 'Remember files');
-    final toggle = find.descendant(of: row, matching: find.byType(Switch));
-    expect(tester.widget<Switch>(toggle).value, isFalse);
+    expect(isTicked(tester, 'Remember files'), isFalse);
 
-    await tester.tap(row);
-    await tester.pumpAndSettle();
+    await revealAndTap(tester, find.text('Remember files'));
     expect(library.calls, ['enabled=true']);
-    expect(tester.widget<Switch>(toggle).value, isTrue);
+    expect(isTicked(tester, 'Remember files'), isTrue);
   });
 
   testWidgets('turning it off asks first, then forgets', (tester) async {
     final library = FakeLibrary(_three);
     await _pump(tester, const SettingsScreen(), library);
 
-    await tester.tap(find.widgetWithText(ListRow, 'Remember files'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
-    await tester.pumpAndSettle();
+    await revealAndTap(tester, find.text('Remember files'));
+    await press(tester, 'Cancel');
     expect(library.calls, isEmpty);
 
-    await tester.tap(find.widgetWithText(ListRow, 'Remember files'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Forget'));
-    await tester.pumpAndSettle();
+    await revealAndTap(tester, find.text('Remember files'));
+    await press(tester, 'Forget');
     expect(library.calls, ['enabled=false']);
   });
 
@@ -276,7 +407,10 @@ void main() {
       library,
       history: history,
     );
-    expect(find.text('No entries'), findsOneWidget);
+    expect(
+      find.text('What you save with a tool is listed here.'),
+      findsOneWidget,
+    );
 
     noteSaved(saved, 'Merge PDFs', 'Merged.pdf');
     noteSaved(saved, 'Convert', 'Text.txt', pdf: false);

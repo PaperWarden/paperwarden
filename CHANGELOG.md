@@ -5,6 +5,27 @@ All notable changes are documented here. What each release does, in short, is in
 
 ## Unreleased
 
+- New look on every screen: each is a sheet of paper whose bottom edge is a
+  warden's jacket. The app has two places, Papers and Tools, with Scan between
+  them, and works with text at twice the size, in day and night.
+- Six uniforms (navy, khaki, forest, burgundy, charcoal and copper) colour the
+  app, and its icon on the home screen with it.
+- Put on guard: blacks out words, removes hidden details and adds a password
+  in one go, and makes one protected copy. The list remembers what was done.
+- Papers shows the first page of each listed document. The pages are drawn
+  again each time and never saved; a paper on guard shows a blank one.
+- Hidden details and batches leave out comments unless told otherwise. Links
+  stay.
+- Adding and removing a password are one tool.
+- PDFs with a password open once it is typed. Other tools say at once that a
+  chosen PDF has one.
+- Merge, Images to PDF and Several PDFs at once take several files in one go.
+- A setting skips the tools' own pages.
+- Going back asks first when boxes, moved pages, answers or a signature would
+  be lost.
+- Fixed: after an update from an earlier test version, listed files could no
+  longer be read.
+
 ## 0.1.0
 
 The first public test version, for Android. Below is everything since the

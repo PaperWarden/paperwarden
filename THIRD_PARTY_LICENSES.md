@@ -16,7 +16,8 @@ must not be added until their redistribution obligations are reviewed here.
 
 - **Every component in the app is under a permissive licence or in the
   public domain:** Apache-2.0, BSD, MIT, Zlib, IJG, FreeType, Unicode,
-  libpng. None is copyleft, so **no source offer is owed**. The project's
+  libpng, and OFL-1.1 for the font. None is copyleft for the app's code, so
+  **no source offer is owed**. The project's
   Apache-2.0 licence is compatible with all of them
   (`docs/project/LICENSE_DECISION.md`).
 - **Notices are owed:** each section below lists the licence texts and
@@ -133,6 +134,20 @@ must not be added until their redistribution obligations are reviewed here.
   backup import, which is parsed in Rust before SQLite stores anything (#64).
 - **Licence:** public domain (SQLite's blessing); no notice is required. The
   Rust crates `rusqlite` and `libsqlite3-sys` are MIT.
+
+## Schibsted Grotesk (the app's font)
+
+- **Files:** `apps/mobile/assets/fonts/`, the weights 400, 600, 700 and 800
+  made with fontTools from the variable font in the `google/fonts` repository
+  (`ofl/schibstedgrotesk`). Bundled, never fetched.
+- **License:** OFL-1.1, Copyright 2023 The Schibsted Grotesk Project Authors.
+  The licence declares no Reserved Font Name, so the made weights may keep the
+  name.
+- **Processes attacker-controlled content:** no. It draws PaperWarden's own
+  text; pages in documents are drawn by PDFium.
+- **Obligations:** ship the licence text with the font. It is in
+  `apps/mobile/assets/licenses/schibsted-grotesk-OFL.txt` and shown in the
+  open-source notices.
 
 ## Studied and not adopted
 

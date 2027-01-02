@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../theme/palette.dart';
 import '../theme/tokens.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/shapes.dart';
 import 'app_lock.dart';
 import 'pin_pad.dart';
 
@@ -13,8 +16,8 @@ String forgottenPinHelp(TargetPlatform platform) {
   final reset = platform == TargetPlatform.iOS
       ? 'Delete PaperWarden and install it again.'
       : "Clear PaperWarden's storage in your phone's settings.";
-  return 'Forgot it? $reset That resets the app. Documents you saved are not '
-      'in it and stay where they are.';
+  return 'Forgot it? $reset That resets the app. Papers you saved '
+      'elsewhere stay where they are.';
 }
 
 /// Watches the app come and go, for App Lock. It stands above [MaterialApp],
@@ -93,6 +96,10 @@ class LockCover extends ConsumerWidget {
   }
 }
 
+/// The jacket over everything, with the badge to touch; or the keypad, where
+/// fingerprint and face unlock are off.
+///
+/// It stands above the app's Navigator, so nothing here may need an Overlay.
 class LockScreen extends ConsumerStatefulWidget {
   const LockScreen({super.key});
 
@@ -101,6 +108,8 @@ class LockScreen extends ConsumerStatefulWidget {
 }
 
 class _LockScreenState extends ConsumerState<LockScreen> {
+  var _pin = false;
+
   AppLockNotifier get _lock => ref.read(appLockProvider.notifier);
 
   @override
@@ -114,36 +123,130 @@ class _LockScreenState extends ConsumerState<LockScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final palette = context.palette;
     final biometric = ref.watch(appLockProvider).biometric;
-    return Material(
-      color: palette.background,
-      child: SafeArea(
-        child: PinPad(
-          title: 'PaperWarden is locked',
-          message: 'Enter your PIN',
-          wait: _lock.wait(),
-          onPin: _lock.unlock,
-          extra: Column(
-            children: [
-              if (biometric) ...[
-                OutlinedButton.icon(
-                  onPressed: _lock.unlockWithBiometric,
-                  icon: const Icon(Icons.fingerprint),
-                  label: const Text('Use fingerprint or face'),
-                ),
-                const SizedBox(height: Space.lg),
-              ],
-              Text(
-                forgottenPinHelp(Theme.of(context).platform),
-                textAlign: TextAlign.center,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
-                    ?.copyWith(color: palette.textSecondary),
+    if (biometric && !_pin) return _jacket(context);
+    return PinPad(
+      title: 'Enter your PIN',
+      message: 'PaperWarden is locked',
+      wait: _lock.wait(),
+      onPin: _lock.unlock,
+      leading: Leading.none,
+      help: forgottenPinHelp(Theme.of(context).platform),
+      extra: biometric
+          ? LinkButton(
+              'Use fingerprint or face',
+              onPressed: () {
+                setState(() => _pin = false);
+                _lock.unlockWithBiometric();
+              },
+              alignment: Alignment.centerLeft,
+            )
+          : null,
+    );
+  }
+
+  Widget _jacket(BuildContext context) {
+    final palette = context.palette;
+    final text = Theme.of(context).textTheme;
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle(palette, jacket: true).copyWith(
+        // The paper above the jacket is light, day and night.
+        statusBarIconBrightness: Brightness.dark,
+        statusBarBrightness: Brightness.light,
+      ),
+      child: Material(
+        color: palette.jacket,
+        child: LayoutBuilder(
+          builder: (context, box) {
+            final x = box.maxWidth / 360;
+            final y = box.maxHeight / 800;
+            const badge = Size(132, 160);
+            const middle = LockJacketPainter.badgeAt;
+            return CustomPaint(
+              painter: LockJacketPainter(
+                paper: palette.lockPaper,
+                jacket: palette.jacket,
+                lapel: palette.lapel,
               ),
-            ],
-          ),
+              child: Stack(
+                children: [
+                  Positioned(
+                    left: Space.xl,
+                    right: Space.xl,
+                    top: 132 * y,
+                    child: Semantics(
+                      header: true,
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Column(
+                          children: [
+                            Text(
+                              'PaperWarden',
+                              textScaler: TextScaler.noScaling,
+                              style:
+                                  text.displaySmall?.copyWith(color: Cloth.ink),
+                            ),
+                            Text(
+                              'Locked',
+                              style: text.bodyLarge?.copyWith(color: Cloth.ink),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: middle.dx * x - badge.width / 2,
+                    top: middle.dy * y - badge.height / 2,
+                    width: badge.width,
+                    height: badge.height,
+                    child: Semantics(
+                      button: true,
+                      label: 'Unlock with fingerprint or face',
+                      child: GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: _lock.unlockWithBiometric,
+                        child: const Icon(
+                          Icons.fingerprint,
+                          size: 64,
+                          color: Cloth.ink,
+                        ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    left: Space.xl,
+                    right: Space.xl,
+                    top: 660 * y,
+                    // Both must fit under the badge.
+                    child: MediaQuery.withClampedTextScaling(
+                      maxScaleFactor: 1.5,
+                      child: Column(
+                        children: [
+                          ExcludeSemantics(
+                            child: Text(
+                              'Touch the badge to unlock',
+                              textAlign: TextAlign.center,
+                              style: text.titleMedium?.copyWith(
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: Space.lg),
+                          LinkButton(
+                            'Use PIN',
+                            color: Colors.white,
+                            alignment: Alignment.center,
+                            onPressed: () => setState(() => _pin = true),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     );

@@ -105,14 +105,14 @@ class BatchPlan {
         // The same password opens and owns the file, as in Add password.
         ownerPassword: step == BatchStep.protect ? password : '',
         compressLevel: level,
-        // What Privacy leaves out unless told otherwise.
+        // What Hidden details leaves out unless told otherwise.
         clean: step == BatchStep.clean
             ? const PdfClean(
                 metadata: true,
                 active: true,
                 attachments: true,
                 links: false,
-                comments: false,
+                comments: true,
               )
             : noClean,
         order: Uint32List(0),
@@ -154,7 +154,8 @@ class BatchRunner {
   final PdfToolsBackend _tools;
   final ResultFiles _files;
 
-  /// Runs [plan] on each of [inputs]; [onStart] is told which one is next.
+  /// Runs [plan] on each of [inputs]; [onStart] is told which one is next,
+  /// [onEnd] how it ended.
   /// After [cancel], gives what was finished before it.
   Future<List<BatchOutcome>> run(
     List<BatchInput> inputs,
@@ -162,6 +163,7 @@ class BatchRunner {
     String password,
     ViewerCancel cancel, {
     void Function(int index)? onStart,
+    void Function(BatchOutcome outcome)? onEnd,
   }) async {
     final outcomes = <BatchOutcome>[];
     for (final (index, input) in inputs.indexed) {
@@ -176,6 +178,7 @@ class BatchRunner {
         if (error.kind == BridgeErrorKind.cancelled) break;
         outcomes.add(BatchFailed(input, error.kind));
       }
+      onEnd?.call(outcomes.last);
     }
     return outcomes;
   }

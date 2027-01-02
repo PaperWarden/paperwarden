@@ -5,25 +5,23 @@ import '../documents/find_backend.dart';
 import '../documents/viewer_backend.dart';
 import '../src/rust/api/find.dart';
 import '../src/rust/api/probe.dart';
-import '../theme/palette.dart';
 import '../theme/tokens.dart';
-import '../widgets/tool_status.dart';
+import '../widgets/jacket.dart';
+import '../widgets/paper.dart';
+import '../widgets/screens.dart';
+import '../widgets/tool_layouts.dart';
 
-const findSensitiveLabel = 'Find sensitive data';
+const whatIsFoundMessage = 'Names and addresses are not recognised, so type '
+    'them above. Check every page before you share it.';
 
-const whatIsFoundMessage = 'Looks for email addresses, phone numbers, card '
-    'numbers, IBANs, US social security numbers and IP addresses, and lets '
-    'you choose which to black out. Names and addresses are not recognized: '
-    'type them above.';
-
-const nothingFoundMessage = 'Nothing was found. That is not a promise that '
-    'nothing is there: check the pages yourself.';
+const nothingFoundMessage = 'That is not a promise that nothing is there. '
+    'Check the pages yourself before you share the copy.';
 
 const checkFindsMessage = 'Some may be missing and some may be wrong. Check '
-    'the pages yourself before you share the redacted copy.';
+    'the pages yourself before you share the copy.';
 
-const moreFindsMessage = 'There is more than fits in this list. Redact these, '
-    'then search the redacted copy again.';
+const moreFindsMessage = 'There is more than fits in this list. Black these '
+    'out, then search the copy again.';
 
 /// Pages the search could not read.
 String unsearchedMessage(int pages, int of) {
@@ -43,22 +41,28 @@ String findKindName(FindKind kind) => switch (kind) {
       FindKind.bankAccount => 'Bank accounts (IBAN)',
       FindKind.socialSecurity => 'US social security numbers',
       FindKind.ipAddress => 'IP addresses',
-      FindKind.words => 'Your words',
+      FindKind.words => 'Your own words',
     };
 
 /// Why the search did not finish, in the user's words.
 String findFailureReason(BridgeErrorKind kind) => switch (kind) {
       BridgeErrorKind.timedOut => 'This took too long and was stopped.',
       BridgeErrorKind.storage =>
-        "There isn't enough space on this device to search this PDF.",
+        "There isn't enough space on this phone to search this PDF.",
       _ => 'Something went wrong while searching this PDF. You can still '
           'draw boxes by hand.',
     };
 
+/// The user's own words, which commas separate.
+List<String> ownWords(String typed) => {
+      for (final words in typed.split(','))
+        if (words.trim().isNotEmpty) words.trim(),
+    }.toList();
+
 /// Searches the PDF at [path] and lets the user choose which finds to black
 /// out. Closes with the chosen finds, or `null` for none.
 ///
-/// Suggestions only: nothing is redacted here, and the boxes can still be
+/// Suggestions only: nothing is blacked out here, and the boxes can still be
 /// changed on the page.
 class FindToRedactScreen extends ConsumerStatefulWidget {
   const FindToRedactScreen({super.key, required this.path});
@@ -69,12 +73,32 @@ class FindToRedactScreen extends ConsumerStatefulWidget {
   ConsumerState<FindToRedactScreen> createState() => _FindToRedactScreenState();
 }
 
+/// What the searches gave together.
+typedef _Findings = ({
+  List<PdfFind> finds,
+  int pagesWithoutText,
+  int pageCount,
+  bool more,
+});
+
 class _FindToRedactScreenState extends ConsumerState<FindToRedactScreen> {
+  static final _known = [
+    for (final kind in FindKind.values)
+      if (kind != FindKind.words) kind,
+  ];
+
+  final _kinds = {..._known};
   final _words = TextEditingController();
   ViewerCancel? _searching;
-  PdfFindings? _findings;
+  _Findings? _findings;
   BridgeErrorKind? _failed;
   final _chosen = <PdfFind>{};
+
+  @override
+  void initState() {
+    super.initState();
+    _words.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
@@ -83,22 +107,20 @@ class _FindToRedactScreenState extends ConsumerState<FindToRedactScreen> {
     super.dispose();
   }
 
-  Future<void> _search({String? words}) async {
-    if (words != null && words.trim().isEmpty) return;
+  bool get _canSearch => _kinds.isNotEmpty || ownWords(_words.text).isNotEmpty;
+
+  Future<void> _search() async {
+    if (!_canSearch) return;
     FocusScope.of(context).unfocus();
     final cancel = ViewerCancel();
     setState(() {
       _searching = cancel;
-      _findings = null;
       _failed = null;
-      _chosen.clear();
     });
-    PdfFindings? findings;
+    _Findings? findings;
     BridgeErrorKind? failed;
     try {
-      findings = await ref
-          .read(findBackendProvider)
-          .find(widget.path, cancel, words: words?.trim());
+      findings = await _searchFor(cancel);
     } on BridgeError catch (error) {
       if (error.kind != BridgeErrorKind.cancelled) failed = error.kind;
     }
@@ -107,181 +129,176 @@ class _FindToRedactScreenState extends ConsumerState<FindToRedactScreen> {
       _searching = null;
       _findings = findings;
       _failed = failed;
-      _chosen.addAll(findings?.finds ?? const []);
+      _chosen
+        ..clear()
+        ..addAll(findings?.finds ?? const []);
     });
   }
 
-  void _choose(Iterable<PdfFind> finds, bool chosen) =>
-      setState(() => chosen ? _chosen.addAll(finds) : _chosen.removeAll(finds));
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = context.palette;
-    final searching = _searching;
-    return Scaffold(
-      backgroundColor: palette.background,
-      appBar: AppBar(title: const Text('Find what to redact')),
-      body: SafeArea(
-        child: searching != null
-            ? ToolStatus(
-                busy: true,
-                title: 'Searching…',
-                body: 'Every page is read on this device.',
-                action: TextButton(
-                  style: TextButton.styleFrom(foregroundColor: palette.text),
-                  onPressed: searching.cancel,
-                  child: const Text('Cancel'),
-                ),
-              )
-            : _ready(context),
-      ),
+  /// The ticked kinds in one search, then each of the user's own words.
+  Future<_Findings> _searchFor(ViewerCancel cancel) async {
+    final backend = ref.read(findBackendProvider);
+    final kinds = {..._kinds};
+    final finds = <PdfFind>{};
+    var without = 0;
+    var pages = 0;
+    var more = false;
+    for (final words in [
+      if (kinds.isNotEmpty) null,
+      ...ownWords(_words.text)
+    ]) {
+      final found = await backend.find(widget.path, cancel, words: words);
+      finds.addAll(
+        found.finds.where((find) => words != null || kinds.contains(find.kind)),
+      );
+      without = found.pagesWithoutText;
+      pages = found.pageCount;
+      more |= found.more;
+    }
+    return (
+      finds: finds.toList(),
+      pagesWithoutText: without,
+      pageCount: pages,
+      more: more,
     );
   }
 
-  Widget _ready(BuildContext context) {
-    final palette = context.palette;
-    final text = Theme.of(context).textTheme;
+  @override
+  Widget build(BuildContext context) {
+    final searching = _searching;
     final findings = _findings;
+    if (searching != null) {
+      return ToolWorking(
+        tool: 'Find private words',
+        status: 'Searching…',
+        note: 'Every page is read on this phone.',
+        path: widget.path,
+        onCancel: searching.cancel,
+      );
+    }
+    return PopScope(
+      canPop: findings == null,
+      onPopInvokedWithResult: (popped, _) {
+        if (!popped) setState(() => _findings = null);
+      },
+      child: findings == null ? _ask(context) : _found(context, findings),
+    );
+  }
+
+  Widget _ask(BuildContext context) {
     final failed = _failed;
-    final note = text.bodySmall?.copyWith(color: palette.textSecondary);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    return SheetScreen(
+      title: 'Find private words',
+      jacket: JacketBar(JacketAction('Search', _canSearch ? _search : null)),
       children: [
-        Expanded(
-          child: CustomScrollView(
-            slivers: [
-              SliverPadding(
-                padding: const EdgeInsets.all(Space.lg),
-                sliver: SliverList.list(children: [
-                  TextField(
-                    controller: _words,
-                    maxLength: maxFindCharacters,
-                    textInputAction: TextInputAction.search,
-                    // What someone wants redacted must not be learned by
-                    // the keyboard.
-                    autocorrect: false,
-                    enableSuggestions: false,
-                    enableIMEPersonalizedLearning: false,
-                    onSubmitted: (words) => _search(words: words),
-                    decoration: InputDecoration(
-                      labelText: 'Words to find, such as a name',
-                      counterText: '',
-                      border: const OutlineInputBorder(),
-                      suffixIcon: IconButton(
-                        tooltip: 'Search',
-                        icon: const Icon(Icons.search),
-                        onPressed: () => _search(words: _words.text),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(height: Space.md),
-                  OutlinedButton.icon(
-                    onPressed: _search,
-                    icon: const Icon(Icons.manage_search),
-                    label: const Text(findSensitiveLabel),
-                  ),
-                  const SizedBox(height: Space.md),
-                  if (failed != null)
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        findFailureReason(failed),
-                        style: text.bodyMedium,
-                      ),
-                    )
-                  else if (findings == null)
-                    Text(whatIsFoundMessage, style: note)
-                  else ...[
-                    Semantics(
-                      liveRegion: true,
-                      child: Text(
-                        findings.finds.isEmpty
-                            ? nothingFoundMessage
-                            : checkFindsMessage,
-                        style: text.bodyMedium,
-                      ),
-                    ),
-                    if (findings.pagesWithoutText > 0) ...[
-                      const SizedBox(height: Space.sm),
-                      Text(
-                        unsearchedMessage(
-                          findings.pagesWithoutText,
-                          findings.pageCount,
-                        ),
-                        style: note,
-                      ),
-                    ],
-                    if (findings.more) ...[
-                      const SizedBox(height: Space.sm),
-                      Text(moreFindsMessage, style: note),
-                    ],
-                  ],
-                ]),
-              ),
-              if (findings != null)
-                for (final kind in FindKind.values)
-                  ..._group(
-                    context,
-                    kind,
-                    [
-                      for (final find in findings.finds)
-                        if (find.kind == kind) find,
-                    ],
-                  ),
-            ],
-          ),
-        ),
-        if (findings != null && findings.finds.isNotEmpty)
-          Padding(
-            padding: const EdgeInsets.all(Space.lg),
-            child: FilledButton(
-              onPressed: _chosen.isEmpty
-                  ? null
-                  : () => Navigator.of(context).pop([
-                        for (final find in findings.finds)
-                          if (_chosen.contains(find)) find,
-                      ]),
-              child: Text('Mark ${_chosen.length} for redaction'),
+        const ThickRule(),
+        for (final kind in _known)
+          TickRow(
+            title: findKindName(kind),
+            on: _kinds.contains(kind),
+            onChanged: (on) => setState(
+              () => on ? _kinds.add(kind) : _kinds.remove(kind),
             ),
           ),
+        const SizedBox(height: Space.xl),
+        TextField(
+          controller: _words,
+          maxLength: maxFindCharacters,
+          textInputAction: TextInputAction.search,
+          // What someone wants hidden must not be learned by the keyboard.
+          autocorrect: false,
+          enableSuggestions: false,
+          enableIMEPersonalizedLearning: false,
+          onSubmitted: (_) => _search(),
+          decoration: const InputDecoration(
+            labelText: 'Your own words, with commas between',
+            counterText: '',
+          ),
+        ),
+        if (failed != null) Mistake(findFailureReason(failed)),
+        const Hint(whatIsFoundMessage),
       ],
     );
   }
 
-  List<Widget> _group(
-      BuildContext context, FindKind kind, List<PdfFind> finds) {
-    if (finds.isEmpty) return const [];
-    final text = Theme.of(context).textTheme;
-    final chosen = finds.where(_chosen.contains).length;
-    return [
-      SliverToBoxAdapter(
-        child: CheckboxListTile(
-          controlAffinity: ListTileControlAffinity.leading,
-          tristate: true,
-          value: chosen == 0 ? false : (chosen == finds.length ? true : null),
-          onChanged: (_) => _choose(finds, chosen != finds.length),
-          title: Text(
-            '${findKindName(kind)} (${finds.length})',
-            style: text.titleMedium,
+  Widget _found(BuildContext context, _Findings findings) {
+    final finds = findings.finds;
+    final notes = [
+      if (findings.pagesWithoutText > 0)
+        Hint(unsearchedMessage(findings.pagesWithoutText, findings.pageCount)),
+      if (findings.more) const Hint(moreFindsMessage),
+    ];
+    if (finds.isEmpty) {
+      return SheetScreen(
+        title: 'Nothing found',
+        jacket: JacketBar(
+          JacketAction('Back to the pages', () => Navigator.of(context).pop()),
+        ),
+        children: [
+          Semantics(liveRegion: true, child: const Text(nothingFoundMessage)),
+          ...notes,
+          LinkButton(
+            'Search again',
+            onPressed: () => setState(() => _findings = null),
+            alignment: Alignment.centerLeft,
+          ),
+        ],
+      );
+    }
+    final all = _chosen.length == finds.length;
+    final groups = [
+      for (final kind in FindKind.values)
+        (
+          kind,
+          [
+            for (final find in finds)
+              if (find.kind == kind) find
+          ]
+        ),
+    ]..removeWhere((group) => group.$2.isEmpty);
+    return SheetScreen(
+      title: '${finds.length} found',
+      actions: [
+        LinkButton(
+          all ? 'Select none' : 'Select all',
+          onPressed: () => setState(
+            () => all ? _chosen.clear() : _chosen.addAll(finds),
           ),
         ),
+      ],
+      jacket: JacketBar(
+        JacketAction(
+          _chosen.isEmpty ? 'Black out' : 'Black out ${_chosen.length}',
+          _chosen.isEmpty
+              ? null
+              : () => Navigator.of(context).pop([
+                    for (final find in finds)
+                      if (_chosen.contains(find)) find,
+                  ]),
+        ),
       ),
-      SliverList.builder(
-        itemCount: finds.length,
-        itemBuilder: (context, index) {
-          final find = finds[index];
-          return CheckboxListTile(
-            contentPadding:
-                const EdgeInsets.only(left: Space.xxxl, right: Space.lg),
-            controlAffinity: ListTileControlAffinity.leading,
-            value: _chosen.contains(find),
-            onChanged: (value) => _choose([find], value ?? false),
-            title:
-                Text(find.text, maxLines: 2, overflow: TextOverflow.ellipsis),
-            subtitle: Text('Page ${find.page}'),
-          );
-        },
-      ),
-    ];
+      slivers: [
+        for (final (index, (kind, finds)) in groups.indexed) ...[
+          SliverToBoxAdapter(
+            child: SectionLabel(findKindName(kind), first: index == 0),
+          ),
+          SliverList.builder(
+            itemCount: finds.length,
+            itemBuilder: (context, index) {
+              final find = finds[index];
+              return TickRow(
+                title: find.text,
+                note: 'Page ${find.page}',
+                on: _chosen.contains(find),
+                onChanged: (on) => setState(
+                  () => on ? _chosen.add(find) : _chosen.remove(find),
+                ),
+              );
+            },
+          ),
+        ],
+        SliverList.list(children: [const Hint(checkFindsMessage), ...notes]),
+      ],
+    );
   }
 }
