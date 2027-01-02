@@ -6,6 +6,7 @@ import 'package:paperwarden/screens/papers_screen.dart';
 import 'package:paperwarden/screens/scan_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
 import 'package:paperwarden/screens/tools_screen.dart';
+import 'package:paperwarden/widgets/jacket.dart';
 
 import 'jacket_helpers.dart';
 
@@ -47,6 +48,51 @@ void main() {
     expect(find.byType(ScanScreen), findsOneWidget);
     await goBack(tester);
     expect(find.byType(PapersScreen), findsOneWidget);
+  });
+
+  testWidgets('a camera or clock at the side covers nothing to tap or read',
+      (tester) async {
+    for (final (size, left, right) in [
+      (const Size(800, 400), 62.0, 48.0),
+      (const Size(600, 700), 0.0, 84.0),
+    ]) {
+      const top = 20.0;
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1
+        ..padding = FakeViewPadding(left: left, right: right, top: top)
+        ..viewPadding = FakeViewPadding(left: left, right: right, top: top);
+      addTearDown(tester.view.reset);
+      void clear(Finder finder, String what) {
+        final box = tester.getRect(finder);
+        expect(box.left, greaterThanOrEqualTo(left), reason: what);
+        expect(box.right, lessThanOrEqualTo(size.width - right), reason: what);
+        expect(box.top, greaterThanOrEqualTo(top), reason: what);
+      }
+
+      await tester.pumpWidget(const SizedBox());
+      await start(tester);
+      await tester.pumpAndSettle();
+      clear(find.byTooltip('Settings'), 'Settings on Papers');
+      clear(find.text('No papers yet'), 'the title of Papers');
+      clear(tabNamed('Papers'), 'the Papers tab');
+      clear(tabNamed('Tools'), 'the Tools tab');
+      final middle = (left + size.width - right) / 2;
+      expect(tester.getCenter(tabNamed('Scan')).dx, closeTo(middle, 1));
+      // The jacket itself still goes from edge to edge.
+      expect(tester.getSize(find.byType(JacketTabs)).width, size.width);
+
+      await openTab(tester, 'Tools');
+      clear(find.byTooltip('Settings'), 'Settings on Tools');
+      await openSettings(tester);
+      clear(find.byTooltip('Back'), 'Back');
+      await revealAndTap(tester, find.text('Navy'));
+      final use = tester.getRect(jacketButton('Use this uniform'));
+      expect(use.left, left);
+      expect(use.right, size.width - right);
+      expect(tester.getSize(find.byType(JacketBar)).width, size.width);
+      expect(tester.takeException(), isNull);
+    }
   });
 
   testWidgets('places keep their state when switching', (tester) async {

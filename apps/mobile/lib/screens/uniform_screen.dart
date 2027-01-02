@@ -22,9 +22,8 @@ class _UniformScreenState extends ConsumerState<UniformScreen> {
   late Uniform _chosen = ref.read(uniformProvider);
 
   Future<void> _use() async {
-    final navigator = Navigator.of(context);
     await ref.read(uniformProvider.notifier).select(_chosen);
-    if (mounted) navigator.pop();
+    if (mounted) closeScreen(context);
   }
 
   @override

@@ -90,8 +90,9 @@ class _PapersScreenState extends ConsumerState<PapersScreen> {
 
   Widget _empty(BuildContext context, LibraryState library) {
     final palette = context.palette;
-    final canRemember =
-        !library.enabled && ref.watch(libraryBackendProvider) != null;
+    final canRemember = canListPapers &&
+        !library.enabled &&
+        ref.watch(libraryBackendProvider) != null;
     return LayoutBuilder(
       builder: (context, box) => SingleChildScrollView(
         child: ConstrainedBox(
@@ -122,9 +123,12 @@ class _PapersScreenState extends ConsumerState<PapersScreen> {
                     const SizedBox(height: Space.xs),
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 320),
-                      child: const Text(
-                        'Open a PDF or scan a page. Everything stays on this '
-                        'phone.',
+                      child: Text(
+                        hasEngineService
+                            ? 'Open a PDF or scan a page. Everything stays '
+                                'on this phone.'
+                            : 'Open a PDF. Scan is not on iPhone yet. '
+                                'Everything stays on this phone.',
                       ),
                     ),
                     const SizedBox(height: Space.xl),

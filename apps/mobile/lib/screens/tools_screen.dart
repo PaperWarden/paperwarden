@@ -119,11 +119,12 @@ class ToolsScreen extends StatelessWidget {
       title: 'Tools',
       leading: Leading.none,
       actions: [
-        IconButton(
-          tooltip: 'Search papers',
-          icon: const Icon(Icons.search),
-          onPressed: () => open(() => const AllPapersScreen(search: true)),
-        ),
+        if (canListPapers)
+          IconButton(
+            tooltip: 'Search papers',
+            icon: const Icon(Icons.search),
+            onPressed: () => open(() => const AllPapersScreen(search: true)),
+          ),
         const SettingsButton(),
       ],
       child: Material(

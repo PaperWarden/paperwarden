@@ -28,6 +28,24 @@ SystemUiOverlayStyle overlayStyle(Palette palette, {required bool jacket}) {
 TextScaler titleScaler(BuildContext context, double most) =>
     MediaQuery.textScalerOf(context).clamp(maxScaleFactor: most);
 
+/// Keeps [child] clear of a camera or a clock at the side of the screen. Every
+/// screen and the jacket do; only their colours go on behind it.
+class ClearOfSides extends StatelessWidget {
+  const ClearOfSides({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      SafeArea(top: false, bottom: false, child: child);
+}
+
+/// Closes the screen [context] is on, once. After a wait a second tap can ask
+/// again, and must not close the screen under it.
+void closeScreen(BuildContext context) {
+  if (ModalRoute.of(context)?.isCurrent ?? false) Navigator.of(context).pop();
+}
+
 /// Back, or a cross where what is on screen would be given up.
 enum Leading { back, close, none }
 
@@ -93,7 +111,7 @@ class SheetScreen extends StatelessWidget {
     final back = _leading(context, leading, palette.text);
     final bar = back != null || actions.isNotEmpty;
     final bottom = [
-      if (above != null) above!,
+      if (above != null) ClearOfSides(child: above!),
       if (jacket != null) jacket!,
     ];
     final sides = EdgeInsets.symmetric(horizontal: padded ? Space.xl : 0);
@@ -121,7 +139,8 @@ class SheetScreen extends StatelessWidget {
                   sheet: palette.background,
                   fold: palette.fold,
                 ),
-                child: Column(
+                child: ClearOfSides(
+                    child: Column(
                   children: [
                     if (bar)
                       Padding(
@@ -193,7 +212,7 @@ class SheetScreen extends StatelessWidget {
                       ),
                     ),
                   ],
-                ),
+                )),
               ),
             ),
           ],
@@ -247,7 +266,8 @@ class DeskScreen extends StatelessWidget {
           data: IconThemeData(color: palette.onField),
           child: DefaultTextStyle.merge(
             style: TextStyle(color: palette.onField),
-            child: Column(
+            child: ClearOfSides(
+                child: Column(
               children: [
                 SizedBox(height: MediaQuery.viewPaddingOf(context).top),
                 ConstrainedBox(
@@ -294,7 +314,7 @@ class DeskScreen extends StatelessWidget {
                 ),
                 Expanded(child: child),
               ],
-            ),
+            )),
           ),
         ),
       ),

@@ -103,7 +103,7 @@ class _JacketFrame extends StatelessWidget {
             bottom:
                 math.max(MediaQuery.viewPaddingOf(context).bottom, Space.lg),
           ),
-          child: child,
+          child: SafeArea(top: false, bottom: false, child: child),
         ),
       ),
     );
@@ -236,40 +236,45 @@ class JacketTabs extends StatelessWidget {
         ),
         Positioned(
           top: Space.sm,
-          child: MergeSemantics(
-            child: Semantics(
-              button: true,
-              enabled: onScan != null,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                onTap: onScan,
-                child: CustomPaint(
-                  size: _badge,
-                  painter: const _ScanBadge(),
-                  child: SizedBox.fromSize(
-                    size: _badge,
-                    child: Opacity(
-                      opacity: onScan == null ? 0.5 : 1,
-                      child: Column(
-                        children: [
-                          const SizedBox(height: 14),
-                          const Icon(
-                            Icons.photo_camera_outlined,
-                            color: Cloth.ink,
+          // In the middle of the row, also beside a camera.
+          child: SafeArea(
+              top: false,
+              bottom: false,
+              child: MergeSemantics(
+                child: Semantics(
+                  button: true,
+                  enabled: onScan != null,
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onScan,
+                    child: CustomPaint(
+                      size: _badge,
+                      painter: const _ScanBadge(),
+                      child: SizedBox.fromSize(
+                        size: _badge,
+                        child: Opacity(
+                          opacity: onScan == null ? 0.5 : 1,
+                          child: Column(
+                            children: [
+                              const SizedBox(height: 14),
+                              const Icon(
+                                Icons.photo_camera_outlined,
+                                color: Cloth.ink,
+                              ),
+                              Text(
+                                'Scan',
+                                textScaler: TextScaler.noScaling,
+                                style:
+                                    text.labelLarge?.copyWith(color: Cloth.ink),
+                              ),
+                            ],
                           ),
-                          Text(
-                            'Scan',
-                            textScaler: TextScaler.noScaling,
-                            style: text.labelLarge?.copyWith(color: Cloth.ink),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
                 ),
-              ),
-            ),
-          ),
+              )),
         ),
       ],
     );

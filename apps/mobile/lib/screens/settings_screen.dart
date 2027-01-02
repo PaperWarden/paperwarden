@@ -7,6 +7,7 @@ import '../history/history.dart';
 import '../library/library.dart';
 import '../lock/app_lock.dart';
 import '../lock/pin_setup_screen.dart';
+import '../platform_support.dart';
 import '../settings/app_storage.dart';
 import '../settings/backup_flow.dart';
 import '../settings/picture_format.dart';
@@ -246,7 +247,8 @@ class _LibrarySettings extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final library = ref.watch(libraryProvider).value;
-    final available = ref.watch(libraryBackendProvider) != null;
+    final available =
+        canListPapers && ref.watch(libraryBackendProvider) != null;
     if (library == null || !available) return const SizedBox.shrink();
     Future<void> toggle(bool on) async {
       if (!on && library.documents.isNotEmpty) {

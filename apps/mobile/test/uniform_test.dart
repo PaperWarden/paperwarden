@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -87,6 +89,27 @@ void main() {
     expect(field(tester, SettingsScreen), Uniform.forest.field);
     expect(settings.values[uniformKey], 'forest');
     expect(icons, ['navy', 'forest']);
+  });
+
+  testWidgets('a second tap on Use closes nothing else', (tester) async {
+    await start(tester);
+    await openSettings(tester);
+    await tester.tap(find.text('Navy'));
+    await tester.pumpAndSettle();
+    await revealAndTap(tester, find.text('Forest'));
+
+    // iOS asks about the icon, which takes a while.
+    final asked = Completer<void>();
+    tester.binding.defaultBinaryMessenger
+        .setMockMethodCallHandler(appIconChannel, (_) => asked.future);
+    await tester.tap(actionButton('Use this uniform'));
+    await tester.pump();
+    await tester.tap(actionButton('Use this uniform'));
+    await tester.pump();
+    asked.complete();
+    await tester.pumpAndSettle();
+    expect(find.byType(UniformScreen), findsNothing);
+    expect(find.byType(SettingsScreen), findsOneWidget);
   });
 
   testWidgets('leaving without Use changes nothing', (tester) async {

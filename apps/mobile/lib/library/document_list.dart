@@ -129,7 +129,7 @@ class MissingPaperScreen extends ConsumerWidget {
             if (entry != null && entry.usedAt == document.usedAt) {
               await ref.read(libraryProvider.notifier).forget(document);
             }
-            if (context.mounted) Navigator.of(context).pop();
+            if (context.mounted) closeScreen(context);
           }),
         ),
         children: [
@@ -146,7 +146,7 @@ class MissingPaperScreen extends ConsumerWidget {
             'Remove from list',
             onPressed: () async {
               await ref.read(libraryProvider.notifier).forget(document);
-              if (context.mounted) Navigator.of(context).pop();
+              if (context.mounted) closeScreen(context);
             },
             alignment: Alignment.centerLeft,
           ),
@@ -358,7 +358,7 @@ class _NewFolderScreenState extends ConsumerState<NewFolderScreen> {
       if (mounted) say(context, _foldersFull);
       return;
     }
-    if (mounted) Navigator.of(context).pop();
+    if (mounted) closeScreen(context);
   }
 
   @override

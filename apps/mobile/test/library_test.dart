@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -9,6 +12,7 @@ import 'package:paperwarden/library/library.dart';
 import 'package:paperwarden/screens/all_papers_screen.dart';
 import 'package:paperwarden/screens/history_screen.dart';
 import 'package:paperwarden/screens/settings_screen.dart';
+import 'package:paperwarden/screens/tools_screen.dart';
 import 'package:paperwarden/screens/viewer_screen.dart';
 import 'package:paperwarden/theme/app_theme.dart';
 import 'package:paperwarden/screens/papers_screen.dart';
@@ -325,6 +329,45 @@ void main() {
     await tester.pumpAndSettle();
     expect(library.calls, ['enabled=true']);
     expect(find.text('List what I open'), findsNothing);
+  });
+
+  testWidgets('where nothing can be listed or scanned, nothing offers to',
+      (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    try {
+      final library = FakeLibrary([], on: false);
+      await _pump(tester, const PapersScreen(), library);
+      expect(find.text('List what I open'), findsNothing);
+      expect(find.textContaining('scan a page'), findsNothing);
+      expect(find.textContaining('Scan is not on iPhone yet'), findsOneWidget);
+      await _pump(tester, const ToolsScreen(), library);
+      expect(find.byTooltip('Search papers'), findsNothing);
+      await _pump(tester, const SettingsScreen(), library);
+      expect(find.text('Navy'), findsOneWidget);
+      expect(find.text('Remember files'), findsNothing);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
+
+  testWidgets('a second tap on Make folder closes nothing else',
+      (tester) async {
+    await _pump(tester, const AllPapersScreen(), FakeLibrary(_three));
+    unawaited(
+      Navigator.of(tester.element(find.byType(AllPapersScreen))).push(
+        MaterialPageRoute<void>(builder: (_) => const NewFolderScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField), 'Taxes');
+    await tester.tap(find.text('Signed offer'));
+    await tester.pumpAndSettle();
+    final make = tester.widget<InkWell>(actionButton('Make folder')).onTap!;
+    make();
+    make();
+    await tester.pumpAndSettle();
+    expect(find.byType(NewFolderScreen), findsNothing);
+    expect(find.byType(AllPapersScreen), findsOneWidget);
   });
 
   testWidgets('it is turned on in Settings', (tester) async {
